@@ -65,7 +65,7 @@ func TestSolveInspectExport(t *testing.T) {
 			t.Errorf("%s: %v, %.40q", format, err, out.String())
 		}
 	}
-	for _, bad := range [][]string{nil, {"unknown"}, {"solve", args[6]}, {"solve", "-o", args[5], args[6]}, {"inspect"}, {"inspect", "main.go"}, {"export", "-format", "fbx", args[5]}, {"export"}} {
+	for _, bad := range [][]string{nil, {"unknown"}, {"solve", args[6]}, {"solve", "-o", args[5], args[6]}, {"solve", "-rate", "29.97", "-o", args[5], args[6], args[7]}, {"inspect"}, {"inspect", "main.go"}, {"export", "-format", "fbx", args[5]}, {"export"}} {
 		if err := run(bad, io.Discard, silent()); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
@@ -136,6 +136,7 @@ func TestServeSolvesWithoutKeepingAnything(t *testing.T) {
 		"seven tracks":  {nil, [][]byte{tracks[0], tracks[0], tracks[0], tracks[0], tracks[0], tracks[0], tracks[0]}, 400, "invalid_request"},
 		"giant":         {map[string]string{"stature": "17"}, tracks, 400, "invalid_request"},
 		"not a number":  {map[string]string{"stature": "NaN"}, tracks, 400, "invalid_request"},
+		"rate of video": {map[string]string{"rate": "29.97"}, tracks, 400, "invalid_request"},
 		"unknown field": {map[string]string{"name": "somebody"}, tracks, 400, "invalid_request"},
 	} {
 		body, kind := form(t, c.fields, c.tracks...)
@@ -146,6 +147,19 @@ func TestServeSolvesWithoutKeepingAnything(t *testing.T) {
 	}
 	if status, _ := post(t, h, strings.NewReader("{}"), "application/json"); status != 415 {
 		t.Error("JSON:", status)
+	}
+}
+
+func TestServeReadsEveryOption(t *testing.T) {
+	var got motion.Options
+	s := &service{slots: make(chan struct{}, 1), logger: silent(), solve: func(_ []*motion.Track, options motion.Options) (*motion.Motion, *motion.Report, error) {
+		got = options
+		return nil, nil, errors.New("only the options matter")
+	}}
+	body, kind := form(t, map[string]string{"stature": "1.72", "standard": "true", "partial": "1", "rate": "25"}, recording(t)...)
+	post(t, http.HandlerFunc(s.answer), body, kind)
+	if want := (motion.Options{Stature: 1.72, Standard: true, Partial: true, FrameRate: 25}); got != want {
+		t.Errorf("%+v, want %+v", got, want)
 	}
 }
 

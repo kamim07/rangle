@@ -56,14 +56,28 @@ func figure(p *[Joints]vec3, states *[Joints]State, body lengths) ([Joints]vec3,
 // body, so that steps still land where shorter or longer legs reach.
 func (l lengths) legLength() float64 { return l[thigh] + l[shank] }
 
-var footPoints = [6]int{LeftAnkle, RightAnkle, LeftHeel, RightHeel, LeftToe, RightToe}
+var feet = [2][3]int{{LeftAnkle, LeftHeel, LeftToe}, {RightAnkle, RightHeel, RightToe}}
 
-// lowest is the height of the lowest visible foot point.
+// ankleHeight is how far an ankle lies above heel and toe when a foot is flat.
+const ankleHeight = 0.045
+
+// lowest is the height of the lowest visible point of a foot, or where heel and
+// toe would be when only an ankle was seen.
 func lowest(p *[Joints]vec3, states *[Joints]State) (float64, bool) {
 	z := math.Inf(1)
-	for _, j := range footPoints {
-		if states[j] != Missing {
-			z = min(z, p[j][2])
+	for _, foot := range feet {
+		ankle, heel, toe := foot[0], foot[1], foot[2]
+		if states[ankle] != Missing {
+			drop := 0.0
+			if states[heel] == Missing && states[toe] == Missing {
+				drop = ankleHeight
+			}
+			z = min(z, p[ankle][2]-drop)
+		}
+		for _, j := range foot[1:] {
+			if states[j] != Missing {
+				z = min(z, p[j][2])
+			}
 		}
 	}
 	return z, !math.IsInf(z, 1)

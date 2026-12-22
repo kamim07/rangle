@@ -135,6 +135,61 @@ func mixedUp() motiontest.Conditions {
 	return c
 }
 
+// Many detectors know 17 points and neither hands nor feet.
+func TestDetectorWithoutHandsAndFeet(t *testing.T) {
+	const stature, seconds = 1.7, 3.2
+	a := motiontest.NewAthlete(motiontest.Throw, stature, 4)
+	tracks := motiontest.Film(a, motiontest.Place([]float64{0, 95, 200}, 4.6, 4), seconds, motiontest.Typical, 4)
+	unknown := []int{motion.LeftHand, motion.RightHand, motion.LeftHeel, motion.RightHeel, motion.LeftToe, motion.RightToe}
+	for _, track := range tracks {
+		for i := range track.Frames {
+			for _, j := range unknown {
+				track.Frames[i].Points[j] = motion.Point{}
+			}
+		}
+	}
+	if _, report, _ := motion.Solve(tracks, motion.Options{Stature: stature}); report == nil || report.MeasuredPercent > 70 {
+		t.Fatalf("6 of 20 joints are missing, but the report says %+v", report)
+	}
+	m, report, err := motion.Solve(tracks, motion.Options{Stature: stature, Partial: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mean, _ := compare(m, a, startOf(m, a, seconds)); mean > 60 || report.MeasuredPercent > 70 || m.MeasuredPercent != report.MeasuredPercent {
+		t.Errorf("mean error %.0f mm, %d%% of all joints measured", mean, report.MeasuredPercent)
+	}
+	// The floor lies below the ankles, not at them.
+	if truth := a.At(startOf(m, a, seconds)); math.Abs(m.Frames[0][motion.LeftHip].Position[2]-truth[motion.LeftHip][2]) > 0.06 {
+		t.Errorf("hip at %.2f m, truth %.2f m", m.Frames[0][motion.LeftHip].Position[2], truth[motion.LeftHip][2])
+	}
+	for i := range m.Frames {
+		for _, j := range unknown {
+			if m.Frames[i][j].State != motion.Missing {
+				t.Fatalf("frame %d shows a %s that nobody saw", i, motion.JointNames[j])
+			}
+		}
+	}
+}
+
+func TestWithoutFeetThereIsNoFloor(t *testing.T) {
+	const stature, seconds = 1.6, 3.5
+	a := motiontest.NewAthlete(motiontest.Throw, stature, 21)
+	tracks := motiontest.Film(a, motiontest.Place([]float64{20, 95, 175}, 4.6, 21), seconds, motiontest.Typical, 21)
+	for _, track := range tracks {
+		for i := range track.Frames {
+			for j := motion.LeftAnkle; j <= motion.RightToe; j++ {
+				track.Frames[i].Points[j] = motion.Point{}
+			}
+		}
+	}
+	for _, partial := range []bool{false, true} {
+		var refusal *motion.Problem
+		if _, _, err := motion.Solve(tracks, motion.Options{Stature: stature, Partial: partial}); !errors.As(err, &refusal) || refusal.Code != motion.CodeCoverage {
+			t.Errorf("partial %v: a person without feet was placed on a floor: %v", partial, err)
+		}
+	}
+}
+
 func TestAccuracyTable(t *testing.T) {
 	if *trials == 0 {
 		t.Skip("pass -motion.trials=N to print the table")

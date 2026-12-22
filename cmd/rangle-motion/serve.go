@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -136,7 +137,7 @@ func invalid(message string) error {
 }
 
 // readRequest accepts multipart/form-data with two to six files named "track"
-// and the optional fields stature (metres), standard and rate.
+// and the optional fields stature (metres), standard, partial and rate.
 func readRequest(w http.ResponseWriter, r *http.Request) ([]*motion.Track, motion.Options, error) {
 	var options motion.Options
 	kind, parameters, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -187,18 +188,29 @@ func readRequest(w http.ResponseWriter, r *http.Request) ([]*motion.Track, motio
 			}
 		case "rate":
 			options.FrameRate, err = strconv.ParseFloat(string(data), 64)
-			if err == nil && !(options.FrameRate >= 10 && options.FrameRate <= 120) {
-				err = errors.New("out of range")
+			if err == nil {
+				err = checkRate(options.FrameRate)
 			}
 		case "standard":
 			options.Standard, err = strconv.ParseBool(string(data))
+		case "partial":
+			options.Partial, err = strconv.ParseBool(string(data))
 		default:
 			err = errors.New("unknown field")
 		}
 		if err != nil {
-			return tracks, options, invalid(name + " is not valid")
+			return tracks, options, invalid(name + " is not valid: " + err.Error())
 		}
 	}
+}
+
+// checkRate names the frame rates a movement file can hold. The rate of the
+// phones does not matter here: 29.97 pictures a second become 30 poses.
+func checkRate(rate float64) error {
+	if !(rate >= 10 && rate <= 120) || rate != math.Trunc(rate) {
+		return errors.New("rate must be a whole number from 10 to 120")
+	}
+	return nil
 }
 
 func unreadable(err error) error {

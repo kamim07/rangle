@@ -2,6 +2,7 @@ package motion_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
@@ -265,6 +266,45 @@ func TestTrackIsFixedSize(t *testing.T) {
 	}
 }
 
+// Limits hold for the whole microseconds in the file, whatever the start time,
+// and a calendar time is refused so that no track says when it was made.
+func TestTrackLimitsAreExact(t *testing.T) {
+	at := func(first float64, steps ...uint32) []byte {
+		b := make([]byte, 40+104*motion.MinTrackFrames)
+		copy(b, "RANGLEK1")
+		binary.LittleEndian.PutUint16(b[8:], 640)
+		binary.LittleEndian.PutUint16(b[10:], 480)
+		binary.LittleEndian.PutUint16(b[12:], motion.MinTrackFrames)
+		b[14] = motion.Joints
+		binary.LittleEndian.PutUint64(b[32:], math.Float64bits(first))
+		time := uint32(0)
+		for i := range motion.MinTrackFrames {
+			binary.LittleEndian.PutUint32(b[40+104*i:], time)
+			time += steps[min(i, len(steps)-1)]
+		}
+		return b
+	}
+	const rest = motion.MinTrackFrames - 2
+	for i := range 200 {
+		first := float64(i)*7.3137 + 0.1
+		if _, err := motion.ParseTrack(at(first, 1000)); err != nil {
+			t.Fatalf("start %v, steps of 1000 µs: %v", first, err)
+		}
+		if _, err := motion.ParseTrack(at(first, 30_000_000-rest*1000, 1000)); err != nil {
+			t.Fatalf("start %v, 30 s in all: %v", first, err)
+		}
+		if _, err := motion.ParseTrack(at(first, 1000, 999)); err == nil {
+			t.Fatalf("start %v: a step of 999 µs was accepted", first)
+		}
+		if _, err := motion.ParseTrack(at(first, 30_000_001-rest*1000, 1000)); err == nil {
+			t.Fatalf("start %v: more than 30 s were accepted", first)
+		}
+	}
+	if _, err := motion.ParseTrack(at(1797926400.25, 33333)); err == nil {
+		t.Error("a track with a calendar time was accepted")
+	}
+}
+
 func FuzzParse(f *testing.F) {
 	m := exact(motiontest.Run, 20, 1)
 	compact, err := m.Compact(0.002)
@@ -312,6 +352,17 @@ func TestCompactRejectsBytesNobodyReads(t *testing.T) {
 		if _, err := motion.ParseCompact(reseal(longer)); !errors.Is(err, motion.ErrMotion) {
 			t.Errorf("accepted %d extra bytes: %v", len(extra), err)
 		}
+	}
+}
+
+func TestCompactJudgesPlacesInWholeMillimetres(t *testing.T) {
+	// The outermost joint decodes to 32.767203 m, which is 32767 mm and valid.
+	edge, err := base64.StdEncoding.DecodeString("tgAeHAIfA2HACmAJGgNQDzAPewLrBYAMMAcAEikIwgMAANAaAF8zUON7Caar62mLGps9W5ujENLe3JSKBeT7pDfbZovv2QQNiNqaaMhu1nMM6Ib7GKcriCHXLmnmvUBbJW4cUgy/O0y3iRwM1GOQhPmEHdzqyNvsAd9Ggh3Zo+FtiA==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := motion.ParseCompact(edge); err != nil {
+		t.Error(err)
 	}
 }
 

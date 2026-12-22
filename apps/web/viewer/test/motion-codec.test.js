@@ -57,6 +57,12 @@ test('refuses damaged, shortened and resealed files without hanging', async () =
   assert.throws(() => parseCompact(wordy), /out of range/);
 });
 
+test('judges the outermost place in whole millimetres, as Go does', () => {
+  // The outermost joint decodes to 32.767203 m, which is 32767 mm and valid.
+  const edge = new Uint8Array(Buffer.from('tgAeHAIfA2HACmAJGgNQDzAPewLrBYAMMAcAEikIwgMAANAaAF8zUON7Caar62mLGps9W5ujENLe3JSKBeT7pDfbZovv2QQNiNqaaMhu1nMM6Ib7GKcriCHXLmnmvUBbJW4cUgy/O0y3iRwM1GOQhPmEHdzqyNvsAd9Ggh3Zo+FtiA==', 'base64'));
+  assert.ok(Math.max(...parseCompact(edge).position.map(Math.abs)) > 32.767);
+});
+
 test('an uncompressed file has no room for anything else', async () => {
   const raw = encodeMotion(parseCompact(await read(cases[0].file)));
   assert.equal(raw.length, 20 + cases[0].frames * (JOINTS * 6 + 3));

@@ -19,7 +19,7 @@ import (
 )
 
 const usage = `usage:
-  rangle-motion solve [-stature metres] [-standard] [-rate fps] -o movement.rgm track.rgk track.rgk [track.rgk ...]
+  rangle-motion solve [-stature metres] [-standard] [-partial] [-rate fps] -o movement.rgm track.rgk track.rgk [track.rgk ...]
   rangle-motion inspect file.rgm|file.rgk ...
   rangle-motion export -format csv|trc|bvh|vrma|glb|json movement.rgm > out
   rangle-motion serve [-listen 127.0.0.1:8095] [-parallel n]`
@@ -58,13 +58,17 @@ func solve(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("solve", flag.ContinueOnError)
 	stature := flags.Float64("stature", 0, "height of the person in metres; 0 leaves the size uncertain")
 	standard := flags.Bool("standard", false, "replace the person's proportions by the standard body")
-	rate := flags.Float64("rate", 30, "frames per second of the result")
+	partial := flags.Bool("partial", false, "the detector has no hands or feet: do not count joints that no phone ever reported")
+	rate := flags.Float64("rate", 30, "poses per second of the result, a whole number whatever the phones recorded")
 	name := flags.String("o", "", "file to write")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if *name == "" || flags.NArg() < 2 {
 		return errors.New("solve needs -o and at least two tracks\n" + usage)
+	}
+	if err := checkRate(*rate); err != nil {
+		return err
 	}
 	tracks := make([]*motion.Track, flags.NArg())
 	for i, path := range flags.Args() {
@@ -76,7 +80,7 @@ func solve(args []string, out io.Writer) error {
 			return fmt.Errorf("%s: %w", filepath.Base(path), err)
 		}
 	}
-	m, report, err := motion.Solve(tracks, motion.Options{Stature: *stature, Standard: *standard, FrameRate: *rate})
+	m, report, err := motion.Solve(tracks, motion.Options{Stature: *stature, Standard: *standard, Partial: *partial, FrameRate: *rate})
 	if report != nil {
 		if err := show(out, report); err != nil {
 			return err

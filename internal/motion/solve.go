@@ -14,6 +14,10 @@ type Options struct {
 	Standard bool
 	// FrameRate of the result; zero means 30.
 	FrameRate float64
+	// Partial is for detectors that know fewer than the 20 joints, such as the
+	// common ones with 17 points and no hands or feet. Joints that no phone ever
+	// reported stay missing and are no reason to refuse the recording.
+	Partial bool
 }
 
 // Report explains how far a result can be trusted.
@@ -498,12 +502,15 @@ func finish(views []*view, times []float64, calibrated *adjustment, options Opti
 	}
 	poses := make([][Joints]vec3, len(times))
 	states := make([][Joints]State, len(times))
-	measured, total := 0, 0
+	measured, wanted := 0, 0
+	known := reported(views)
 	var errors []float64
 	for i := range times {
 		for j := range Joints {
 			poses[i][j] = smooth[j].at[i]
-			total++
+			if known[j] || !options.Partial {
+				wanted++
+			}
 			switch sigma := math.Sqrt(smooth[j].variance[i]); {
 			case support[i][j] >= 2 && sigma < measuredSpread:
 				states[i][j] = Measured
@@ -516,6 +523,7 @@ func finish(views []*view, times []float64, calibrated *adjustment, options Opti
 			}
 		}
 	}
+	total := len(times) * Joints
 	report.MeasuredPercent = measured * 100 / total
 	report.ErrorMM = 9999
 	if len(errors) > 0 {
@@ -542,10 +550,26 @@ func finish(views []*view, times []float64, calibrated *adjustment, options Opti
 		})
 	}
 	m := build(poses, states, calibrated.body, options, rate, cameras, report)
-	if err := accept(report, fits); err != nil {
+	if err := accept(report, fits, measured*100/wanted); err != nil {
 		return nil, report, err
 	}
+	if m == nil {
+		return nil, report, problem(CodeCoverage, "足が2台以上に映っていないため、床の高さが決まりません。足元まで入るように置いてください")
+	}
 	return m, report, nil
+}
+
+// reported tells which joints at least one phone saw at least once.
+func reported(views []*view) [Joints]bool {
+	var out [Joints]bool
+	for _, v := range views {
+		for i := range v.conf {
+			for j, confidence := range v.conf[i] {
+				out[j] = out[j] || confidence > 0
+			}
+		}
+	}
+	return out
 }
 
 // pixelSize is the typical size, in millimetres, of one image unit at the
@@ -639,7 +663,7 @@ func crossCheck(views []*view, cameras []camera, times []float64) float64 {
 }
 
 // build puts the result on a floor at zero, facing +x at the start, and applies
-// the chosen body.
+// the chosen body. Without a single foot there is no floor and the result is nil.
 func build(poses [][Joints]vec3, states [][Joints]State, own lengths, options Options, rate float64, cameras []camera, report *Report) *Motion {
 	body, travel := own, 1.0
 	if options.Standard {
@@ -662,11 +686,11 @@ func build(poses [][Joints]vec3, states [][Joints]State, own lengths, options Op
 			heading = p[LeftHip].sub(p[RightHip]).cross(vec3{0, 0, 1}).unit(vec3{})
 		}
 	}
+	if len(ground) == 0 || len(middleX) == 0 {
+		return nil
+	}
 	sort.Float64s(ground)
 	origin := vec3{median(middleX), median(middleY), quantile(ground, 0.03)}
-	if !origin.finite() {
-		origin = vec3{}
-	}
 	turn := yaw(-math.Atan2(heading[1], heading[0]))
 	place := func(p vec3) vec3 { return turn.apply(p.sub(origin)) }
 
@@ -717,13 +741,15 @@ func build(poses [][Joints]vec3, states [][Joints]State, own lengths, options Op
 // soleHeight is how far detected heels and toes lie above the ground.
 const soleHeight = 0.02
 
-func accept(r *Report, fits [][]float64) error {
+// accept refuses results nobody should rely on. covered is the share of the
+// joints the detector knows that were measured.
+func accept(r *Report, fits [][]float64, covered int) error {
 	for c := range r.Cameras {
 		if len(fits[c]) == 0 || !(r.Cameras[c].FitPixels <= maxFit) {
 			return problem(CodeFit, "カメラ同士の見え方が一致しません。途中で端末が動いたか、別の人を追っています")
 		}
 	}
-	if r.MeasuredPercent < minMeasured {
+	if covered < minMeasured {
 		return problem(CodeCoverage, "2台以上で測れた関節が少なすぎます。全身が入る位置まで下がってください")
 	}
 	if r.ErrorMM > maxErrorMM {

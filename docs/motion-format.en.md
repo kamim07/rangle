@@ -97,9 +97,11 @@ The form that is stored and sent. It starts with the byte `0xB6`.
 | 9 | bytes | body, range coded (section 4) |
 | last | u32 | CRC-32 of everything before it |
 
-A producer must decode its own output and must not release a file in which any joint has moved by more than the tolerance it promises. The reference encoder promises 2 mm.
+A producer must decode its own output and must not release a file in which any joint has moved by more than the tolerance it promises. The reference encoder promises 2 mm for the decoded values; the rounding to whole millimetres that every reader applies afterwards can add up to 0.9 mm (half a millimetre per axis).
 
-A reader checks the CRC first, then decodes, then rounds the positions to millimetres and applies the checks of section 2. Coordinates beyond ±32.767 m are an error. It also rejects a file whose decoder read more than 4 bytes past the end of the body, or left bytes of the body unread. A compact file should not be longer than 256 KiB.
+The body is coded outwards from the hips (section 5), so a joint can only be stored when every joint between it and the hips is present in that frame. A producer drops a wrist whose elbow is missing, or fills in the elbow and marks it as estimated.
+
+A reader checks the CRC first, then decodes, then rounds the positions to millimetres and applies the checks of section 2. Rounded coordinates beyond ±32767 mm are an error. It also rejects a file whose decoder read more than 4 bytes past the end of the body, or left bytes of the body unread. A compact file has at least 14 bytes and should not be longer than 256 KiB.
 
 ## 4. Range decoder
 
@@ -255,7 +257,7 @@ Length is exactly `40 + 104 × frames`.
 | 15 | u8 | flags; bit 0: the up direction is known; other bits 0 |
 | 16 | f32 × 3 | up direction in camera axes (x right, y down, z forward), a unit vector; zeros exactly when the flag is clear |
 | 28 | f32 | uncertainty of the camera's clock, seconds, 0–1 |
-| 32 | f64 | time of the first frame in seconds, on a clock all cameras try to share |
+| 32 | f64 | time of the first frame in seconds, on a clock all cameras try to share, within ±10⁹. Seconds since 1970 are outside that range on purpose: a track must not say on which day somebody was recorded |
 | 40 | 104 bytes × frames | u32 microseconds since the first frame: 0 in the first, then rising by at least 1000, at most 30 s; then 20 × (u16 x, u16 y, u8 confidence) |
 
 `x = u16 / 65535 × width`, `y = u16 / 65535 × height`, `confidence = u8 / 255`. A joint that was not seen has five zero bytes. The image must not be mirrored.

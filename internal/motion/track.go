@@ -18,7 +18,8 @@ import (
 //	15     1     flags; bit 0: the up vector is known, other bits zero
 //	16     12    float32[3] up direction in camera axes (x right, y down, z forward)
 //	28     4     float32 uncertainty of the phone's clock, seconds
-//	32     8     float64 time of the first frame, seconds on the session clock
+//	32     8     float64 time of the first frame, seconds on the session clock,
+//	             at most 1e9 away from zero and so never a calendar time
 //	40     104×n uint32 microseconds since the first frame, then
 //	             20 × (uint16 x, uint16 y, uint8 confidence)
 //
@@ -31,7 +32,8 @@ const (
 
 	MinTrackFrames = 15
 	MaxTrackFrames = 1800
-	maxTrackSpan   = 30.0
+	maxTrackSpan   = 30.0   // seconds
+	minTrackStep   = 1000.0 // microseconds
 	// MaxTrackBytes bounds a request body before any parsing.
 	MaxTrackBytes = trackHeaderBytes + MaxTrackFrames*trackFrameBytes
 )
@@ -72,14 +74,21 @@ func (t *Track) validate() error {
 		return trackError("up direction is not a unit vector")
 	}
 	first := t.Frames[0].Time
+	// Seconds since 1970 are refused on purpose: a track must not say on which
+	// day somebody was recorded.
 	if !(math.Abs(first) <= 1e9) {
 		return trackError("time origin is out of range")
 	}
+	before := -minTrackStep
 	for i := range t.Frames {
 		f := &t.Frames[i]
-		if i > 0 && !(f.Time-t.Frames[i-1].Time >= 0.001) || !(f.Time-first <= maxTrackSpan) {
+		// Whole microseconds, as in the file: sums of fractions would refuse
+		// some tracks that sit exactly on a limit.
+		at := math.Round((f.Time - first) * 1e6)
+		if !(at-before >= minTrackStep && at <= maxTrackSpan*1e6) {
 			return trackError("frame %d is not in time order within %g s", i, maxTrackSpan)
 		}
+		before = at
 		for j, p := range f.Points {
 			if !(p.Confidence >= 0 && p.Confidence <= 1) ||
 				!(p.X >= 0 && p.X <= float64(t.Width)) || !(p.Y >= 0 && p.Y <= float64(t.Height)) ||

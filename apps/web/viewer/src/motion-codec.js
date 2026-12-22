@@ -399,7 +399,7 @@ export function parseCompact(data) {
   if (decoder.at > decoder.in.length + 4) fail('compact motion is cut short');
   if (decoder.at < decoder.in.length) fail('compact motion has bytes left over');
   let present = false;
-  for (let i = 0; i < motion.position.length; i++) if (!(Math.abs(motion.position[i]) <= 32.767)) fail('position is out of range');
+  for (let i = 0; i < motion.position.length; i++) if (!(Math.abs(millimetres(motion.position[i])) <= 32767)) fail('position is out of range');
   for (const s of motion.state) present ||= s !== MISSING;
   if (!present) fail('no joint is present');
   checkLinks(motion);
