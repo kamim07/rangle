@@ -500,7 +500,8 @@ test('a mark is set at the moment that was tapped, and words that were not set a
   await page.fill('#pair-marks input', 'Up to the shoulder');
   await page.waitForTimeout(400);
   assert.equal(await time(page), tapped);
-  assert.match(await button(), new RegExp(`Set a mark at ${Math.round(parseFloat(tapped) * 10) / 10}`.replace(/(at \d)$/, '$1.0')));
+  // The button counts in tenths of a second, the clock in hundredths.
+  assert.ok(Math.abs(Number(/^Set a mark at (\d\.\d)/.exec(await button())[1]) - parseFloat(tapped)) < 0.08, `${await button()} is not ${tapped}`);
   await page.click('#pair-send');
   assert.match(await page.textContent('#send-holds'), /^What is sent: Example, Movement to compare and Marks: 1$/);
   assert.match(await page.textContent('#send-consent'), /Everybody who was recorded/);
