@@ -264,9 +264,9 @@ func TestServeReadsEveryOption(t *testing.T) {
 		got = options
 		return nil, nil, errors.New("only the options matter")
 	}}
-	body, kind := form(t, map[string]string{"stature": "1.72", "standard": "true", "partial": "1", "mirror": "true", "free_clocks": "true", "rate": "25"}, recording(t)...)
+	body, kind := form(t, map[string]string{"stature": "1.72", "standard": "true", "partial": "1", "mirror": "true", "free_clocks": "true", "ignore_clocks": "true", "rate": "25"}, recording(t)...)
 	post(t, http.HandlerFunc(s.answer), body, kind)
-	if want := (motion.Options{Stature: 1.72, Standard: true, Partial: true, Mirror: true, FreeClocks: true, FrameRate: 25}); got != want {
+	if want := (motion.Options{Stature: 1.72, Standard: true, Partial: true, Mirror: true, FreeClocks: true, IgnoreClocks: true, FrameRate: 25}); got != want {
 		t.Errorf("%+v, want %+v", got, want)
 	}
 }

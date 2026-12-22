@@ -53,8 +53,8 @@ export class Engine {
 
   /**
    * tracks are the RGK files of one recording. Options, all of them optional:
-   * stature in metres, standard, partial, mirror, freeClocks, rate (a whole
-   * number of poses per second) and signal.
+   * stature in metres, standard, partial, mirror, freeClocks, ignoreClocks,
+   * rate (a whole number of poses per second) and signal.
    */
   async solve(tracks, { signal, rate, ...options } = {}) {
     // The solver refuses a name it does not know. One that is off asks for nothing.
