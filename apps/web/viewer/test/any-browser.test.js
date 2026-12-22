@@ -96,8 +96,8 @@ test('a movement goes from the teacher to the learner and comes back with a comp
   const again = await visit(both);
   await shown(again, 'pair');
   await again.click('#pair-list button');
-  const clock = () => again.evaluate(() => document.querySelector('#pair-player').shadowRoot.querySelector('input').getAttribute('aria-valuetext'));
-  assert.equal(await clock(), '2.15 seconds', 'the moment at which the difference is clearest');
+  // The moment at which the difference is clearest, as soon as the next picture is drawn.
+  await again.waitForFunction(() => document.querySelector('#pair-player').shadowRoot.querySelector('input').getAttribute('aria-valuetext') === '2.15 seconds');
   await again.click('#pair-whole');
   await again.click('#pair-marks summary');
   await again.selectOption('#pair-marks select', '5');
