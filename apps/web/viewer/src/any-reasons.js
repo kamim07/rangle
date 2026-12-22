@@ -36,6 +36,10 @@ export const REASONS = Object.freeze({
     "ja": "本人と鏡の像が逆の順で届いたため、入れ替えて計算しました",
     "en": "The person and the reflection came the other way round and were exchanged."
   },
+  "mirror_flipped": {
+    "ja": "鏡の像が、鏡に映った姿に見えません。2枚の鏡が並ぶ角を避けて撮ってください。プログラムから渡すときは、画像や位置を左右反転させないでください",
+    "en": "The reflection does not look like one. Stay away from corners where two mirrors meet. Programs have to pass pictures and places as they are, not flipped."
+  },
   "mirror_mixed": {
     "ja": "記録の一部で、本人と鏡の像が入れ替わって届きました。その部分を元に戻して計算しています",
     "en": "For a part of the recording the person and the reflection came exchanged. That part was put right."

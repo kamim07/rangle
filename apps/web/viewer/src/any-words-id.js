@@ -289,6 +289,7 @@ export const words = Object.freeze({
   'reason.mirror_along': 'Ponsel melihat menyusuri cermin, jadi pantulan memperlihatkan sisi orang yang hampir sama. Jauhkan ponsel dari dinding bercermin, ke tempat yang melihat cermin secara miring: sekitar 3 m dari cermin dan 3 m di samping orang.',
   'reason.mirror_angle': 'Ponsel melihat menyusuri cermin atau lurus ke cermin, jadi kedalaman kurang teliti.',
   'reason.mirror_exchanged': 'Urutan orang dan pantulan terbalik, jadi keduanya ditukar.',
+  'reason.mirror_flipped': 'Pantulan tidak tampak seperti pantulan di cermin. Hindari sudut tempat dua cermin bertemu. Program harus menyerahkan gambar dan posisi apa adanya, tanpa dibalik.',
   'reason.mirror_mixed': 'Pada sebagian rekaman, orang dan pantulannya tertukar. Bagian itu sudah dikembalikan ke urutannya.',
   'reason.mirror_order': 'Orang terlalu dekat dengan cermin sehingga tidak dapat dibedakan dari pantulannya. Berdirilah paling sedikit satu langkah dari cermin.',
   'reason.mirror_short': 'Rekaman terlalu singkat. Rekamlah paling sedikit tiga detik dengan orang dan pantulannya di dalam gambar.',

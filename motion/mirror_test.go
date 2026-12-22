@@ -376,10 +376,12 @@ func TestMirrorWantsTheReflectionAsItAppears(t *testing.T) {
 					tracks[1].Frames[i].Points[j] = p
 				}
 			}
-			if o := solveMirror(a, tracks); o.err == nil {
-				t.Errorf("seed %d, sides named anew %v: got a movement off by %.0f mm at a claim of %.0f mm", seed, renamed, o.mean, o.report.ErrorMM)
-			} else if !errors.Is(o.err, motion.ErrTrack) {
-				t.Log(seed, renamed, o.err)
+			o := solveMirror(a, tracks)
+			var p *motion.Problem
+			if !errors.As(o.err, &p) {
+				t.Errorf("seed %d, sides named anew %v: got a movement off by %.0f mm at a claim of %.0f mm, %v", seed, renamed, o.mean, o.report.ErrorMM, o.err)
+			} else if p.Reason != "mirror_flipped" && p.Reason != "mirror_unfit" {
+				t.Errorf("seed %d, sides named anew %v: refused with %q", seed, renamed, p.Reason)
 			}
 		}
 	}

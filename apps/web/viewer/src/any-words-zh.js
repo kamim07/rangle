@@ -289,6 +289,7 @@ export const words = Object.freeze({
   'reason.mirror_along': '手机是沿着镜面看的，因此镜中影像与本人几乎是同一侧。请让手机离开镜子所在的墙，移到能斜着看镜子的地方：离镜子约3米，在本人侧面约3米。',
   'reason.mirror_angle': '手机沿着镜面看，或正对着镜子，因此前后深度不够准确。',
   'reason.mirror_exchanged': '本人和镜中影像的顺序颠倒了，已经对调。',
+  'reason.mirror_flipped': '镜中影像看起来不像镜子里的样子。请避开两面镜子相接的角落。通过程序传入时，请不要左右翻转图像或位置。',
   'reason.mirror_mixed': '录制中有一段，本人和镜中影像互相调换了。这一段已经恢复原位。',
   'reason.mirror_order': '人离镜子太近，无法与镜中影像区分开。请站在离镜子至少一步远的地方。',
   'reason.mirror_short': '录制时间太短。请在画面中同时看到本人和镜中影像的情况下，录制至少3秒。',

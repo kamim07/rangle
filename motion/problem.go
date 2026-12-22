@@ -82,6 +82,8 @@ var Reasons = map[string]Words{
 		"Left and right cannot be told apart. Let nobody else be in the picture, stand at least one step away from the mirror, and move the phone to where it sees the person or the reflection from the front or the back."},
 	"mirror_unfit": {CodeFit, "鏡の像が本人と合いません。平らな鏡か、端末が途中で動いていないか、別の人が映っていないか確かめてください",
 		"The reflection does not fit the person. Check that the mirror is flat, that the phone did not move and that nobody else is in the picture."},
+	"mirror_flipped": {CodeGeometry, "鏡の像が、鏡に映った姿に見えません。2枚の鏡が並ぶ角を避けて撮ってください。プログラムから渡すときは、画像や位置を左右反転させないでください",
+		"The reflection does not look like one. Stay away from corners where two mirrors meet. Programs have to pass pictures and places as they are, not flipped."},
 	"mirror_short": {CodeOverlap, "撮れている時間が短すぎます。本人と鏡の像が両方映っている所で、3秒以上撮ってください",
 		"The recording is too short. Record at least three seconds while the person and the reflection are both in the picture."},
 	"person_cut": {CodeCoverage, "本人の全身が映っている時間が足りません。足元まで入る位置まで端末を離してください",

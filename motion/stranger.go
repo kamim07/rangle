@@ -197,10 +197,11 @@ const (
 	flippedFits    = 0.22 // cost per sighting that is good enough where nothing fits as it was given; other bad takes show 0.31 and more
 )
 
-var errFlipped = trackError("the reflection has been flipped already; it is wanted as it appears in the picture")
+var errFlipped = problem("mirror_flipped")
 
-// flipped tells whether the reflection was turned back already, by whoever
-// flipped the pictures or the coordinates. Turned once more it often still fits
+// flipped tells whether the reflection was turned back already: by whoever
+// flipped the pictures or the coordinates, or by a second mirror in a corner.
+// Turned once more it often still fits
 // somehow, but never as well as without. found is the answer for the tracks as
 // they were given, or nil if there was none; the tracks here are the ones that
 // were solved.

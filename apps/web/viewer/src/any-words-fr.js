@@ -356,6 +356,7 @@ const plain = {
   'reason.mirror_along': 'Le téléphone regarde le long du miroir, et le reflet montre presque le même côté de la personne. Éloignez le téléphone du mur du miroir jusqu’à voir le miroir de biais : à environ 3 m du miroir et, sur le côté, à environ 3 m de la personne.',
   'reason.mirror_angle': 'Le téléphone regarde le long du miroir ou droit vers lui ; la profondeur est donc moins précise.',
   'reason.mirror_exchanged': 'La personne et le reflet sont arrivés dans l’ordre inverse et ont été échangés.',
+  'reason.mirror_flipped': 'Le reflet n’a pas l’air d’un reflet. Évitez les coins où deux miroirs se rejoignent. Un programme doit transmettre les images et les positions telles quelles, sans les inverser.',
   'reason.mirror_mixed': 'Pendant une partie de l’enregistrement, le reflet est arrivé à la place de la personne et inversement. Cette partie a été remise dans l’ordre.',
   'reason.mirror_order': 'La personne est trop près du miroir pour qu’on la distingue de son reflet. Placez-vous à au moins un pas du miroir.',
   'reason.mirror_short': 'L’enregistrement est trop court. Filmez au moins trois secondes avec la personne et le reflet dans l’image.',

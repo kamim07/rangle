@@ -352,6 +352,7 @@ export const words = Object.freeze({
   'reason.mirror_along': 'O celular olha ao longo do espelho, e o reflexo mostra quase o mesmo lado da pessoa. Afaste o celular da parede do espelho até ver o espelho na diagonal: a cerca de 3 m do espelho e, para o lado, a cerca de 3 m da pessoa.',
   'reason.mirror_angle': 'O celular olha ao longo do espelho ou bem de frente para ele, então a profundidade é menos precisa.',
   'reason.mirror_exchanged': 'A pessoa e o reflexo chegaram na ordem inversa e foram trocados.',
+  'reason.mirror_flipped': 'O reflexo não parece um reflexo. Evite cantos onde dois espelhos se encontram. Um programa deve passar as imagens e as posições como são, sem invertê-las.',
   'reason.mirror_mixed': 'Em uma parte da gravação, o reflexo chegou no lugar da pessoa e a pessoa no lugar do reflexo. Essa parte foi posta em ordem.',
   'reason.mirror_order': 'A pessoa está perto demais do espelho para ser distinguida do reflexo. Fique a pelo menos um passo do espelho.',
   'reason.mirror_short': 'A gravação é curta demais. Grave pelo menos três segundos com a pessoa e o reflexo na imagem.',
