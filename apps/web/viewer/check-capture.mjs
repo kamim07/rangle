@@ -82,13 +82,13 @@ async function check(witness) {
     args: ['--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', ...video] });
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage();
-    const foreign = [], own = new Map(), server = actServer();
+    const foreign = [], own = new Map(), born = new Map(), server = actServer();
     const outside = url => /^(https?|wss?):/.test(url) && new URL(url).origin !== origin;
     context.on('request', request => {
       if (outside(request.url())) foreign.push(request);
       else if (request.url().startsWith(origin)) { const path = new URL(request.url()).pathname; own.set(path, (own.get(path) ?? 0) + 1); }
     });
-    page.on('worker', worker => { void worker.evaluate(`(${collect})(self)`).catch(() => {}); });
+    page.on('worker', worker => { born.set(worker, Date.now()); void worker.evaluate(`(${collect})(self)`).catch(() => {}); });
     await context.addInitScript(`(${collect})(window)`);
     await page.route(`${origin}/api/v1/motion/**`, route => server.answer(route));
 
@@ -101,7 +101,9 @@ async function check(witness) {
     await page.waitForFunction(() => /準備ができました|安全設定|ありません|使えません|読み取れません/.test(document.querySelector('#status').textContent), null, { timeout: 120000 });
     if (!/準備ができました/.test(await status())) throw new Unchecked(`the page did not start: ${await status()}`);
     console.log(`watching for ${options.seconds} seconds after the pose library was loaded ${page.workers().length ? 'in a worker' : 'on the page'}`);
-    await page.waitForTimeout(Number(options.seconds) * 1000);
+    // The page may replace a worker or add one. Each has a minute of its own.
+    const begun = Date.now(), long = Number(options.seconds) * 1000, young = () => page.workers().some(worker => Date.now() - (born.get(worker) ?? begun) < long);
+    while (Date.now() - begun < long || young() && Date.now() - begun < 4 * long) await page.waitForTimeout(500);
     const numbers = (await page.innerText('#numbers')).replace(/\s*\n\s*/g, ' ');
 
     const living = page.workers(), blocked = [...await page.evaluate(() => window.rangleBlocked)];

@@ -38,11 +38,12 @@ class Device {
     }
     this.now = Math.max(this.now, until);
   }
+  /** rate is frames per second, or a function that returns the next step in milliseconds. */
   async record(seconds, rate = 30, size = []) {
-    const take = new Take(this.pool, seconds);
-    for (let i = 0; i <= seconds * rate; i++) {
-      await this.advance(i * 1000 / rate);
-      take.offer(i * 1000 / rate, () => this.picture(i / rate, ...size));
+    const take = new Take(this.pool, seconds), step = typeof rate === 'function' ? rate : () => 1000 / rate;
+    for (let at = 0; at <= seconds * 1000 + 0.001; at += step()) {
+      await this.advance(at);
+      take.offer(at, () => this.picture(at / 1000, ...size));
     }
     let over = false;
     const finished = take.finish().then(() => { over = true; });
@@ -72,6 +73,17 @@ test('a slow device gives up detail and time, not the recording', async () => {
     assert.ok(rate >= atLeast, `${name}: ${rate} per second`);
     assert.ok(device.waited <= patience, `${name}: ${device.waited} s of waiting`);
     assert.ok(device.most <= MAX_WAITING + (options.members ?? 1) + 1, `${name}: ${device.most} pictures at once`);
+    assert.equal(device.open, 0);
+  }
+});
+
+test('a slow phone with an irregular camera is still good enough', async () => {
+  let seed = 11;
+  const step = () => { seed = Math.imul(seed, 1103515245) + 12345 >>> 0; return [17, 33, 33, 50, 67, 100][(seed >>> 8) % 6]; };
+  for (const pace of [150, 400, 900]) {
+    const device = new Device({ pace }), take = await device.record(6, step), { rate } = take.track(facts);
+    assert.ok(rate >= 13.2, `${pace} ms per picture: ${rate} per second`);
+    assert.ok(device.waited < 95, `${pace} ms per picture: ${device.waited} s of waiting`);
     assert.equal(device.open, 0);
   }
 });
@@ -112,7 +124,7 @@ test('says what went wrong while people can still repeat it', async () => {
   jerky.filmed = jerky.filmed.filter(t => t % 1 < 0.6);
   assert.throws(() => jerky.track(facts), /途切れました/);
   const partly = await new Device({ people: time => time < 2 ? [body()] : [] }).record(4);
-  assert.match(partly.track(facts).note, /全身が映ったコマは4[0-9]%/);
+  assert.match(partly.track(facts).note, /全身が映ったコマは(49|50)%/);
 
   const turned = new Device(), take = new Take(turned.pool, 1);
   for (let i = 0; i < 31; i++) take.offer(i * 33.4, () => turned.picture(i / 30, ...i < 15 ? [640, 360] : [360, 640]));

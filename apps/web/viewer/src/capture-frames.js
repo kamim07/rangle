@@ -14,19 +14,24 @@
 export const MAX_WAITING = 160; // pictures of at most 640 x 640 x 4 bytes
 export const LONG_SIDE = 640;
 const FINE = 1000 / 30, COARSE = 1000 / 15; // milliseconds
+const DEBT = 8; // frames that may be paid back after the camera skipped some
 
 /** Sorts camera frames into classes by their time; -1 means not needed. */
 export class Pace {
-  constructor() { this.fine = this.coarse = -Infinity; this.last = null; this.odd = false; }
+  constructor() { this.fine = -Infinity; this.last = null; this.owed = 1; this.odd = false; }
 
   classOf(time) {
-    // Cameras do not tick evenly: accept what is nearest to the grid.
-    const slack = this.last === null ? 0 : Math.min(16, Math.max(0, time - this.last) / 2);
+    const step = this.last === null ? 0 : Math.max(0, time - this.last);
     this.last = time;
+    // Class 0 owes one frame every 1/15 second. A camera that is irregular pays
+    // its debt with the next frames, so the average holds whenever it can.
+    this.owed = Math.min(this.owed + step / COARSE, DEBT);
+    // Cameras do not tick evenly: accept what is nearest to the grid.
+    const slack = Math.min(16, step / 2);
     if (time < this.fine - slack) return -1;
     this.fine = Math.max(this.fine, time - slack) + FINE;
-    if (time >= this.coarse - slack) {
-      this.coarse = Math.max(this.coarse, time - slack) + COARSE;
+    if (this.owed >= 0.75) {
+      this.owed--;
       return 0;
     }
     this.odd = !this.odd;

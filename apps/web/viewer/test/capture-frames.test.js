@@ -64,6 +64,21 @@ test('gives up one class and keeps the rest while that is enough', () => {
   assert.ok(Math.abs(rate(rows) - 22.5) < 1 && widest(rows) < 75);
 });
 
+test('no camera that delivers enough is refused for being irregular', () => {
+  // Steps of 16 to 146 ms, as on a phone that is busy with something else.
+  let cameras = 0;
+  while (cameras < 2000) {
+    const steps = Array.from({ length: 1 + Math.floor(random() * 6) }, () => 16 + random() * (random() < 0.3 ? 130 : 55)), times = [0];
+    while (times.at(-1) < 8000) times.push(times.at(-1) + steps[Math.floor(random() * steps.length)]);
+    const rows = classes(times).filter(row => row.level >= 0), seconds = from => density(from.map(row => row.time / 1000)), whole = seconds(rows);
+    if (!whole.enough || whole.rate < 15) continue;
+    cameras++;
+    const needed = seconds(rows.filter(row => row.level === 0)), words = `${needed.rate} of ${whole.rate} per second with steps of ${steps.map(Math.round)}`;
+    assert.ok(needed.rate >= 13.2, words);
+    if (Math.max(...steps) < 80) assert.ok(needed.enough, words);
+  }
+});
+
 test('hands out needed frames first and wakes who waits', async () => {
   const log = { closed: 0 }, queue = new FrameQueue();
   const first = queue.take(), second = queue.take();

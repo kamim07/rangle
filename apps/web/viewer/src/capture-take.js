@@ -77,9 +77,9 @@ export class Take {
     if (this.turned) throw new TakeError('記録の途中で端末の向きが変わりました。固定して撮り直してください。');
     if (camera.span < this.seconds * 0.8) throw new TakeError('記録の途中で映像が止まりました。この画面を開いたまま撮り直してください。');
     if (!camera.steady) throw new TakeError('カメラの映像が何度も途切れました。ほかのアプリを閉じて撮り直してください。');
-    if (!camera.enough) throw new TakeError(`カメラの映像が1秒に${Math.floor(camera.rate)}コマしかありません。明るい場所で撮り直してください。`);
+    if (!camera.enough) throw new TakeError(`カメラの映像が1秒に${Math.round(camera.rate)}コマしかありません。明るい場所で撮り直してください。`);
     if (!analysed.enough || times.length < MIN_FRAMES) {
-      throw new TakeError(`計算が追いつきませんでした（1秒に${Math.floor(analysed.rate)}コマ）。ほかのアプリを閉じるか、別の端末を使ってください。`);
+      throw new TakeError(`計算が追いつきませんでした（1秒に${Math.round(analysed.rate)}コマ）。ほかのアプリを閉じるか、別の端末を使ってください。`);
     }
     const [width, height] = this.size, people = followPerson(this.rows.map((row, i) => ({ time: times[i], people: row.people })), width, height);
     // The pictures are gone by now. This is the last chance to notice.
