@@ -33,7 +33,7 @@ before(async () => {
     const reply = (status, type, body) => response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(body);
     try {
       if (pages[pathname]) return reply(200, 'text/html; charset=utf-8', pages[pathname]);
-      if (name.endsWith('.js')) return reply(200, 'text/javascript', await readFile(new URL(`../src/${name}`, import.meta.url)));
+      if (name.endsWith('.js')) return reply(200, 'text/javascript', await readFile(new URL(name === 'pair-fixture.js' ? name : `../src/${name}`, import.meta.url)));
       reply(200, 'application/octet-stream', await readFile(new URL(name, DATA)));
     } catch { reply(404, 'text/plain', 'not found'); }
   });
