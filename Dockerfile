@@ -49,6 +49,7 @@ RUN node --test /src/scripts/precompress-web.test.mjs \
        --dart-define=RANGLE_SCENE_URL="${RANGLE_SCENE_URL}" \
        --dart-define=RANGLE_LIVE_MEDIA_ORIGIN="${RANGLE_LIVE_MEDIA_ORIGIN}" \
        --dart-define=RANGLE_MOTION="${RANGLE_MOTION}" \
+    && if [ "${RANGLE_MOTION}" = true ]; then node viewer/build-offline.mjs build/web; fi \
     && node /src/scripts/precompress-web.mjs build/web
 
 FROM golang:1.27.3-bookworm AS go-build

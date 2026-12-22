@@ -18,14 +18,14 @@ const motionPolicy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; 
 var programFolders = []string{"/demo/viewer/pose/", "/demo/viewer/engine/"}
 
 // motionHeaders completes the answer for the page that uses the camera, for the
-// page that is opened with a personal link, for the workers of both, and for the
-// files that these load.
+// page that is opened with a personal link, for the workers of all these, and
+// for the files that they load.
 func motionHeaders(header http.Header, url string) {
 	switch url {
 	case "/demo/capture.html":
 		header.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
 		fallthrough
-	case "/demo/motion.html", "/demo/viewer/capture-worker.js", "/demo/viewer/engine-worker.js":
+	case "/demo/motion.html", "/demo/viewer/capture-worker.js", "/demo/viewer/engine-worker.js", "/demo/motion-offline.js":
 		header.Set("Content-Security-Policy", motionPolicy)
 		header.Set("Referrer-Policy", "no-referrer")
 		return

@@ -15,6 +15,7 @@ docs
 **/node_modules
 **/.dart_tool
 **/build
+**/dist-motion
 **/__pycache__
 **/.venv
 **/.terraform
