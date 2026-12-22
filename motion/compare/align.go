@@ -289,18 +289,27 @@ const (
 	fewest     = 10   // poses per second
 )
 
-// atBestTempo tries other tempos unless the movements fit well as they are.
+// atBestTempo tries other tempos unless the movements fit well as they are. It
+// takes one that makes them more alike, or as alike and closer to how fast the
+// path really goes.
 func atBestTempo(a, b *person) alignment {
 	out := align(a, b, 1)
 	if out.mean < surely && out.common() >= whole*max(a.seconds(), b.seconds())/step {
 		return out
 	}
 	for _, tempo := range tempos {
-		if other := align(a, b, tempo); other.gain > tempoGain*out.gain {
+		off := func(tempo float64) float64 { return math.Abs(math.Log(out.slope() / tempo)) }
+		if other := align(a, b, tempo); other.gain > tempoGain*out.gain || other.gain > out.gain/tempoGain && off(tempo) < off(out.tempo) {
 			out = other
 		}
 	}
 	return out
+}
+
+// slope is how many seconds the learner takes for one of the teacher on the way.
+func (a alignment) slope() float64 {
+	first, last := a.first(), a.last()
+	return max(float64(last[1]-first[1]), 1) * a.steps[1] / (max(float64(last[0]-first[0]), 1) * a.steps[0])
 }
 
 // pathOf lays the movements side by side if that can be done.

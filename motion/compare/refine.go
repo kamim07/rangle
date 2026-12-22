@@ -20,7 +20,7 @@ type match struct {
 
 const (
 	rounds     = 6
-	paceChange = 0.3  // how much of the pace may change within a second (1 sigma)
+	paceChange = 0.3  // how much of the pace may change within a second of the faster one (1 sigma)
 	lasting    = 1.0  // seconds for which the errors of detectors stay the same
 	together   = 0.13 // seconds before and after that share one turn
 )
@@ -69,7 +69,9 @@ func follow(a, b *person, pairs [][2]int, rough alignment) []match {
 		out = append(out, match{frame: i, at: float64(i) * dt, time: (float64(p[1]) + u*float64(q[1]-p[1])) * step[1]})
 	}
 	noise := math.Hypot(a.error, b.error)/math.Sqrt(3) + 0.01
-	repeats := lasting * a.rate
+	// A teacher who shows it slowly takes more frames for the same movement, but they
+	// tell no more: most errors depend on the pose.
+	repeats := lasting * a.rate / min(rough.tempo, 1)
 	seen, sure := make([]float64, len(out)), make([]float64, len(out))
 	for range rounds {
 		pairUp(a, b, out)
@@ -115,7 +117,7 @@ func steady(out []match, seen, sure []float64, dt, end, tempo float64) {
 	n := len(out)
 	ahead, now := make([]state, n), make([]state, n)
 	s := state{x: out[0].time, v: (out[n-1].time - out[0].time) / max(float64(n-1)*dt, dt), xx: tempo * tempo, vv: 0.25 * tempo * tempo}
-	q := paceChange * paceChange * tempo * tempo
+	q := paceChange * paceChange * tempo * tempo * min(tempo, 1)
 	for i := range out {
 		if i > 0 {
 			s = state{s.x + dt*s.v, s.v, s.xx + 2*dt*s.xv + dt*dt*s.vv + q*dt*dt*dt/3, s.xv + dt*s.vv + q*dt*dt/2, s.vv + q*dt}

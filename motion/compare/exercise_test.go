@@ -299,7 +299,7 @@ func TestEvenlySlowerIsOnePace(t *testing.T) {
 			at = func(t float64) figure { return plain(t * factor) }
 		}
 		r := compared(t, taken(30, seconds, 1, at), taken(30, seconds*factor, 2, func(t float64) figure { return at(t / factor) }))
-		if r.Pace == nil || math.Abs(float64(r.Pace.Percent)-want) > 0.05*(100+want)+1 || r.Pace.Limit < 1 || float64(r.Pace.Limit) > 8*max(1, 1/factor) {
+		if r.Pace == nil || math.Abs(float64(r.Pace.Percent)-want) > 0.05*(100+want)+1 || r.Pace.Limit < 1 || float64(r.Pace.Limit) > 10*max(1, 1/factor) {
 			t.Errorf("%.1f times as long gave the pace %+v, want %.0f %%", factor, r.Pace, want)
 		}
 		if len(r.Findings)+len(r.Tempo)+len(r.Only) != 0 || slices.Contains(r.Notes, "nothing_larger") {

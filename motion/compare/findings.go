@@ -97,7 +97,7 @@ func tempo(found []match, dt, usual float64) []event {
 	}
 	halves := make([]int, len(paces))
 	for w, seconds := range paces {
-		halves[w] = halfOf(seconds, dt)
+		halves[w] = halfOf(seconds*max(1/usual, 1), dt) // of whoever is faster
 	}
 	timing := timing * growth(found)
 	out := s.pick(int(gap/dt), halves, func(known []bool) []judged {
