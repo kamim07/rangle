@@ -44,7 +44,7 @@ async function film(bodies, { mirror = true, seconds = 5, rate = 30, tuned = fal
   await take.finish();
   return { take, log, during, width };
 }
-const files = ({ take }) => take.tracks({ plumb: [0, -1, 0], sign: 0 }), both = i => i % 2 ? [own[i], other[i]] : [other[i], own[i]];
+const files = ({ take }, clock = 0) => take.tracks({ plumb: [0, -1, 0], sign: 0, clock }), both = i => i % 2 ? [own[i], other[i]] : [other[i], own[i]];
 
 test('one recording at a mirror gives two files: the person, then the reflection as it appears', async () => {
   const done = await film(both), { files: [person, reflection], notes } = files(done), [a, b] = [person, reflection].map(readTrack);
@@ -80,8 +80,20 @@ test('the first recording waits for its own pictures to choose the chip, the nex
 test('several phones: one file, and somebody who stands beside is noticed', async () => {
   const alone = files(await film(i => [own[i]], { mirror: false }));
   assert.equal(alone.files.length, 1);
-  assert.equal(readTrack(alone.files[0]).clockSigma, 1, 'the clock of this phone was compared with no other');
   assert.throws(() => files({ take: crowded.take }), { key: 'take.crowd' });
+});
+
+test('the file of one of several phones tells minute and second of its clock, and neither day nor hour', async () => {
+  // The first picture is one second after the zero of the times of pictures.
+  const done = await film(i => [own[i]], { mirror: false }), at = (...time) => files(done, Date.UTC(...time) - 1000).files[0], track = readTrack(at(2026, 0, 31, 14, 59, 58, 730));
+  assert.equal(track.clockSigma, 2, 'above 1: the own clock of this phone, which may be off by some seconds');
+  assert.ok(Math.abs(track.start - 3598.7) < 1e-6, `${track.start}`);
+  assert.deepEqual(at(2026, 0, 31, 14, 59, 58, 730), at(2027, 5, 1, 3, 59, 58, 730));
+  assert.equal(readTrack(at(2026, 0, 31, 15, 0, 0, 0)).start, 0, 'a new hour begins at zero');
+  for (let i = 0; i < 200; i++) {
+    const { start } = readTrack(at(2026, 0, 31, 14, 59, 59, 900 + i));
+    assert.ok(start >= 0 && start < 3600, 'the solver refuses other times');
+  }
 });
 const crowded = await film(i => [own[i], own[i].map(p => p && [p[0] + 500, p[1], p[2]])], { mirror: false });
 

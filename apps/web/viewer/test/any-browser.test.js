@@ -195,6 +195,9 @@ test('several phones: each gives a file, and one puts them together', options, a
   await page.click('#track-share');
   const [name, text] = await (await page.waitForFunction(() => globalThis.given)).jsonValue();
   assert.match(name, /^rangle-\w{4}\.rgk\.txt$/);
+  const own = Buffer.from(text.match(/k=([\w-]+)/)[1], 'base64url');
+  assert.equal(own.readFloatLE(28), 2);
+  assert.ok(Math.abs(own.readDoubleLE(32) - 60_000 * 1e3 % 3600) < 3, `${own.readDoubleLE(32)}: the clock of the phone within the hour, a full minute`);
   await page.click('#track-keep');
   await page.setInputFiles('#gather-files', file(name, new TextEncoder().encode(text)));
   await sorry(page, /chosen twice/);
@@ -209,11 +212,14 @@ test('several phones: each gives a file, and one puts them together', options, a
   assert.ok(await page.isDisabled('#gather-go'));
   await page.setInputFiles('#gather-files', file('b.rgk.txt', new TextEncoder().encode(`k=${Buffer.from(reflection).toString('base64url')}`)));
   await page.waitForSelector('#gather-list li:nth-child(2)');
+  await page.setInputFiles('#gather-files', file('c.rgk', person.with(44, person[44] ^ 1)));
+  await page.waitForSelector('#gather-list li:nth-child(3)');
   await page.click('#gather-go');
   await page.fill('#height-field', '170');
   await page.click('#height .main');
   await shown(page, 'one');
   assert.match(await page.textContent('#one-notes'), /stand close together/, 'remarks of the solver are shown');
+  assert.match(await page.textContent('#one-notes'), /recording of phone 3 was not used/, 'and which phone it left out');
   await page.$eval('#one-tracks', node => { node.closest('details').open = true; });
   const [first] = await Promise.all([page.waitForEvent('download'), page.click('#one-tracks button')]);
   assert.match(first.suggestedFilename(), /^rangle-\d{14}-1\.rgk$/, 'whoever measures gets what the solver got');

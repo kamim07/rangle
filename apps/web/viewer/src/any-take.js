@@ -18,8 +18,13 @@ const LEAST = 15; // frames, MinTrackFrames in motion/track.go
 const FAIR = 0.7, USELESS = 0.25; // share of frames that show the whole body
 const NOTICED = 0.2, MOSTLY = 0.5, ALIKE = 0.7; // see capture-take.js
 const TOGETHER = 0.4; // share of frames that have to show both, the person and the reflection
-/** Seconds. The solver does not compare the clocks of these phones, and the file needs a number. */
-const NO_CLOCK = 1;
+/**
+ * Seconds that the clock of this phone may be off. A network sets it, but some
+ * phones leave it alone while it is less than two seconds off, and without a
+ * network it loses or gains about one a day.
+ */
+const OWN_CLOCK = 2;
+const HOUR = 3600; // seconds
 
 export class AnyTake extends Take {
   /**
@@ -76,13 +81,17 @@ export class AnyTake extends Take {
    * The files for the solver, and keys of remarks: { files, notes }. With a mirror
    * there are two files from the same pictures, the person and the reflection.
    * plumb is the line of gravity in the picture and sign says which end of it
-   * this phone reports, as in capture-gravity.js.
+   * this phone reports, as in capture-gravity.js. clock is the number of
+   * milliseconds between the times of the pictures and the time of day.
    */
-  tracks({ plumb, sign }) {
+  tracks({ plumb, sign, clock }) {
     this.check();
     const [width, height] = this.size, frames = this.rows.map(row => ({ ...row, time: row.time / 1000 })), { files, notes } = this.mirror ? this.both(frames) : this.alone(frames, width, height);
-    const up = chooseUp(plumb, bodyDirection(files[0]), sign), start = frames[0].time - MARGIN;
-    const pack = people => encodeTrack({ width, height, up, clockSigma: this.mirror ? 0 : NO_CLOCK, frames: frames.map(({ time }, i) => ({ time: time - start, points: people[i] ?? new Array(JOINTS).fill(null) })) });
+    // Several phones: their clocks tell this recording from an earlier one of the same movement. Minute
+    // and second within the hour are enough for that, and nobody learns from them when somebody was filmed.
+    const began = this.mirror ? MARGIN : Math.floor((clock / 1000 + frames[0].time) % HOUR * 10) / 10;
+    const up = chooseUp(plumb, bodyDirection(files[0]), sign), start = frames[0].time - began;
+    const pack = people => encodeTrack({ width, height, up, clockSigma: this.mirror ? 0 : OWN_CLOCK, frames: frames.map(({ time }, i) => ({ time: time - start, points: people[i] ?? new Array(JOINTS).fill(null) })) });
     return { files: files.map(pack), notes };
   }
   both(frames) {

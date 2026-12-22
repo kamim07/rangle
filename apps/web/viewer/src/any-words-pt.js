@@ -109,11 +109,11 @@ export const words = Object.freeze({
 
   // ---- several phones: giving and collecting files
   'track.title': 'Pronto neste celular',
-  'track.text': 'Passe este arquivo para o celular que faz o cálculo. Ele contém só a posição das articulações.',
+  'track.text': 'Passe este arquivo para o celular que faz o cálculo. Ele contém só a posição das articulações e o minuto e o segundo em que começou.',
   'track.share': 'Passar o arquivo',
   'track.keep': 'Calcular neste celular',
   'gather.title': 'Juntar os arquivos',
-  'gather.text': 'Escolha os arquivos de 2 a 4 celulares que gravaram o mesmo movimento.',
+  'gather.text': 'Escolha os arquivos de 2 a 4 celulares que gravaram juntos. Não misture arquivos de tomadas diferentes, mesmo que o movimento seja o mesmo.',
   'gather.add': 'Escolher arquivos',
   'gather.file': 'Celular {n}, {seconds}',
   'gather.drop': 'Retirar o celular {n}',
@@ -139,6 +139,7 @@ export const words = Object.freeze({
   'facts.ownBody': 'O comprimento dos braços e das pernas é o da pessoa.',
   'facts.guess': 'As partes listradas não foram medidas. Elas foram completadas a partir dos momentos anteriores e posteriores.',
   'note.cut': 'O corpo inteiro não apareceu o tempo todo.',
+  'note.unused': 'A gravação do celular {n} não foi usada.',
   'note.crowd': 'Havia mais alguém na imagem. Confira se esta é a pessoa que você queria gravar.',
 
   // ---- opening
@@ -359,8 +360,16 @@ export const words = Object.freeze({
   'reason.reflection_small': 'O reflexo está pequeno demais. Aproxime o celular e a pessoa do espelho, ou grave imagens maiores.',
 
   // ---- solver: phones without a common clock
-  'reason.not_together': 'Não foram encontrados três segundos de movimento que todos os celulares gravaram juntos. Primeiro ponha todos para gravar, mova-se onde eles vejam o corpo inteiro e só depois pare as gravações.',
+  'reason.not_together': 'Não foram encontrados quatro segundos de movimento que todos os celulares gravaram juntos. Primeiro ponha todos para gravar, mova-se onde eles vejam o corpo inteiro e só depois pare as gravações.',
   'reason.same_again': 'O movimento parece igual em vários momentos, então não está claro quais correspondem entre si. Quando todos os celulares estiverem gravando, dê um salto bem alto, um só, antes de qualquer outra coisa.',
+  'reason.movement_alone': 'Nenhum relógio pôde confirmar quais momentos correspondem entre si; isso foi descoberto só pelo movimento. Se o mesmo movimento foi gravado várias vezes, confira se todos os arquivos são da mesma tomada.',
+  'reason.one_other_time': 'Um celular não foi usado, porque não se encontrou nada que ele tenha gravado ao mesmo tempo que os outros. Ele pode ter gravado em outro momento ou seguido outra pessoa.',
+  'reason.one_other_rest_short': 'Um celular não gravou ao mesmo tempo que os outros, e estes não bastam. Confira se todos os arquivos são da mesma tomada.',
+  'reason.few_pictures': 'Um celular forneceu imagens de menos por segundo. Grave de novo com mais luz e com os outros aplicativos fechados, ou use outro celular.',
+  'reason.little_seen': 'Os celulares viram muito pouco do mesmo movimento para saber com certeza quais momentos correspondem entre si. Coloque-os onde vejam o corpo inteiro e mova-se por mais tempo.',
+  'reason.clock_off': 'Os movimentos são parecidos, mas não no horário que os relógios dos celulares mostram. Se nenhum arquivo for de outra tomada, ative a hora automática em todos e grave de novo.',
+  'reason.other_time': 'Pelos relógios, os celulares não gravaram ao mesmo tempo. Confira se nenhum arquivo é de outra tomada e se todos os celulares acertam a hora pela rede.',
+  'reason.clocks_own': 'Estes celulares nunca compararam seus relógios. Quais momentos correspondem entre si precisa ser descoberto pelo movimento.',
 
   // ---- solver: a comparison
   'reason.joints_unseen': 'Algumas articulações não foram medidas bem o bastante. Não dá para saber se são diferentes.',
