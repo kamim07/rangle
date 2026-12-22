@@ -120,7 +120,10 @@ func (p *Phone) film(a *Athlete, seconds float64, c Conditions, r *rand.Rand) *m
 		}
 		if c.Exchanged > 0 {
 			// Runs of 3 to 27 frames: the whole body, only the arms or only the legs.
+			// Some start with a frame halfway between both answers.
+			halfway := false
 			if mixed == [2]int{} && r.Float64() < c.Exchanged/(1-min(c.Exchanged, 0.95))/12 {
+				halfway = r.IntN(3) == 0
 				length, kind := 3+r.IntN(25), r.IntN(4)
 				if kind != 1 {
 					mixed[0] = length
@@ -133,7 +136,12 @@ func (p *Phone) film(a *Athlete, seconds float64, c Conditions, r *rand.Rand) *m
 				if mixed[half] > 0 {
 					mixed[half]--
 					for j := joints[0]; j < joints[1]; j += 2 {
-						f.Points[j], f.Points[j+1] = f.Points[j+1], f.Points[j]
+						p, q := &f.Points[j], &f.Points[j+1]
+						if halfway && p.Confidence*q.Confidence > 0 {
+							p.X, p.Y, q.X, q.Y = 0.6*p.X+0.4*q.X, 0.6*p.Y+0.4*q.Y, 0.6*q.X+0.4*p.X, 0.6*q.Y+0.4*p.Y
+						} else if !halfway {
+							*p, *q = *q, *p
+						}
 					}
 				}
 			}

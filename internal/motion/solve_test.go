@@ -261,7 +261,7 @@ func TestSolveRefusesRatherThanGuesses(t *testing.T) {
 		"one phone":        {good[:1], []string{motion.CodeCameras}},
 		"no common time":   {[]*motion.Track{good[0], &later}, []string{motion.CodeOverlap}},
 		"side by side":     {motiontest.Film(a, motiontest.Place([]float64{20, 22}, 4.5, 1), 3, motiontest.Typical, 1), []string{motion.CodeParallax, motion.CodeGeometry, motion.CodeError}},
-		"different people": {[]*motion.Track{good[0], stranger}, []string{motion.CodeFit, motion.CodeGeometry, motion.CodeCoverage, motion.CodeError}},
+		"different people": {[]*motion.Track{good[0], stranger}, []string{motion.CodeFit, motion.CodeGeometry, motion.CodeParallax, motion.CodeCoverage, motion.CodeError}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

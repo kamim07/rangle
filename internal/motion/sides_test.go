@@ -70,6 +70,29 @@ func TestExchangedSidesAreRepaired(t *testing.T) {
 	}
 }
 
+// A fifth of the time every detector is wrong about the sides of the arms, the
+// legs or both, sometimes with a frame halfway between both answers.
+func TestConfusedDetectorsDoNotRuinATake(t *testing.T) {
+	c := motiontest.Typical
+	c.Exchanged = 0.2
+	for _, r := range []struct {
+		move     motiontest.Move
+		bearings []float64
+		seed     uint64
+	}{{motiontest.Run, []float64{20, 95, 175}, 5}, {motiontest.Throw, []float64{20, 105}, 5}, {motiontest.Cartwheel, []float64{20, 95, 175}, 3}} {
+		t.Run(string(r.move), func(t *testing.T) {
+			t.Parallel()
+			o := attempt(r.move, r.bearings, c, r.seed)
+			if o.err != nil {
+				t.Fatal(o.err)
+			}
+			if o.mean > 50 || o.p95 > 100 {
+				t.Errorf("mean error %.0f mm, p95 %.0f mm, claimed %.0f", o.mean, o.p95, o.report.ErrorMM)
+			}
+		})
+	}
+}
+
 func TestAnotherPersonInViewIsIgnored(t *testing.T) {
 	const stature, seconds = 1.6, 2.8
 	a := motiontest.NewAthlete(motiontest.Throw, stature, 4)

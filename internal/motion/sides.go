@@ -1,6 +1,9 @@
 package motion
 
-import "math"
+import (
+	"math"
+	"sort"
+)
 
 // Pose detectors sometimes exchange left and right, for a few frames or for
 // most of a take, typically when a person leans or turns away. Within one
@@ -10,8 +13,8 @@ import "math"
 // of every pair at once (followSides). Once the places of the phones are known,
 // they vote on the stretches that smoothness could not decide (settleSides).
 
-// halves are followed separately: a detector that confuses the legs in a side
-// view often still has the arms right.
+// halves can be exchanged separately: a detector that confuses the legs in a
+// side view often still has the arms right.
 var halves = [2][][2]int{
 	{{LeftShoulder, RightShoulder}, {LeftElbow, RightElbow}, {LeftWrist, RightWrist}, {LeftHand, RightHand}},
 	{{LeftHip, RightHip}, {LeftKnee, RightKnee}, {LeftAnkle, RightAnkle}, {LeftHeel, RightHeel}, {LeftToe, RightToe}},
@@ -19,15 +22,18 @@ var halves = [2][][2]int{
 
 const (
 	sideKnee     = 60.0 // image units; a single joint cannot argue louder than this
-	sideChange   = 3.0  // image units; an exchange needs at least this much evidence
+	sideChange   = 4.5  // image units; an exchange needs at least this much evidence
 	sidePrior    = 0.02 // image units per frame; prefers the labels as they came
-	sideCertain  = 8.0  // image units; below this an exchange may go unnoticed
+	sideTogether = 0.25 // image units per frame; arms and legs are mostly exchanged together
+	sideCertain  = 8.0  // image units; below this an exchange may go unnoticed. Less than two
+	//                     changes, because one odd frame says nothing about the rest.
+	sideRough    = 30.0 // image units for both sides of a pair; smooth movement costs less
 	sideMinority = 0.20 // share of exchanged frames above which the majority proves little
 )
 
 // stretch is a run of frames within which sides cannot have been exchanged
-// unnoticed. hold is what it costs, in image units, to exchange the stretch
-// against its neighbours.
+// unnoticed. hold is what it costs, in image units, to exchange it against the
+// stretch before it.
 type stretch struct {
 	from, to int
 	hold     float64
@@ -36,6 +42,7 @@ type stretch struct {
 // exchange swaps the two sides of one body half in frames [from, to).
 func (v *view) exchange(half, from, to int) {
 	for k := from; k < to; k++ {
+		v.exchanged[half][k] = !v.exchanged[half][k]
 		for _, p := range halves[half] {
 			v.xy[k][p[0]], v.xy[k][p[1]] = v.xy[k][p[1]], v.xy[k][p[0]]
 			v.conf[k][p[0]], v.conf[k][p[1]] = v.conf[k][p[1]], v.conf[k][p[0]]
@@ -43,27 +50,28 @@ func (v *view) exchange(half, from, to int) {
 	}
 }
 
-// sideCost says how badly frame k continues the two frames before it when
-// their sides are exchanged relative to frame k as told by back1 and back2.
-func (v *view) sideCost(half, k int, back1, back2 int) float64 {
-	step := v.times[k] - v.times[k-1]
+// sideCost says how badly frame k continues frames a and b before it (b < a)
+// when their sides are exchanged relative to frame k as told by back1 and
+// back2. b may be -1.
+func (v *view) sideCost(half, k, a, b int, back1, back2 int) float64 {
+	step := v.times[k] - v.times[a]
 	if step > maxFrameHole {
 		return 0
 	}
-	second := k >= 2 && v.times[k-1]-v.times[k-2] <= maxFrameHole
+	second := b >= 0 && v.times[a]-v.times[b] <= maxFrameHole
 	total := 0.0
 	for _, p := range halves[half] {
-		if v.conf[k][p[0]]*v.conf[k][p[1]]*v.conf[k-1][p[0]]*v.conf[k-1][p[1]] == 0 {
+		if v.conf[k][p[0]]*v.conf[k][p[1]]*v.conf[a][p[0]]*v.conf[a][p[1]] == 0 {
 			continue
 		}
-		moving := second && v.conf[k-2][p[0]]*v.conf[k-2][p[1]] != 0
+		moving := second && v.conf[b][p[0]]*v.conf[b][p[1]] != 0
 		for side := range 2 {
-			now, before := v.xy[k][p[side]], v.xy[k-1][p[side^back1]]
+			now, before := v.xy[k][p[side]], v.xy[a][p[side^back1]]
 			dx, dy := now[0]-before[0], now[1]-before[1]
 			if moving {
 				// Fast legs cross within one frame; only their speed tells that
 				// this was a step and not an exchange.
-				earlier, r := v.xy[k-2][p[side^back2]], step/(v.times[k-1]-v.times[k-2])
+				earlier, r := v.xy[b][p[side^back2]], step/(v.times[a]-v.times[b])
 				dx -= (before[0] - earlier[0]) * r
 				dy -= (before[1] - earlier[1]) * r
 			}
@@ -74,118 +82,247 @@ func (v *view) sideCost(half, k int, back1, back2 int) float64 {
 	return total / float64(len(halves[half]))
 }
 
-// followSides makes the sides of a view consistent over time and notes where
-// that was not certain.
-func (v *view) followSides() {
+const (
+	apart      = 40.0 // image units; closer pairs tell little about their sides
+	blendShare = 0.7  // of the distance between the sides just before and after
+)
+
+// dropBlends removes frames in which the detector could not decide between two
+// answers and reported something in between: nearly every pair is suddenly
+// closer together than just before and after. Such a frame would make an
+// exchange look like a quick turn.
+func (v *view) dropBlends() {
 	n := len(v.times)
 	for half := range halves {
-		// State = 2*label(k-1) + label(k). Forward and backward sums give, for
-		// every step, the best explanation with and without an exchange there.
-		ahead, behind := make([][4]float64, n), make([][4]float64, n)
-		cost := make([][2][2]float64, n) // [back1][back2] relative to frame k
-		for k := 1; k < n; k++ {
+		var blends []int
+		for k := 1; k < n-1; k++ {
+			if v.times[k+1]-v.times[k-1] > 2*maxFrameHole {
+				continue
+			}
+			wide, short := 0, 0
+			for _, p := range halves[half] {
+				if v.conf[k-1][p[0]]*v.conf[k-1][p[1]]*v.conf[k][p[0]]*v.conf[k][p[1]]*v.conf[k+1][p[0]]*v.conf[k+1][p[1]] == 0 {
+					continue
+				}
+				around := min(distance2(v.xy[k-1][p[0]], v.xy[k-1][p[1]]), distance2(v.xy[k+1][p[0]], v.xy[k+1][p[1]]))
+				if around < apart {
+					continue
+				}
+				wide++
+				if distance2(v.xy[k][p[0]], v.xy[k][p[1]]) < blendShare*around {
+					short++
+				}
+			}
+			if wide >= 3 && 4*short >= 3*wide {
+				blends = append(blends, k)
+			}
+		}
+		for _, k := range blends {
+			for _, p := range halves[half] {
+				v.conf[k][p[0]], v.conf[k][p[1]] = 0, 0
+				v.xy[k][p[0]], v.xy[k][p[1]] = [2]float64{}, [2]float64{}
+			}
+		}
+	}
+}
+
+func distance2(a, b [2]float64) float64 { return math.Hypot(a[0]-b[0], a[1]-b[1]) }
+
+// followSides makes the sides of a view consistent over time and notes where
+// that was not certain.
+//
+// A state holds the labels of the last two frames, for arms and legs together:
+// bit 0 is the label of the arms now, bit 1 of the arms one frame earlier, bits
+// 2 and 3 are the same for the legs. Forward and backward sums over all states
+// give, for every step, the best explanation with and without an exchange there.
+func (v *view) followSides() {
+	// Frames without anything to compare are stepped over.
+	var frames []int
+	for k := range v.times {
+		pairs := 0
+		for half := range halves {
+			for _, p := range halves[half] {
+				if v.conf[k][p[0]]*v.conf[k][p[1]] > 0 {
+					pairs++
+				}
+			}
+		}
+		if pairs > 0 {
+			frames = append(frames, k)
+		}
+	}
+	n := len(frames)
+	if n < 3 {
+		return
+	}
+	const states = 16
+	now := func(state, half int) int { return state >> (2 * half) & 1 }
+	last := func(state, half int) int { return state >> (2*half + 1) & 1 }
+
+	cost := make([][2][2][2]float64, n) // half, then sides of the two frames before relative to this one
+	change := make([]float64, n)
+	for k := 1; k < n; k++ {
+		at, a, b := frames[k], frames[k-1], -1
+		if k > 1 {
+			b = frames[k-2]
+		}
+		if v.times[at]-v.times[a] <= maxFrameHole {
+			change[k] = sideChange
+		}
+		for half := range halves {
 			for b1 := range 2 {
 				for b2 := range 2 {
-					cost[k][b1][b2] = v.sideCost(half, k, b1, b2)
+					cost[k][half][b1][b2] = v.sideCost(half, at, a, b, b1, b2)
 				}
 			}
 		}
-		change := func(k int) float64 {
-			if v.times[k]-v.times[k-1] > maxFrameHole {
-				return 0
-			}
-			return sideChange
-		}
-		enter := func(k, before, last, now int) float64 {
-			c := cost[k][last^now][before^now] + sidePrior*float64(now)
-			if last != now {
-				c += change(k)
-			}
-			return c
-		}
-		for s := range 4 {
-			last, now := s>>1, s&1
-			ahead[1][s] = enter(1, last, last, now) + sidePrior*float64(last)
-		}
-		for k := 2; k < n; k++ {
-			for s := range 4 {
-				last, now := s>>1, s&1
-				ahead[k][s] = min(ahead[k-1][last]+enter(k, 0, last, now), ahead[k-1][2+last]+enter(k, 1, last, now))
+	}
+	// enter is the price of being in a state at frame k, given the labels two
+	// frames earlier.
+	enter := func(k int, earlier [2]int, state int) float64 {
+		total := 0.0
+		for half := range halves {
+			l, m := last(state, half), now(state, half)
+			total += cost[k][half][l^m][earlier[half]^m] + sidePrior*float64(m)
+			if l != m {
+				total += change[k]
 			}
 		}
-		for k := n - 2; k >= 1; k-- {
-			for s := range 4 {
-				last, now := s>>1, s&1
-				behind[k][s] = min(behind[k+1][2*now]+enter(k+1, last, now, 0), behind[k+1][2*now+1]+enter(k+1, last, now, 1))
+		if now(state, 0) != now(state, 1) {
+			total += sideTogether
+		}
+		return total
+	}
+	// before lists the states that can come before one, after those that can follow.
+	before := func(state, choice int) int {
+		return last(state, 0) | choice&1<<1 | last(state, 1)<<2 | choice>>1<<3
+	}
+	after := func(state, choice int) int {
+		return choice&1 | now(state, 0)<<1 | choice>>1<<2 | now(state, 1)<<3
+	}
+	ahead, behind := make([][states]float64, n), make([][states]float64, n)
+	for s := range states {
+		ahead[1][s] = enter(1, [2]int{last(s, 0), last(s, 1)}, s) + sidePrior*float64(last(s, 0)+last(s, 1))
+	}
+	for k := 2; k < n; k++ {
+		for s := range states {
+			ahead[k][s] = math.Inf(1)
+			for choice := range 4 {
+				b := before(s, choice)
+				ahead[k][s] = min(ahead[k][s], ahead[k-1][b]+enter(k, [2]int{last(b, 0), last(b, 1)}, s))
 			}
 		}
-		label, margin := make([]int, n), make([]float64, n)
-		exchanged := 0
-		for k := 1; k < n; k++ {
-			var total [4]float64
-			best := 0
-			for s := range 4 {
-				total[s] = ahead[k][s] + behind[k][s]
-				if total[s] < total[best] {
-					best = s
-				}
+	}
+	for k := n - 2; k >= 1; k-- {
+		for s := range states {
+			behind[k][s] = math.Inf(1)
+			for choice := range 4 {
+				a := after(s, choice)
+				behind[k][s] = min(behind[k][s], behind[k+1][a]+enter(k+1, [2]int{last(s, 0), last(s, 1)}, a))
 			}
-			if k == 1 {
-				label[0] = best >> 1
-				exchanged += label[0]
-			}
-			label[k] = best & 1
-			exchanged += label[k]
-			margin[k] = math.Abs(min(total[0], total[3]) - min(total[1], total[2]))
 		}
-		for from := 0; from < n; {
-			to := from + 1
-			for to < n && label[to] == label[from] {
-				to++
-			}
-			if label[from] == 1 {
-				v.exchange(half, from, to)
-			}
-			from = to
-		}
-		v.uncertain[half] = float64(exchanged) > sideMinority*float64(n)
+	}
 
-		// Cut at the least certain step of every uncertain run and at every
-		// exchange that was undone.
-		cuts := []int{0}
+	label, margin := make([][2]int, n), make([][2]float64, n)
+	for k := 1; k < n; k++ {
+		best := 0
+		var with, without [2]float64
+		for half := range halves {
+			with[half], without[half] = math.Inf(1), math.Inf(1)
+		}
+		for s := range states {
+			total := ahead[k][s] + behind[k][s]
+			if total < ahead[k][best]+behind[k][best] {
+				best = s
+			}
+			for half := range halves {
+				if last(s, half) != now(s, half) {
+					with[half] = min(with[half], total)
+				} else {
+					without[half] = min(without[half], total)
+				}
+			}
+		}
+		for half := range halves {
+			if k == 1 {
+				label[0][half] = last(best, half)
+			}
+			label[k][half] = now(best, half)
+			margin[k][half] = math.Abs(with[half] - without[half])
+		}
+	}
+	for half := range halves {
+		exchanged := 0
+		for k := range label {
+			if label[k][half] == 1 {
+				v.exchange(half, frames[k], frames[k]+1)
+				exchanged++
+			}
+		}
+		v.uncertain = v.uncertain || float64(exchanged) > sideMinority*float64(n)
+
+		// Cut wherever this can be wrong: at the least certain step of every
+		// uncertain run, where an exchange was undone, and where no labels make
+		// the movement smooth.
+		rough := make([]float64, n)
+		for k := 1; k < n; k++ {
+			l, m, e := label[k-1][half], label[k][half], label[max(k-2, 0)][half]
+			rough[k] = cost[k][half][l^m][e^m]
+		}
+		usual := median(append([]float64(nil), rough[1:]...))
+		v.stretches[half] = v.stretches[half][:0]
+		from, hold := 0, 0.0
+		cut := func(k int, price float64) {
+			v.stretches[half] = append(v.stretches[half], stretch{from, frames[k], hold})
+			from, hold = frames[k], price
+		}
 		for k := 1; k < n; {
-			if margin[k] >= sideCertain && label[k] == label[k-1] {
+			changed, jump := label[k][half] != label[k-1][half], rough[k] > sideRough && rough[k] > 2*usual
+			if margin[k][half] >= sideCertain || changed || jump {
+				if jump {
+					cut(k, min(margin[k][half], sideCertain))
+				} else if changed {
+					cut(k, margin[k][half])
+				}
 				k++
 				continue
 			}
 			at := k
-			for ; k < n && (margin[k] < sideCertain || label[k] != label[k-1]); k++ {
-				if margin[k] < margin[at] {
+			for ; k < n && margin[k][half] < sideCertain && label[k][half] == label[k-1][half]; k++ {
+				if margin[k][half] < margin[at][half] {
 					at = k
-				}
-				if label[k] != label[k-1] && margin[k] >= sideCertain {
-					at = k
-					k++
-					break
 				}
 			}
-			cuts = append(cuts, at)
+			cut(at, margin[at][half])
 		}
-		cuts = append(cuts, n)
-		v.stretches[half] = v.stretches[half][:0]
-		for i := 1; i < len(cuts); i++ {
-			s := stretch{from: cuts[i-1], to: cuts[i]}
-			if s.from > 0 {
-				s.hold += margin[s.from]
+		v.stretches[half] = append(v.stretches[half], stretch{from, len(v.times), hold})
+	}
+}
+
+// certain leaves only the longest part of each half whose stretches surely
+// belong together, and returns a function that brings the rest back.
+func (v *view) certain() (restore func()) {
+	kept := append([][Joints]float64(nil), v.conf...)
+	for half, rows := range v.stretches {
+		var from, to, start int
+		for i, s := range rows {
+			if s.hold < sideCertain {
+				start = s.from
 			}
-			if s.to < n {
-				s.hold += margin[s.to]
+			if i == 0 || s.to-start > to-from {
+				from, to = start, s.to
 			}
-			if s.to > s.from {
-				v.stretches[half] = append(v.stretches[half], s)
+		}
+		for k := range v.conf {
+			if k >= from && k < to {
+				continue
+			}
+			for _, p := range halves[half] {
+				v.conf[k][p[0]], v.conf[k][p[1]] = 0, 0
 			}
 		}
 	}
+	return func() { v.conf = kept }
 }
 
 const (
@@ -193,32 +330,215 @@ const (
 	sideCap     = 40.0 // image units, largest disagreement one joint can report
 )
 
-// settleSides exchanges every stretch that agrees with the other phones only
-// the other way round. It reports how many frames changed.
+// settleSides chooses the sides of all stretches again, now that the phones can
+// be compared, and reports how many frames changed.
 func settleSides(views []*view, cameras []camera, body lengths) int {
-	changed := 0
-	for range 4 {
-		again := false
-		for c, v := range views {
-			for half := range halves {
-				for _, s := range v.stretches[half] {
-					given, turned, frames := disagreement(views, cameras, body, c, half, s)
-					if frames == 0 || turned > 0.75*given {
-						continue
-					}
-					if gain := (given - turned) * float64(frames); gain > s.hold+2*sideCertain {
-						v.exchange(half, s.from, s.to)
-						changed += s.to - s.from
-						again = true
-					}
+	total := 0
+	for half := range halves {
+		// When two phones contradict each other, exchanging either one explains
+		// about the same. The one whose own pictures object least gives way, and
+		// then all are judged again.
+		plans := make([]plan, len(views))
+		for c := range views {
+			plans[c] = views[c].plan(half, func(s stretch) (float64, float64, int) { return disagreement(views, cameras, body, c, half, s) })
+		}
+		for range 3 * len(views) {
+			most := 0.0
+			for _, p := range plans {
+				most = max(most, p.gain)
+			}
+			if most <= sideCertain {
+				break
+			}
+			best := -1
+			for c, p := range plans {
+				if p.gain >= 0.5*most && (best < 0 || p.price < plans[best].price) {
+					best = c
+				}
+			}
+			total += views[best].follow(half, plans[best])
+			for c := range views {
+				plans[c] = views[c].plan(half, func(s stretch) (float64, float64, int) { return disagreement(views, cameras, body, c, half, s) })
+			}
+		}
+	}
+	return total
+}
+
+// plan says which stretches of one half to exchange, how much better that
+// explains the other phones, and what it costs in this one.
+type plan struct {
+	exchange    []bool
+	gain, price float64
+}
+
+// plan finds the best sides for all stretches together. Exchanging one stretch
+// against the one before it still costs what the pictures of this view said.
+func (v *view) plan(half int, judge func(stretch) (given, turned float64, frames int)) plan {
+	rows := v.stretches[half]
+	best := make([][2]float64, len(rows)) // keep, exchange
+	back := make([][2]int, len(rows))
+	if len(rows) > 0 {
+		back[0] = [2]int{0, 1}
+	}
+	kept := 0.0
+	for i, s := range rows {
+		given, turned, frames := judge(s)
+		if turned > 0.75*given && given > 0.75*turned {
+			given, turned = 0, 0 // no clear answer
+		}
+		best[i] = [2]float64{given * float64(frames), turned * float64(frames)}
+		// A detector mostly exchanges the whole body at once.
+		for k := s.from; k < s.to; k++ {
+			if v.exchanged[half][k] != v.exchanged[1-half][k] {
+				best[i][0] += sideTogether
+			} else {
+				best[i][1] += sideTogether
+			}
+		}
+		kept += best[i][0]
+		if i == 0 {
+			continue
+		}
+		var from [2]float64
+		for now := range 2 {
+			from[now], back[i][now] = best[i-1][now], now
+			if other := best[i-1][1-now] + s.hold; other < from[now] {
+				from[now], back[i][now] = other, 1-now
+			}
+		}
+		best[i][0] += from[0]
+		best[i][1] += from[1]
+	}
+	last := best[len(rows)-1]
+	out := plan{exchange: make([]bool, len(rows))}
+	now := 0
+	if last[1] < last[0] {
+		now = 1
+	}
+	out.gain = kept - last[now]
+	for i := len(rows) - 1; i >= 0; i-- {
+		out.exchange[i] = now == 1
+		if back[i][now] != now {
+			out.price += rows[i].hold
+		}
+		if now == 1 {
+			for k := rows[i].from; k < rows[i].to; k++ {
+				if v.exchanged[half][k] == v.exchanged[1-half][k] {
+					out.price += sideTogether
+				} else {
+					out.price -= sideTogether
 				}
 			}
 		}
-		if !again {
-			break
+		now = back[i][now]
+	}
+	return out
+}
+
+// follow carries out a plan and returns the number of frames that changed.
+func (v *view) follow(half int, p plan) int {
+	changed := 0
+	rows := v.stretches[half]
+	for i, turn := range p.exchange {
+		if turn {
+			v.exchange(half, rows[i].from, rows[i].to)
+			changed += rows[i].to - rows[i].from
+		}
+		if i > 0 && turn != p.exchange[i-1] {
+			rows[i].hold = 0 // now joined the other way round
 		}
 	}
 	return changed
+}
+
+// settleFigure finds times at which all phones agree on the wrong sides. No
+// picture contradicts that, but the figure then has its toes or its nose
+// behind it, or its hips turned against its shoulders.
+func settleFigure(views []*view, cameras []camera) int {
+	// Windows end wherever any view could have changed its sides.
+	var edges []float64
+	for c, v := range views {
+		for half := range halves {
+			for _, s := range v.stretches[half] {
+				edges = append(edges, v.times[s.from]-cameras[c].offset, v.times[s.to-1]-cameras[c].offset+1e-4)
+			}
+		}
+	}
+	sort.Float64s(edges)
+	changed := 0
+	for i := 1; i < len(edges); i++ {
+		from, to := edges[i-1], edges[i]
+		if to-from < 0.05 {
+			continue
+		}
+		nose, toes, twist := posture(views, cameras, from, to)
+		// Nose and toes point along the view of a phone in front, where their
+		// direction is least certain, so neither decides alone.
+		turnArms, turnLegs := false, false
+		switch {
+		case nose < -0.3 && toes < -0.3 && twist > 0:
+			turnArms, turnLegs = true, true
+		case twist < -0.5 && nose < toes-0.5:
+			turnArms = true
+		case twist < -0.5 && toes < nose-0.5:
+			turnLegs = true
+		default:
+			continue
+		}
+		for c, v := range views {
+			for k, time := range v.times {
+				if at := time - cameras[c].offset; at < from || at >= to {
+					continue
+				}
+				if turnArms {
+					v.exchange(0, k, k+1)
+				}
+				if turnLegs {
+					v.exchange(1, k, k+1)
+				}
+				changed++
+			}
+		}
+	}
+	return changed
+}
+
+// posture looks at the figure during a time. nose and toes are near 1 when they
+// point to where left and right say the front is, twist when hips and shoulders
+// face the same way; all are near -1 when the sides are exchanged, and 0 when
+// too little was seen.
+func posture(views []*view, cameras []camera, from, to float64) (nose, toes, twist float64) {
+	times := make([]float64, sideSamples)
+	for k := range times {
+		times[k] = from + (to-from)*(float64(k)+0.5)/sideSamples
+	}
+	r, _, _ := triangulate(views, cameras, everyone(len(views)), times)
+	var noses, feet, twists []float64
+	for i := range r.points {
+		p, s := &r.points[i], &r.seen[i]
+		if !s[LeftHip] || !s[RightHip] || !s[LeftShoulder] || !s[RightShoulder] {
+			continue
+		}
+		up := p[LeftShoulder].mid(p[RightShoulder]).sub(p[LeftHip].mid(p[RightHip]))
+		chest, pelvis := p[LeftShoulder].sub(p[RightShoulder]).cross(up).unit(vec3{}), p[LeftHip].sub(p[RightHip]).cross(up).unit(vec3{})
+		twists = append(twists, chest.dot(pelvis))
+		if s[Head] && s[Nose] {
+			noses = append(noses, p[Nose].sub(p[Head]).unit(vec3{}).dot(chest))
+		}
+		for _, foot := range [2][2]int{{LeftHeel, LeftToe}, {RightHeel, RightToe}} {
+			if s[foot[0]] && s[foot[1]] {
+				feet = append(feet, p[foot[1]].sub(p[foot[0]]).unit(vec3{}).dot(pelvis))
+			}
+		}
+	}
+	typical := func(rows []float64) float64 {
+		if len(rows) < 5 {
+			return 0
+		}
+		return median(rows)
+	}
+	return typical(noses), typical(feet), typical(twists)
 }
 
 // disagreement measures one stretch of one phone against all others, with the

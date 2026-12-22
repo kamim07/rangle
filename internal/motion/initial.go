@@ -291,16 +291,26 @@ func place(c *camera, toWorld mat3, centre vec3, clock float64) {
 	c.focal, c.offset = focalPrior, clock
 }
 
-// assemble triangulates with the listed cameras and measures the fit.
+// assemble triangulates with the listed cameras and measures the fit. It
+// returns nil when too little was seen for a judgement.
 func assemble(views []*view, cameras []camera, use []int, times []float64) (*rig, float64) {
-	r := &rig{cameras: cameras, points: make([][Joints]vec3, len(times)), seen: make([][Joints]bool, len(times))}
+	r, front, total := triangulate(views, cameras, use, times)
+	if total < 60 || front == 0 {
+		return nil, 0
+	}
+	return r, float64(front) / float64(total)
+}
+
+// triangulate also counts the points and those that lie in front of all phones
+// that saw them.
+func triangulate(views []*view, cameras []camera, use []int, times []float64) (r *rig, front, total int) {
+	r = &rig{cameras: cameras, points: make([][Joints]vec3, len(times)), seen: make([][Joints]bool, len(times))}
 	sights := make([]sighting, len(use))
 	centres := make([]vec3, len(use))
 	for k, c := range use {
 		centres[k] = cameras[c].centre()
 	}
 	var fits, angles []float64
-	total, front := 0, 0
 	origins, rays, weights := make([]vec3, len(use)), make([]vec3, len(use)), make([]float64, len(use))
 	for i, time := range times {
 		for k, c := range use {
@@ -349,11 +359,8 @@ func assemble(views []*view, cameras []camera, use []int, times []float64) (*rig
 			}
 		}
 	}
-	if total < 60 || len(angles) == 0 {
-		return nil, 0
-	}
 	r.fit, r.parallax = median(fits), median(angles)
-	return r, float64(front) / float64(total)
+	return r, front, total
 }
 
 // grow adds the remaining phones to a solved pair, one exhaustive search each.

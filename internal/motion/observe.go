@@ -29,13 +29,26 @@ type view struct {
 	size       [2]float64 // half width and half height in image units
 
 	stretches [2][]stretch // per body half, see sides.go
-	uncertain [2]bool
+	exchanged [2][]bool    // per body half and frame: sides are not as they came
+	uncertain bool         // left and right were exchanged for much of the take
 }
 
 func newView(t *Track) *view {
+	v := raw(t)
+	v.oneSubject()
+	v.dropBlends()
+	v.followSides()
+	return v
+}
+
+// raw converts units and forgets joints that were hardly seen.
+func raw(t *Track) *view {
 	scale := imageUnit / float64(max(t.Width, t.Height))
 	v := &view{clockSigma: t.ClockSigma, up: vec3{0, -1, 0},
 		size: [2]float64{float64(t.Width) * scale / 2, float64(t.Height) * scale / 2}}
+	for half := range v.exchanged {
+		v.exchanged[half] = make([]bool, len(t.Frames))
+	}
 	if t.Up != [3]float64{} {
 		v.up, v.level = vec3(t.Up).unit(v.up), true
 	}
@@ -51,8 +64,6 @@ func newView(t *Track) *view {
 		}
 		v.times, v.xy, v.conf = append(v.times, f.Time), append(v.xy, xy), append(v.conf, conf)
 	}
-	v.oneSubject()
-	v.followSides()
 	return v
 }
 

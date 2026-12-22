@@ -142,59 +142,85 @@ func placement(views []*view, times []float64, stature float64) (*adjustment, er
 		}
 		return bestPlacement(views, starts, thin(busy, calibrationFrames), stature)
 	}
-	turn := func(v *view) {
-		for half := range halves {
-			if v.uncertain[half] || !v.uncertain[0] && !v.uncertain[1] {
-				v.exchange(half, 0, len(v.times))
-			}
-		}
-	}
-	best, cost, err := try()
-	// Where a detector changed its mind often, its majority may be the wrong
-	// side. When nothing fits, any single view may be.
 	var suspects []*view
 	for _, v := range views {
-		if v.uncertain[0] || v.uncertain[1] {
+		if v.uncertain {
 			suspects = append(suspects, v)
 		}
 	}
-	single := len(suspects) == 0 && err != nil && len(views) > 2
-	if single {
-		suspects = views
-	}
-	if len(suspects) > 0 {
-		answer := 0
-		for mask := 1; mask < 1<<min(len(suspects), 6); mask++ {
-			if single && mask&(mask-1) != 0 || !single && mask >= 4 {
-				continue
-			}
-			for i, v := range suspects {
-				if mask>>i&1 == 1 {
-					turn(v)
-				}
-			}
-			if a, c, e := try(); e == nil && c < 0.97*cost {
-				best, cost, err, answer = a, c, nil, mask
-			}
-			for i, v := range suspects {
-				if mask>>i&1 == 1 {
-					turn(v)
+	// A choice has two bits per suspect: exchange its arms, exchange its legs.
+	turn := func(choice int) {
+		for i, v := range suspects {
+			for half := range halves {
+				if choice>>(2*i+half)&1 == 1 {
+					v.exchange(half, 0, len(v.times))
 				}
 			}
 		}
-		for i, v := range suspects {
-			if answer>>i&1 == 1 {
-				turn(v)
+	}
+	// turned solves one choice. Views whose sides are doubtful contribute only
+	// their longest consistent stretch.
+	turned := func(choice int) (*adjustment, float64, error) {
+		turn(choice)
+		defer turn(choice)
+		for _, v := range suspects {
+			if v.uncertain {
+				defer v.certain()()
 			}
+		}
+		return try()
+	}
+	best, cost, err := turned(0)
+	answer := 0
+	var other *adjustment
+	otherCost := math.Inf(1)
+	consider := func(choice int) {
+		a, c, e := turned(choice)
+		if c < clearlyBetter*cost {
+			best, cost, err, answer, other, otherCost = a, c, e, choice, best, cost
+		} else if c < otherCost {
+			other, otherCost = a, c
+		}
+	}
+	poor := func() bool { return cost > poorFit*sightings(views, thin(busy, calibrationFrames)) }
+
+	// Where a detector changed its mind often, its majority may be the wrong
+	// side. When the pictures do not fit together, any single view may be.
+	const whole = 3
+	switch n := len(suspects); {
+	case n == 1:
+		consider(whole)
+	case n > 1:
+		consider(whole)
+		consider(whole << 2)
+		consider(whole | whole<<2)
+	case poor():
+		suspects = views
+		for i := range views {
+			consider(whole << (2 * i))
+		}
+	}
+	if len(suspects) > 0 && poor() {
+		// Arms and legs may each be consistent and still contradict each other.
+		for bit, start := 0, answer; bit < 2*len(suspects); bit++ {
+			consider(start ^ 1<<bit)
 		}
 	}
 	if err != nil {
 		return nil, err
 	}
+	if otherCost < ambiguousSides*cost && (other == nil || figureGap(best.points, other.points) > ambiguousGap) {
+		return nil, problem(CodeGeometry, "左右の見分けがつきません。全身が正面または背中から映る位置へ1台を動かしてください")
+	}
+	turn(answer)
+
+	repaired := len(suspects) > 0
+	best.look(best.cameras)
 	for range 3 {
-		if settleSides(views, best.cameras, best.body) == 0 {
+		if settleSides(views, best.cameras, best.body)+settleFigure(views, best.cameras) == 0 && !repaired {
 			break
 		}
+		repaired = false
 		if a, _, e := try(); e == nil {
 			best = a
 		} else {
@@ -204,6 +230,21 @@ func placement(views []*view, times []float64, stature float64) (*adjustment, er
 	return best, nil
 }
 
+// sightings is the total confidence of everything the phones saw.
+func sightings(views []*view, times []float64) float64 {
+	total := 0.0
+	var s sighting
+	for _, v := range views {
+		for _, time := range times {
+			v.at(time, &s)
+			for _, c := range s.conf {
+				total += c
+			}
+		}
+	}
+	return total
+}
+
 // bestPlacement refines every candidate and keeps the one that explains the
 // sightings best. When a clearly different figure explains them almost as well,
 // the phones simply have not seen enough, and guessing would be dishonest.
@@ -211,6 +252,7 @@ func bestPlacement(views []*view, starts []*rig, times []float64, stature float6
 	var best, second *adjustment
 	bestCost, secondCost := math.Inf(1), math.Inf(1)
 	for _, start := range starts {
+		sameClock(start.cameras)
 		r, _ := assemble(views, start.cameras, everyone(len(views)), times)
 		if r == nil {
 			continue
@@ -230,15 +272,49 @@ func bestPlacement(views []*view, starts []*rig, times []float64, stature float6
 	if best == nil {
 		return nil, bestCost, problem(CodeGeometry, "カメラの位置関係を求められません。全身が2台以上に映っているか確認してください")
 	}
-	if second != nil && secondCost < bestCost*ambiguousCost && figureGap(best.points, second.points) > ambiguousGap {
+	rivals := func() bool {
+		return second != nil && secondCost < bestCost*ambiguousCost && figureGap(best.points, second.points) > ambiguousGap
+	}
+	// Most rivals are the same answer, not yet fully refined.
+	for range 3 {
+		if !rivals() {
+			return best, bestCost, nil
+		}
+		best.measureBody()
+		second.measureBody()
+		bestCost, secondCost = best.run(8), second.run(8)
+		if secondCost < bestCost {
+			best, bestCost, second, secondCost = second, secondCost, best, bestCost
+		}
+	}
+	if rivals() {
 		return nil, bestCost, problem(CodeParallax, "この配置では形を1つに決められません。1台を真横の位置へ動かしてください")
 	}
 	return best, bestCost, nil
 }
 
+// sameClock removes the shift that all clocks have in common. It changes no
+// picture, only the instant at which the figure is looked at, and without this
+// one answer would be mistaken for two.
+func sameClock(cameras []camera) {
+	mean := 0.0
+	for _, c := range cameras {
+		mean += c.offset / float64(len(cameras))
+	}
+	for i := range cameras {
+		cameras[i].offset -= mean
+	}
+}
+
 const (
 	ambiguousCost = 1.06
 	ambiguousGap  = 0.05 // metres
+	// The right sides usually fit three to eight times better than the wrong
+	// ones, in artificial and in real takes.
+	clearlyBetter  = 0.7
+	ambiguousSides = 1.2
+	// poorFit is the cost per sighting from which on something must be wrong.
+	poorFit = 0.9
 )
 
 // figureGap is the median distance between two versions of the same figure
