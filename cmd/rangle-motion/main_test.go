@@ -120,7 +120,7 @@ func TestOnePhoneAndAMirror(t *testing.T) {
 func TestSolveWithoutACommonClock(t *testing.T) {
 	dir := t.TempDir()
 	args := []string{"-stature", "1.6", "-o", filepath.Join(dir, "movement.rgm")}
-	tracks := motiontest.Film(motiontest.NewAthlete(motiontest.Cartwheel, 1.6, 2), motiontest.Place([]float64{20, 95, 175}, 4.6, 2), 4.5, motiontest.Typical, 2)
+	tracks := motiontest.Film(motiontest.NewAthlete(motiontest.Cartwheel, 1.6, 2), motiontest.Place([]float64{20, 95, 175}, 4.6, 2), 6, motiontest.Typical, 2)
 	tracks[1].Frames = tracks[1].Frames[25:]
 	for i, track := range tracks {
 		for k, first := len(track.Frames)-1, track.Frames[0].Time; k >= 0; k-- {
