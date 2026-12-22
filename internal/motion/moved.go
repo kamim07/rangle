@@ -1,6 +1,9 @@
 package motion
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // A phone that is turned or pushed during the recording is not where it was
 // before. What it sees then lies beside the place where the other phones expect
@@ -10,6 +13,8 @@ const (
 	movedStep = 4.0 // image units; it stays below 3 for real dancers, and 3 degrees make 4 to 30
 	movedRest = 0.6 // seconds before and after that moment, at least
 )
+
+var errMoved = problem(CodeFit, "記録の途中で端末が動きました。固定してから、撮り直してください")
 
 // step returns the largest such change of any phone, in image units.
 func (a *adjustment) step() float64 {
@@ -49,20 +54,37 @@ func (a *adjustment) step() float64 {
 }
 
 // withoutMoved leaves out the phone that was moved. It is found when the others
-// agree throughout only without this one, which takes four phones.
+// agree throughout only without this one, which takes four phones. Where two of
+// them face each other even four may not tell: what a third one saw then fits a
+// person who moved towards one of them.
 func (p *placer) withoutMoved() (*adjustment, []*view) {
 	var best *adjustment
 	var steady []*view
 	for k := range p.views {
 		rest := without(p.views, k)
 		a, cost, err := p.try(rest)
-		if err != nil || cost > poorFit*p.seen(rest) || a.step() > movedStep {
-			continue
+		if err == nil && a.step() > movedStep {
+			continue // the moved one is still among them
 		}
-		if best != nil {
+		if err != nil || best != nil || cost > poorFit*p.seen(rest) {
 			return nil, nil
 		}
 		best, steady = a, rest
 	}
 	return best, steady
+}
+
+// fitsWithout tells whether leaving out one of these phones, instead of the one
+// they were found without, would explain the recording as well, at about the
+// same cost per sighting. Somebody who filmed another person is the only one
+// that does not fit. A phone that was moved is not, if two others face each
+// other.
+func (p *placer) fitsWithout(rest []*view, cost float64) bool {
+	for _, v := range rest {
+		others := without(p.views, slices.Index(p.views, v))
+		if a, c, err := p.try(others); err == nil && c < 1.5*cost*p.seen(others) && a.step() <= movedStep && a.oddOne() < 0 {
+			return true
+		}
+	}
+	return false
 }

@@ -216,14 +216,15 @@ def main():
             seen, truth, other = seen[:, :frames], truth[:frames], other[:, :frames]
         for layout in sum((LAYOUTS[count] for count in LAYOUTS if count > 2 or not options.wrong_phone), []):
             random, files = np.random.default_rng(sum(map(ord, name + layout))), []
+            stem = options.work / (f"{name}-{layout}" + ("-wrong" if options.wrong_phone else ""))
             for c in layout:
                 camera, start = cameras[c], RATE + int(random.integers(0, options.every))
                 kept = np.arange(start, min(start + int(options.seconds * RATE), seen.shape[1]), options.every)
                 up = rotation(camera["rotation"]) @ np.array([0, 1.0, 0]) + random.normal(size=3) * 0.017
-                files.append(options.work / f"{name}-{layout}-{c}.rgk")
+                files.append(stem.with_name(f"{stem.name}-{c}.rgk"))
                 source = other if options.wrong_phone and c == layout[1] else seen
                 files[-1].write_bytes(track(source[int(c) - 1, kept], *camera["size"], kept / RATE + random.uniform(-0.05, 0.05), up / np.linalg.norm(up)))
-            result = options.work / f"{name}-{layout}.rgm"
+            result = stem.with_name(stem.name + ".rgm")
             run = subprocess.run([solver, "solve", "-partial", "-stature", f"{height:.4f}", "-o", result, *files], capture_output=True, text=True)
             row = {"name": name, "layout": layout, "refused": "", "stature": height}
             if run.returncode:
@@ -239,7 +240,7 @@ def main():
 
     with ThreadPoolExecutor(options.parallel) as pool:
         rows = sum(pool.map(take, chosen), [])
-    (options.work / "results.json").write_text(json.dumps(rows, indent=1))
+    (options.work / ("results-wrong.json" if options.wrong_phone else "results.json")).write_text(json.dumps(rows, indent=1))
 
     def line(label, part):
         good = [r for r in part if not r["refused"]]

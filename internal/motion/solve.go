@@ -208,6 +208,9 @@ func placement(ctx context.Context, views []*view, times []float64, stature floa
 		settled := remember(views)
 		named.restore()
 		if a, rest := p.withoutOne(odd); a != nil {
+			if len(rest) >= 3 && len(rest) < len(views) && p.fitsWithout(rest, a.cost(a.cameras, a.points)/p.seen(rest)) {
+				return nil, nil, errMoved
+			}
 			p.views, err = rest, nil
 			best, _ = p.settle(a, a.cost(a.cameras, a.points), false)
 		} else if settled.restore(); err == nil {
@@ -217,7 +220,7 @@ func placement(ctx context.Context, views []*view, times []float64, stature floa
 	if err == nil && len(p.views) >= 3 && best.step() > movedStep {
 		a, rest := p.withoutMoved()
 		if a == nil {
-			return nil, nil, problem(CodeFit, "記録の途中で端末が動きました。固定してから、撮り直してください")
+			return nil, nil, errMoved
 		}
 		p.views = rest
 		best, _ = p.settle(a, a.cost(a.cameras, a.points), false)
