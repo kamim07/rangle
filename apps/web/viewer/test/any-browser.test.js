@@ -115,12 +115,29 @@ test('a movement goes from the teacher to the learner and comes back with a comp
   await shown(last, 'pair');
   assert.match(await last.textContent('#pair-marks li'), /1.*右ひじ · 2\.1秒.*Up to the shoulder/);
   await last.click('#pair-marks li button');
-  assert.equal(await last.evaluate(() => document.querySelector('#pair-player').shadowRoot.querySelector('input').getAttribute('aria-valuetext')), '2.15秒');
+  await last.waitForFunction(() => document.querySelector('#pair-player').shadowRoot.querySelector('input').getAttribute('aria-valuetext') === '2.15秒');
   await leave(last);
 
   // No server has seen a movement: neither in an address, nor in anything else that was asked for.
   assert.ok(site.asked.length > 50);
   assert.deepEqual(site.asked.filter(url => /[mp]=|\?/.test(url)), []);
+});
+
+test('the height can be entered in feet where people think in them', options, async () => {
+  const page = await visit('', { locale: 'en-US' });
+  await page.click('#to-how');
+  await page.click('#film-mirror');
+  await page.selectOption('#feet', '5');
+  await page.selectOption('#inches', '10');
+  assert.equal(await page.inputValue('#height-field'), '178');
+  await page.fill('#height-field', '152');
+  assert.deepEqual([await page.inputValue('#feet'), await page.inputValue('#inches'), await page.textContent('#feet option:checked')], ['5', '0', '5\u00a0ft']);
+  await leave(page);
+  const other = await visit('', { locale: 'en-GB' });
+  await other.click('#to-how');
+  await other.click('#film-mirror');
+  assert.ok(await other.isHidden('#height-feet'));
+  await leave(other);
 });
 
 test('recording says what it sees, and an error leaves the camera ready', options, async () => {
@@ -197,6 +214,9 @@ test('several phones: each gives a file, and one puts them together', options, a
   await page.click('#height .main');
   await shown(page, 'one');
   assert.match(await page.textContent('#one-notes'), /stand close together/, 'remarks of the solver are shown');
+  await page.$eval('#one-tracks', node => { node.closest('details').open = true; });
+  const [first] = await Promise.all([page.waitForEvent('download'), page.click('#one-tracks button')]);
+  assert.match(first.suggestedFilename(), /^rangle-\d{14}-1\.rgk$/, 'whoever measures gets what the solver got');
   // The file of one phone is not a movement, and the page says where it belongs.
   await page.click('#one-save');
   await page.evaluate(() => { history.pushState({ screen: 'open' }, ''); dispatchEvent(new PopStateEvent('popstate', { state: { screen: 'open' } })); });

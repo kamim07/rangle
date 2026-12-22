@@ -34,6 +34,11 @@ export async function giveFile(bytes, name, text) {
   download(file);
   return 'stored';
 }
+/** Everything that went into one calculation, numbered in the order in which the solver got it. */
+export function keepTracks(files) {
+  const name = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+  files.forEach((bytes, i) => setTimeout(() => download(fileOf([bytes], `rangle-${name}-${i + 1}.rgk`)), i * 400)); // browsers drop downloads that come at once
+}
 /** The file of one phone. The name keeps the files of several phones apart. */
 export const giveTrack = bytes => giveFile(bytes, `rangle-${Math.random().toString(36).slice(2, 6)}.rgk`, `k=${lettersOf(bytes)}`);
 

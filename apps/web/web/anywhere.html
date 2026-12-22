@@ -166,7 +166,7 @@
         <div class="row"><button id="one-send" type="button" data-sign="send"><span data-t="view.send"></span></button><button id="one-save" type="button" data-sign="save"><span data-t="view.save"></span></button>
           <button id="one-example" type="button" data-sign="person"><span data-t="view.example"></span></button><button id="one-again" type="button" data-sign="again"><span data-t="view.again"></span></button></div>
         <div id="one-marks" class="card"></div>
-        <details class="card"><summary data-t="app.details"></summary><dl id="one-facts"></dl><p id="one-body"></p><p data-t="facts.guess"></p><p class="one-history" data-t="send.history"></p></details>
+        <details class="card"><summary data-t="app.details"></summary><dl id="one-facts"></dl><p id="one-body"></p><p data-t="facts.guess"></p><p class="one-history" data-t="send.history"></p><div id="one-tracks" class="row"></div></details>
       </div>
     </section>
 
@@ -191,6 +191,7 @@
 
   <dialog id="ask"><form method="dialog"><p id="ask-text"></p><div class="row"><button id="ask-no" value="no" data-t="app.cancel"></button><button id="ask-yes" value="yes" class="main"></button></div></form></dialog>
   <dialog id="height"><form><h2><label for="height-field" data-t="height.title"></label></h2><p class="row" dir="ltr"><input id="height-field" type="text" inputmode="numeric" size="4" maxlength="5" autocomplete="off" required aria-describedby="height-why height-wrong"><span data-t="height.unit" style="align-self:center"></span></p>
+    <p id="height-feet" class="row" dir="ltr" hidden><select id="feet" data-label="height.title"></select><select id="inches" data-label="height.title"></select></p>
     <p id="height-wrong" role="alert"></p><p id="height-why" class="quiet" data-t="height.why"></p><div class="row"><button id="height-no" type="button" data-t="app.cancel"></button><button class="main" data-t="height.next"></button></div></form></dialog>
   <dialog id="send"><form method="dialog"><h2 data-t="send.title"></h2><p data-t="send.warn"></p><label class="tick"><input id="consent" type="checkbox"><span data-t="send.consent"></span></label>
     <button id="send-link" type="button" class="main" data-sign="send"><span data-t="send.link"></span></button>

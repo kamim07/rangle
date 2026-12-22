@@ -4,7 +4,7 @@ import { differenceWords, tempoWords, timeWords, unseenJoints } from './any-find
 import { Marks } from './any-marks.js';
 import { parseMovement, readFile, readText } from './any-pack.js';
 import { nextMinute, Recorder } from './any-record.js';
-import { giveTrack, Sender } from './any-send.js';
+import { giveTrack, keepTracks, Sender } from './any-send.js';
 import { forgetAll, recall, remember, Shelf } from './any-store.js';
 import { Trouble } from './any-trouble.js';
 import { MIRROR } from './any-two.js';
@@ -270,14 +270,27 @@ function askHeight(again = false) {
   if (height && !again) return Promise.resolve(height);
   $('height-field').value = height ? Math.round(height * 100) : '';
   say($('height-wrong'), '');
+  drawFeet();
   $('height').showModal();
   return new Promise(resolve => { $('height').addEventListener('close', () => resolve($('height').returnValue === 'yes' ? height : null), { once: true }); $('height').returnValue = ''; });
 }
 /** Whatever digits somebody writes with. In every script the ten of them stand in a row, from zero on. */
 const plainDigits = text => text.replace(/\p{Nd}/gu, digit => { let n = 0; while (/\p{Nd}/u.test(String.fromCodePoint(digit.codePointAt(0) - n - 1))) n++; return n % 10; });
+const typedHeight = () => Number(plainDigits($('height-field').value).replace(',', '.'));
+// Most people in the United States do not know their height in centimetres.
+$('height-feet').hidden = !/-US\b/i.test(tags[0]);
+function drawFeet() {
+  $('feet').replaceChildren(...Array.from({ length: 6 }, (_, i) => new Option(speech.unit(i + 2, 'foot'), i + 2)));
+  $('inches').replaceChildren(...Array.from({ length: 12 }, (_, i) => new Option(speech.unit(i, 'inch'), i)));
+  const inches = Math.round((typedHeight() || 168) / 2.54);
+  $('feet').value = Math.floor(inches / 12);
+  $('inches').value = inches % 12;
+}
+$('height-field').addEventListener('input', drawFeet);
+for (const id of ['feet', 'inches']) $(id).addEventListener('change', () => { $('height-field').value = Math.round((Number($('feet').value) * 12 + Number($('inches').value)) * 2.54); });
 $('height').querySelector('form').addEventListener('submit', event => {
   event.preventDefault();
-  const value = Number(plainDigits($('height-field').value).replace(',', '.'));
+  const value = typedHeight();
   if (!(value >= 70 && value <= 230)) return say($('height-wrong'), t('height.wrong'));
   height = value / 100;
   remember({ height });
@@ -360,7 +373,7 @@ async function calculate(files, mirror, notes = []) {
   const answer = await work('calc.solve', signal => engine.solve(files, { mirror, stature: height, signal }), () => { if (screen === 'camera') go('how', true); });
   if (!answer) return;
   notes = [...notes.map(note => `note.${note}`), ...answer.report.notes.filter(note => note !== 'size_unknown').map(note => `reason.${note}`)];
-  await present({ movements: [{ bytes: answer.motion, motion: parseMovement(answer.motion) }], marks: [], own: true, kept: false, notes }, true);
+  await present({ movements: [{ bytes: answer.motion, motion: parseMovement(answer.motion) }], marks: [], own: true, kept: false, notes, tracks: files }, true);
 }
 
 // ---- several phones -------------------------------------------------------------------------
@@ -524,6 +537,8 @@ function drawOne() {
   $('one-facts').replaceChildren(...[['facts.seconds', speech.seconds(motion.duration)], ['facts.cameras', speech.number(motion.cameras)], ['facts.error', speech.length(motion.errorMm)], ['facts.measured', speech.percent(motion.measuredPercent)]]
     .flatMap(([key, value]) => [make('dt', { textContent: t(key) }), make('dd', { textContent: value })]));
   say($('one-body'), t(motion.standard ? 'facts.body' : 'facts.ownBody'));
+  // What the solver was given, for whoever measures how exact this is (docs/motion-field-test.md).
+  $('one-tracks').replaceChildren(...shown.tracks ? [make('button', { type: 'button', textContent: `${shown.tracks.length} × RGK`, onclick: () => keepTracks(shown.tracks) })] : []);
 }
 $('one-with').addEventListener('click', () => { void present({ movements: [example, shown.movements[0]], marks: shown.marks, own: true, kept: shown.kept }); });
 $('one-try').addEventListener('click', () => { [example] = shown.movements; go('how'); });
