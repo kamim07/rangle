@@ -1,12 +1,24 @@
 /** Copied from testdata/motion by pack-reasons.mjs. Do not change it here. */
 export const REASONS = Object.freeze({
+  "clock_off": {
+    "ja": "動きは似ていますが、端末の時計が示す時刻と合いません。別の回のファイルが混ざっていなければ、どの端末も時計を自動で合わせる設定にして、撮り直してください",
+    "en": "The movements are alike, but not at the times that the clocks of the phones show. If no file is from another take, let every phone set its clock by the network and record again."
+  },
   "clocks_apart": {
     "ja": "端末の時計のずれが大きすぎます。通信の安定した場所で、つなぎ直してください",
     "en": "The clocks of the phones are too far apart. Connect them again where the network is stable."
   },
+  "clocks_own": {
+    "ja": "端末どうしで時計を合わせていない記録です。どの瞬間が同じかを、動きから求める必要があります",
+    "en": "These phones never compared their clocks. Which moments belong together has to be found from the movement."
+  },
   "few_cameras": {
     "ja": "カメラが2台以上必要です",
     "en": "At least two cameras are needed."
+  },
+  "few_pictures": {
+    "ja": "1秒あたりのコマ数が少なすぎる端末があります。明るい場所で、ほかのアプリを閉じて撮り直すか、別の端末を使ってください",
+    "en": "One phone delivered too few pictures a second. Record again where there is more light and with other apps closed, or use another phone."
   },
   "large_error": {
     "ja": "位置の誤差が大きすぎます。カメラの角度を広げるか、近づけてください",
@@ -19,6 +31,10 @@ export const REASONS = Object.freeze({
   "little_measured": {
     "ja": "2台以上で測れた関節が少なすぎます。全身が入る位置まで下がってください",
     "en": "Too few joints were seen by two cameras. Step back until the whole body fits."
+  },
+  "little_seen": {
+    "ja": "同じ瞬間を確かめるには、全台に映った動きが足りません。どの端末にも全身が映るように置き、もう少し長く動いてください",
+    "en": "The phones saw too little of the same movement to be sure which moments belong together. Place each where it sees the whole body, and move for longer."
   },
   "many_cameras": {
     "ja": "カメラは6台までです",
@@ -52,6 +68,10 @@ export const REASONS = Object.freeze({
     "ja": "鏡の像が本人と合いません。平らな鏡か、端末が途中で動いていないか、別の人が映っていないか確かめてください",
     "en": "The reflection does not fit the person. Check that the mirror is flat, that the phone did not move and that nobody else is in the picture."
   },
+  "movement_alone": {
+    "ja": "どの瞬間が同じかは、時計で確かめられず、動きだけから求めました。同じ動きを何度も撮った場合は、全部が同じ回のファイルか確かめてください",
+    "en": "No clock could confirm which moments belong together; the movement alone told. If the same movement was recorded several times, check that all files are from the same take."
+  },
   "narrow_angle": {
     "ja": "カメラ同士の角度が小さく、奥行きの精度が下がっています",
     "en": "The cameras stand close together, so depth is less accurate."
@@ -73,8 +93,8 @@ export const REASONS = Object.freeze({
     "en": "Left and right cannot be told apart. If no phone followed somebody else, move one to where it sees the whole body from the front or the back."
   },
   "not_together": {
-    "ja": "全台がいっしょに撮った動きが、3秒以上見つかりません。全台で撮り始めてから、全身が映るように動き、動き終わってから全台を止めてください",
-    "en": "No three seconds of movement were found that all phones recorded together. Start all phones first, move where they see the whole body, and stop them afterwards."
+    "ja": "全台がいっしょに撮った動きが、4秒以上見つかりません。全台で撮り始めてから、全身が映るように動き、動き終わってから全台を止めてください",
+    "en": "No four seconds of movement were found that all phones recorded together. Start all phones first, move where they see the whole body, and stop them afterwards."
   },
   "one_left_out": {
     "ja": "1台は、ほかの端末と見え方が合わないため使いませんでした。途中で動いたか、別の人を追った可能性があります",
@@ -83,6 +103,18 @@ export const REASONS = Object.freeze({
   "one_odd_rest_short": {
     "ja": "1台の見え方が合わず、残りの端末だけでは足りません。途中で動いたか、別の人を追った可能性があります",
     "en": "One phone does not fit, and the others are not enough. It may have been moved or have followed somebody else."
+  },
+  "one_other_rest_short": {
+    "ja": "1台はほかの端末と同じ時間の動きが見つからず、残りの端末だけでは足りません。全台がいっしょに撮った記録がそろっているか確かめてください",
+    "en": "One phone did not record at the same time as the others, and these are not enough. Check that all files are from the same take."
+  },
+  "one_other_time": {
+    "ja": "1台は、ほかの端末と同じ時間の動きが見つからないため使いませんでした。別の時間に撮ったか、別の人を追った可能性があります",
+    "en": "One phone was not used, because nothing was found that it recorded at the same time as the others. It may have recorded at another time or followed somebody else."
+  },
+  "other_time": {
+    "ja": "端末の時計では、全台が同じ時間に撮っていません。別の回のファイルが混ざっていないか、時計が大きくずれた端末がないかを確かめてください",
+    "en": "By their own clocks, the phones did not record at the same time. Check that no file is from another take, and that every phone sets its clock by the network."
   },
   "person_cut": {
     "ja": "本人の全身が映っている時間が足りません。足元まで入る位置まで端末を離してください",
