@@ -33,7 +33,7 @@ A producer places the figure so that its feet stand at about z = 0 and so that i
 | 3 right shoulder | 8 left hand (base of the index finger) | 13 right knee | 18 left toe |
 | 4 left elbow | 9 right hand | 14 left ankle | 19 right toe |
 
-Every joint of every frame has a state: **missing** (no position; a joint is *present* when it is not missing), **estimated** (filled in from neighbouring frames) or **measured** (seen by two or more cameras). A viewer must not draw estimated joints like measured ones.
+Every joint of every frame has a state: **missing** (no position; a joint is *present* when it is not missing), **estimated** (filled in from neighbouring frames) or **measured** (seen by two or more cameras; a reflection in a mirror counts as one). A viewer must not draw estimated joints like measured ones.
 
 ### Segments and the standard body
 

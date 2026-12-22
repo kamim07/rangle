@@ -277,7 +277,7 @@ func follow(before, after []camera, step []float64) {
 		turn = turn.mul(0.3 / size)
 	}
 	grown := normal.dot(flip(vec3{s[3], s[4], s[5]})) / (2 * distance)
-	after[1] = behind(after[0], rotation(turn).apply(normal), distance*math.Exp(min(max(grown, -0.3), 0.3)))
+	after[1] = behind(after[0], rotation(turn).apply(normal), distance*portableExp(min(max(grown, -0.3), 0.3)))
 }
 
 // MirrorReport says how phone, person and mirror stood, so that people can

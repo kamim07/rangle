@@ -362,6 +362,9 @@ func refuse(w http.ResponseWriter, r *http.Request, err error) error {
 		w.Header().Set("Retry-After", strconv.Itoa(known.retry))
 	}
 	body := map[string]string{"error": known.code}
+	if known.reason != "" {
+		body["reason"] = known.reason
+	}
 	if known.message != "" {
 		body["message"] = known.message
 	}

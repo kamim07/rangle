@@ -145,7 +145,7 @@ func solverRefusal(err error) error {
 	case err == nil:
 		return nil
 	case errors.As(err, &p):
-		return refusal{status: 422, code: p.Code, message: p.Message}
+		return refusal{status: 422, code: p.Code, reason: p.Reason, message: p.Message}
 	}
 	return errUnsolvable
 }

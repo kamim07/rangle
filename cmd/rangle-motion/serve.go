@@ -79,6 +79,7 @@ func newService(parallel int, logger *slog.Logger) http.Handler {
 type refusal struct {
 	status  int
 	Code    string         `json:"error"`
+	Reason  string         `json:"reason,omitempty"` // a key of motion.Reasons, for words in other languages
 	Message string         `json:"message,omitempty"`
 	Report  *motion.Report `json:"report,omitempty"`
 }
@@ -141,7 +142,7 @@ func (s *service) run(ctx context.Context, tracks []*motion.Track, options motio
 	case ctx.Err() != nil:
 		return nil, &refusal{status: http.StatusUnprocessableEntity, Code: "too_long", Message: "計算が時間内に終わりませんでした。端末ごとの見え方が合っていない可能性があります"}
 	case errors.As(err, &problem):
-		return nil, &refusal{status: http.StatusUnprocessableEntity, Code: problem.Code, Message: problem.Message, Report: report}
+		return nil, &refusal{status: http.StatusUnprocessableEntity, Code: problem.Code, Reason: problem.Reason, Message: problem.Message, Report: report}
 	case err != nil:
 		return nil, invalid(err.Error())
 	}

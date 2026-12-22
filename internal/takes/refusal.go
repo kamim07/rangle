@@ -5,6 +5,7 @@ package takes
 type refusal struct {
 	status  int
 	code    string
+	reason  string // a key of motion.Reasons, for pages in other languages
 	message string // Japanese and shown as it is; only the solver has one
 	retry   int    // seconds
 }
