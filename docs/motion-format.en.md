@@ -270,13 +270,27 @@ Length is exactly `40 + 104 × frames`.
 | 14 | u8 | joints per frame, always 20 |
 | 15 | u8 | flags; bit 0: the up direction is known; other bits 0 |
 | 16 | f32 × 3 | up direction in camera axes (x right, y down, z forward), length between 0.999 and 1.001; twelve zero bytes when the flag is clear |
-| 28 | f32 | standard deviation of the camera's clock error, seconds, 0–1. The solver of this repository refuses more than 0.2, unless it is told that the cameras never compared their clocks; then this field does not matter |
-| 32 | f64 | time of the first frame in seconds, on a clock all cameras try to share, within ±10⁹, may be negative. A camera that shares no clock with the others writes any time, for example 0. Seconds since 1970 are outside that range on purpose: a track must not say on which day somebody was recorded |
+| 28 | f32 | standard deviation of the clock's error in seconds, 0–60; it also says which clock is meant, see below |
+| 32 | f64 | time of the first frame in seconds on that clock, within ±10⁹; on the camera's own clock at least 0 and below 3600 |
 | 40 | 104 bytes × frames | u32 microseconds since the first frame: 0 in the first, then rising by at least 1000 each time, never above 30,000,000; then 20 × (u16 x, u16 y, u8 confidence) |
 
 `x = u16 / 65535 × width`, `y = u16 / 65535 × height`, `confidence = u8 / 255`; x runs to the right and y down from the top left corner, and 0 and 65535 are the outer edges of the image. The image must not be mirrored. A joint was not seen exactly when its confidence is 0; its x and y are then 0 as well.
 
 A reader rejects a file that breaks any rule of this section, including values that are not numbers.
+
+### Which clock
+
+| Clock error (offset 28) | The times are |
+| --- | --- |
+| 0 to below 1 | on a clock that all cameras share, because they compared theirs. The time of the first frame may be negative |
+| exactly 1 | on no such clock: they mean nothing outside this file. A camera that knows no time writes this |
+| above 1, up to 60 | what the camera's own clock showed, set by the network and never compared with another camera's. The time of the first frame is the number of seconds since the last full hour, so it lies in 0 ≤ t < 3600; all time zones that differ by whole hours write the same. The later frames may pass the end of the hour. For a phone that sets its clock automatically, 2 is honest, also after some days without a network |
+
+**A camera that did not compare its clock must not write a value below 1.** A program that believes such times gets a movement from moments that do not belong together, and that movement looks plausible.
+
+Nothing in the file tells the day, the hour or the year: seconds since 1970 lie outside the range of the first case, and the last case leaves only minute and second. A writer should round them to a tenth of a second.
+
+The solver of this repository believes times with an error of up to 0.2 as they are, up to small corrections. For all others it has to be told to find the clocks by the movement (`FreeClocks`, `-free-clocks`). It then tries only the shifts between two recordings that differ from what their own clocks show by at most 3 × √(a² + b²), with a and b their clock errors: 8.5 s for two times 2. The difference of two times within the hour is taken the short way round.
 
 ## 7. Test files
 
@@ -290,5 +304,7 @@ All in `testdata/motion`.
 | `track.rgk`, `track.json` | the same track as RGK and as text. `Time` is the start time plus microseconds / 10⁶; a joint that was not seen is all zeros |
 
 ## 8. Changes
+
+22 December 2026: the clock error in RGK was limited to 1; values up to 60 now mean a camera's own clock. Readers of the first version refuse such files.
 
 A new layout gets a new first byte or a new magic. Readers reject what they do not know; there are no optional extensions, so nothing can travel unnoticed in an ignored field. Bytes that decode to a plausible movement can still be chosen freely by a hostile producer: the checks limit what a file can look like, they do not prove where it came from.
