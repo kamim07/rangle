@@ -18,7 +18,7 @@ import (
 
 // These tests set the limits and check them. They need the movements that
 // scripts/check-motion-compare.py makes. The third dancer of every genre is kept
-// aside: the limits were set without ever looking at them.
+// aside: their recordings were not used to set the numbers in differ.go.
 var folder = flag.String("compare.dancers", "", "folder with movements of real dancers")
 
 // apart are layouts without a common camera, for the teacher and the learner.
@@ -100,7 +100,7 @@ func TestDancersLimits(t *testing.T) {
 			}
 			a, b := newPerson(x), newPerson(y)
 			found, dt, row := refine(a, b, align(a, b)), 1/a.rate, map[string]float64{}
-			for _, s := range differences(b, found) {
+			for _, s := range differences(found) {
 				s.limit, s.least = 1, 0
 				for _, seconds := range windows {
 					key := part(s.joint) + " " + s.measure
@@ -545,7 +545,7 @@ func TestDancersReference(t *testing.T) {
 				truth[k].a, truth[k].b = truthA.when(ofA(found[k].at)), truthB.when(ofB(found[k].time))
 			}
 			face(truth, 1/p.rate)
-			mine, theirs, dt := differences(q, found), differences(q, truth), 1/p.rate
+			mine, theirs, dt := differences(found), differences(truth), 1/p.rate
 			var events []event
 			for s := range mine {
 				for _, e := range mine[s].events(dt, mistakeOf(p, q)) {

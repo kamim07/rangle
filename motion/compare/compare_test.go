@@ -188,7 +188,7 @@ func TestKnownChangesAreNamed(t *testing.T) {
 		a, b := newPerson(teacher), newPerson(aside)
 		found := refine(a, b, align(a, b))
 		var events []event
-		for _, s := range differences(b, found) {
+		for _, s := range differences(found) {
 			events = append(events, s.events(1/a.rate, 0.03)...)
 		}
 		r.Findings = grouped(events, found, b.rate)

@@ -30,7 +30,7 @@ const (
 	fast    = 5.0   // metres per second at which the limit doubles
 	usual   = 0.045 // claimed error for which the table holds
 	finest  = 0.040 // below this a claim says nothing about the largest errors
-	broken  = 4.0   // growth of the limit where a joint was not measured
+	broken  = 4.0   // growth of the limit when a joint was not measured at all around
 	around  = 0.25  // seconds before and after a window that count for it
 	covered = 0.7   // share of a window in which a joint has to be measured
 	nearby  = 2.0   // seconds before and after from which the floor is taken
@@ -52,9 +52,11 @@ var limits = map[string]base{
 	"hips": {0.09, 0.165, 36},
 }
 
-// No smaller difference is shown however long it lasts. Two people of different
-// build who touch the same place of their own body differ that much on the
-// standard body, and two detectors do in where they see a joint.
+// No smaller difference is shown however long it lasts. This is a margin, not a
+// measurement: the pairs above share the person and the detector, so they cannot
+// show how differently a detector sees two people. Two people of different build
+// who touch the same place of their own body also differ by some centimetres on
+// the standard body.
 const (
 	leastPlace = 0.05
 	leastBend  = 10.0
@@ -63,7 +65,7 @@ const (
 // differences lists what is compared: the joints as seen from the hips, the legs
 // by their height above the floor, the bend of elbows and knees, and what the
 // view from the hips leaves out.
-func differences(b *person, found []match) []series {
+func differences(found []match) []series {
 	n := len(found)
 	dt := found[1].at - found[0].at
 	floor := floorGaps(found, dt)
@@ -107,7 +109,7 @@ func differences(b *person, found []match) []series {
 			out = -1
 		}
 		leg := j >= motion.LeftKnee
-		limit, speed := limits[part], speeds(b, found, j)
+		limit, speed := limits[part], speeds(found, j)
 		add(name, "height", limb, limit.height, leastPlace, speed, func(m *match, i int) (vec, bool) {
 			gap := m.b.at[j][2] - m.a.at[j][2]
 			if leg {
@@ -120,7 +122,7 @@ func differences(b *person, found []match) []series {
 			return vec{gap[0], out * gap[1]}, both(&m.a, &m.b, j)
 		})
 		if limit.degrees > 0 {
-			add(name, "bend", limb, limit.degrees, leastBend, speeds(b, found, j+2), func(m *match, _ int) (vec, bool) {
+			add(name, "bend", limb, limit.degrees, leastBend, speeds(found, j+2), func(m *match, _ int) (vec, bool) {
 				upper := j - 2
 				return vec{bend(&m.b, j) - bend(&m.a, j)}, both(&m.a, &m.b, upper) && both(&m.a, &m.b, j) && both(&m.a, &m.b, j+2)
 			})
@@ -241,7 +243,7 @@ func bend(p *pose, j int) float64 {
 }
 
 // speeds of a joint as seen from the hips, of whoever is faster.
-func speeds(b *person, found []match, j int) []float64 {
+func speeds(found []match, j int) []float64 {
 	out := make([]float64, len(found))
 	dt := found[1].at - found[0].at
 	for i := 1; i < len(found)-1; i++ {

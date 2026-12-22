@@ -126,7 +126,7 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 	mistake := math.Sqrt((a.error*a.error + b.error*b.error) / 2)
 	r := &Result{Tempo: []Tempo{}, Notes: []string{}}
 	r.matches(found, b.rate)
-	all := differences(b, found)
+	all := differences(found)
 	var events []event
 	for i := range all {
 		events = append(events, all[i].events(dt, mistake)...)
