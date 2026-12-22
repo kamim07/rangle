@@ -230,6 +230,23 @@ test('an installation that fails does not keep the page waiting', async t => {
   assert.ok(performance.now() - start < 3000);
 });
 
+test('a slow first visit is waited for as long as its files are on their way', async t => {
+  const awake = setTimeout(() => {}, 5000);
+  t.after(() => clearTimeout(awake));
+  // A worker that answers every question with the list of its files.
+  const active = { state: 'activating', postMessage: (question, [port]) => port.postMessage({ p: entry('pages', bytes('page')) }) };
+  const visit = (time, options) => {
+    const installing = Object.assign(new EventTarget(), { state: 'installing' });
+    let ready;
+    const workers = Object.assign(new EventTarget(), { controller: null, ready: new Promise(done => { ready = done; }), register: async () => ({ installing, active: null }) });
+    setTimeout(() => { ready({ active }); setTimeout(() => { workers.controller = active; workers.dispatchEvent(new Event('controllerchange')); }, 5); }, time);
+    return Offline.start({ workers, ...options });
+  };
+  const store = await visit(150, { patience: 30, loading: 3000 });
+  assert.deepEqual(Object.keys(store.files), ['p'], 'longer than a browser may take that does nothing');
+  assert.equal(await visit(300, { patience: 30, loading: 100 }), null, 'but not for ever');
+});
+
 test('without service workers, or when one does not come, the page goes on without', async t => {
   const awake = setTimeout(() => {}, 5000); // the time limit alone does not keep Node running
   t.after(() => clearTimeout(awake));
