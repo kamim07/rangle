@@ -1,0 +1,7 @@
+# Fictional values.
+terraform_service_account = "terraform@rangle-example-pilot.iam.gserviceaccount.com"
+project_id                = "rangle-example-pilot"
+
+# First stage: the database. Then set the digest of an image built with
+#   docker build --build-arg RANGLE_MOTION=true
+image_digest = null

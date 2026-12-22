@@ -1,0 +1,4 @@
+# Fictional values. Use a private bucket of the pilot project.
+bucket                      = "rangle-example-pilot-tfstate"
+prefix                      = "rangle/motion"
+impersonate_service_account = "terraform@rangle-example-pilot.iam.gserviceaccount.com"
