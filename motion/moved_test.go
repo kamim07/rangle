@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Hosi121/rangle/internal/motion"
-	"github.com/Hosi121/rangle/internal/motion/motiontest"
+	"github.com/Hosi121/rangle/motion"
+	"github.com/Hosi121/rangle/motion/motiontest"
 )
 
 // nudged films an athlete while somebody turns the second phone sideways by

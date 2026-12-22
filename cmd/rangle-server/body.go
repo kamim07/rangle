@@ -8,8 +8,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/Hosi121/rangle/internal/motion"
 	"github.com/Hosi121/rangle/internal/takes"
+	"github.com/Hosi121/rangle/motion"
 )
 
 const (

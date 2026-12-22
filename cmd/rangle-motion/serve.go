@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/motion"
 )
 
 const (

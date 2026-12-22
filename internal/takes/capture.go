@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Hosi121/rangle/internal/motion"
 	"github.com/Hosi121/rangle/internal/publisher"
+	"github.com/Hosi121/rangle/motion"
 )
 
 const (

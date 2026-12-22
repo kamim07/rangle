@@ -44,6 +44,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
+COPY motion/ ./motion/
 RUN --mount=type=cache,id=rangle-go-build,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=linux go build -mod=readonly -trimpath -o /out/rangle-server ./cmd/rangle-server
 

@@ -27,11 +27,11 @@ import (
 	"github.com/Hosi121/rangle/internal/appserver"
 	"github.com/Hosi121/rangle/internal/community"
 	"github.com/Hosi121/rangle/internal/generation"
-	"github.com/Hosi121/rangle/internal/motion"
-	"github.com/Hosi121/rangle/internal/motion/motiontest"
 	"github.com/Hosi121/rangle/internal/publisher"
 	"github.com/Hosi121/rangle/internal/serverlimit"
 	"github.com/Hosi121/rangle/internal/takes"
+	"github.com/Hosi121/rangle/motion"
+	"github.com/Hosi121/rangle/motion/motiontest"
 )
 
 const clubMotion = "/api/v1/publishers/club/motion"

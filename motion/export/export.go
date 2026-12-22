@@ -22,7 +22,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/motion"
 )
 
 // Formats lists the accepted names.

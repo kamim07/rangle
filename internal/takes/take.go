@@ -22,8 +22,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Hosi121/rangle/internal/motion"
 	"github.com/Hosi121/rangle/internal/publisher"
+	"github.com/Hosi121/rangle/motion"
 )
 
 const (

@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Hosi121/rangle/internal/motion"
 	"github.com/Hosi121/rangle/internal/serverlimit"
 	"github.com/Hosi121/rangle/internal/takes"
+	"github.com/Hosi121/rangle/motion"
 )
 
 // dial sends the beginning of a request and leaves the connection open.

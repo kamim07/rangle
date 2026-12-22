@@ -3,7 +3,7 @@ package export
 import (
 	"math"
 
-	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/motion"
 )
 
 type vec [3]float64

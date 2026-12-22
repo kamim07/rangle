@@ -4,7 +4,7 @@ import (
 	"io"
 	"math"
 
-	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/motion"
 )
 
 // ankleHeight is how high an ankle is above the ground, as a share of the leg.

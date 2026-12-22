@@ -14,8 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Hosi121/rangle/internal/motion"
-	"github.com/Hosi121/rangle/internal/motion/export"
+	"github.com/Hosi121/rangle/motion"
+	"github.com/Hosi121/rangle/motion/export"
 )
 
 const usage = `usage:

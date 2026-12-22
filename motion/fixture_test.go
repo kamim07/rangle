@@ -11,13 +11,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Hosi121/rangle/internal/motion"
-	"github.com/Hosi121/rangle/internal/motion/motiontest"
+	"github.com/Hosi121/rangle/motion"
+	"github.com/Hosi121/rangle/motion/motiontest"
 )
 
 var update = flag.Bool("motion.update", false, "rewrite testdata/motion")
 
-const fixtures = "../../testdata/motion"
+const fixtures = "../testdata/motion"
 
 // fixture describes a file that Go and JavaScript must decode to the same bytes.
 type fixture struct {

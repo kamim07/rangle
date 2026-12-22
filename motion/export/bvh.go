@@ -6,7 +6,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/motion"
 )
 
 // writeBVH describes the movement as turns of a fixed skeleton.

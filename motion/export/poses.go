@@ -4,7 +4,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/motion"
 )
 
 // Formats made of turns need one for every bone in every frame, also where the

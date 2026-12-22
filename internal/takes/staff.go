@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/motion"
 )
 
 // takeView is a take without anything a browser has no use for: keys, staff IDs

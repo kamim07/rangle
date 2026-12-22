@@ -67,7 +67,7 @@ go run ./cmd/rangle-motion export -format glb 動き.rgm > 動き.glb   # 一般
 
 | 言語 | 場所 |
 | --- | --- |
-| Go（読み書き・復元） | `internal/motion` |
+| Go（読み書き・復元） | `motion` |
 | JavaScript（読み込み・再生） | `apps/web/viewer/src/motion-codec.js` |
 | Python（読み込み。標準ライブラリだけで動く1ファイル） | `clients/python/rgm.py` |
 

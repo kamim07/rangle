@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/motion"
 )
 
 // solution is what the solver made of a recording. It is never changed.

@@ -138,7 +138,7 @@ def rotation(w):
 
 
 def stature(truth):
-    """The height that fits legs, trunk and neck, with the shares of internal/motion/skeleton.go."""
+    """The height that fits legs, trunk and neck, with the shares of motion/skeleton.go."""
     def length(a, b):
         return np.nanmedian(np.linalg.norm(a - b, axis=1))
 

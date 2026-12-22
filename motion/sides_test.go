@@ -3,8 +3,8 @@ package motion_test
 import (
 	"testing"
 
-	"github.com/Hosi121/rangle/internal/motion"
-	"github.com/Hosi121/rangle/internal/motion/motiontest"
+	"github.com/Hosi121/rangle/motion"
+	"github.com/Hosi121/rangle/motion/motiontest"
 )
 
 // exchange mixes up left and right in one frame, joints first..Joints.

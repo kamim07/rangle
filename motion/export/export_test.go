@@ -12,13 +12,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Hosi121/rangle/internal/motion"
-	"github.com/Hosi121/rangle/internal/motion/motiontest"
+	"github.com/Hosi121/rangle/motion"
+	"github.com/Hosi121/rangle/motion/motiontest"
 )
 
 func load(t *testing.T, name string) *motion.Motion {
 	t.Helper()
-	data, err := os.ReadFile("../../../testdata/motion/" + name)
+	data, err := os.ReadFile("../../testdata/motion/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,7 +492,7 @@ func TestStrangeRecordingsStayWhole(t *testing.T) {
 		t.Errorf("hips move from %.3f to %.3f while none of them is shown", frames[19]["hips"].at, frames[24]["hips"].at)
 	}
 	recordings := map[string]*motion.Motion{"one hip missing": oneHip, "nothing but a head": without(oneHip, 0, 40, slices.Concat([]int{motion.Nose, motion.LeftHip, motion.LeftShoulder, motion.RightHip, motion.RightShoulder}, leftArm, rightArm, legs)...)}
-	files, err := os.ReadDir("../../../testdata/motion/edge")
+	files, err := os.ReadDir("../../testdata/motion/edge")
 	if err != nil {
 		t.Fatal(err)
 	}

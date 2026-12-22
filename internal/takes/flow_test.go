@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/motion"
 )
 
 // TestRecordShareAnswerDelete is the whole life of one recording with the real

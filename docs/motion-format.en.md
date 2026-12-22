@@ -11,7 +11,7 @@ Two binary formats, free to implement:
 
 Neither has a field for pictures, names, places or free text. That does **not** make the content anonymous: people can be recognised by how they move. Treat both as personal data.
 
-Three readers exist: Go (`internal/motion`), JavaScript (`apps/web/viewer/src/motion-codec.js`) and Python (`clients/python/rgm.py`). The Python one was written from this text alone, without access to the other two. All must agree with the files in `testdata/motion` (section 7).
+Three readers exist: Go (`motion`), JavaScript (`apps/web/viewer/src/motion-codec.js`) and Python (`clients/python/rgm.py`). The Python one was written from this text alone, without access to the other two. All must agree with the files in `testdata/motion` (section 7).
 
 This text specifies reading, because every valid file must mean the same to all readers. A writer runs the same steps with an encoder; section 4 says how it must end a file.
 
@@ -270,7 +270,7 @@ Length is exactly `40 + 104 × frames`.
 | 14 | u8 | joints per frame, always 20 |
 | 15 | u8 | flags; bit 0: the up direction is known; other bits 0 |
 | 16 | f32 × 3 | up direction in camera axes (x right, y down, z forward), length between 0.999 and 1.001; twelve zero bytes when the flag is clear |
-| 28 | f32 | standard deviation of the camera's clock error, seconds, 0–1 |
+| 28 | f32 | standard deviation of the camera's clock error, seconds, 0–1. The solver of this repository refuses more than 0.2 |
 | 32 | f64 | time of the first frame in seconds, on a clock all cameras try to share, within ±10⁹, may be negative. Seconds since 1970 are outside that range on purpose: a track must not say on which day somebody was recorded |
 | 40 | 104 bytes × frames | u32 microseconds since the first frame: 0 in the first, then rising by at least 1000 each time, never above 30,000,000; then 20 × (u16 x, u16 y, u8 confidence) |
 

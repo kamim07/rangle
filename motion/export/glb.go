@@ -7,7 +7,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/motion"
 )
 
 // limb is one rigid piece of the shown figure: a rounded cone between two
