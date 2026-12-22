@@ -350,7 +350,8 @@ func solveMirror(ctx context.Context, tracks []*Track, options Options) (*Motion
 	if person.Width != reflection.Width || person.Height != reflection.Height || person.Up != reflection.Up {
 		return nil, nil, trackError("person and reflection are not from the same pictures")
 	}
-	person.ClockSigma, reflection.ClockSigma = 0, 0 // one clock is never apart from itself
+	// One clock is never apart from itself.
+	person.ClockSigma, reflection.ClockSigma, options.FreeClocks = 0, 0, false
 	m, report, err := solve(ctx, []*Track{&person, unflip(&reflection)}, options)
 	exchanged := err == errBehind
 	if exchanged {

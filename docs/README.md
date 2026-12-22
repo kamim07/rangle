@@ -10,7 +10,7 @@
 | 何が動き、何が未検証か | [実装状況と残る課題](backend-status.md) |
 | どのサービスが何を担うか | [クラウド構成と4図](cloud-architecture.md) |
 | ユーザー・団体・試合の関係 | [ドメインモデル](sports-domain.md) |
-| 映像を送らずに動きを共有する機能 | [動きリプレイ](motion-replay.md)・[精度](motion-accuracy.md)・[実機で測る手順](motion-field-test.md)・[手本との差](motion-compare.md)・[ファイル形式](motion-format.md) |
+| 映像を送らずに動きを共有する機能 | [動きリプレイ](motion-replay.md)・[精度](motion-accuracy.md)・[実機で測る手順](motion-field-test.md)・[1台と鏡](motion-mirror.md)・[通信なしの時刻合わせ](motion-free-clocks.md)・[手本との差](motion-compare.md)・[サーバーなしで動かす](motion-static.md)・[ファイル形式](motion-format.md) |
 
 ## 開発・画面
 

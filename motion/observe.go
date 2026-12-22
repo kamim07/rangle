@@ -18,6 +18,7 @@ const (
 
 // view is a track prepared for repeated sampling at arbitrary times.
 type view struct {
+	track int // its place among the tracks given
 	times []float64
 	xy    [][Joints][2]float64
 	conf  [][Joints]float64
@@ -26,6 +27,8 @@ type view struct {
 	// phone stands upright and level.
 	level      bool
 	clockSigma float64
+	shift      float64    // taken off the stated times by shareClock, seconds
+	still      []bool     // known to shareClock, per shiftStep since the first frame
 	size       [2]float64 // half width and half height in image units
 	reflection bool       // seen by the phone of the view before this one, in a mirror
 

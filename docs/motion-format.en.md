@@ -270,8 +270,8 @@ Length is exactly `40 + 104 × frames`.
 | 14 | u8 | joints per frame, always 20 |
 | 15 | u8 | flags; bit 0: the up direction is known; other bits 0 |
 | 16 | f32 × 3 | up direction in camera axes (x right, y down, z forward), length between 0.999 and 1.001; twelve zero bytes when the flag is clear |
-| 28 | f32 | standard deviation of the camera's clock error, seconds, 0–1. The solver of this repository refuses more than 0.2 |
-| 32 | f64 | time of the first frame in seconds, on a clock all cameras try to share, within ±10⁹, may be negative. Seconds since 1970 are outside that range on purpose: a track must not say on which day somebody was recorded |
+| 28 | f32 | standard deviation of the camera's clock error, seconds, 0–1. The solver of this repository refuses more than 0.2, unless it is told that the cameras never compared their clocks; then this field does not matter |
+| 32 | f64 | time of the first frame in seconds, on a clock all cameras try to share, within ±10⁹, may be negative. A camera that shares no clock with the others writes any time, for example 0. Seconds since 1970 are outside that range on purpose: a track must not say on which day somebody was recorded |
 | 40 | 104 bytes × frames | u32 microseconds since the first frame: 0 in the first, then rising by at least 1000 each time, never above 30,000,000; then 20 × (u16 x, u16 y, u8 confidence) |
 
 `x = u16 / 65535 × width`, `y = u16 / 65535 × height`, `confidence = u8 / 255`; x runs to the right and y down from the top left corner, and 0 and 65535 are the outer edges of the image. The image must not be mirrored. A joint was not seen exactly when its confidence is 0; its x and y are then 0 as well.

@@ -115,6 +115,39 @@ func TestOnePhoneAndAMirror(t *testing.T) {
 	}
 }
 
+// Three phones that were never connected: each counts from its own first
+// picture, and one was started almost a second before the others.
+func TestSolveWithoutACommonClock(t *testing.T) {
+	dir := t.TempDir()
+	args := []string{"-stature", "1.6", "-o", filepath.Join(dir, "movement.rgm")}
+	tracks := motiontest.Film(motiontest.NewAthlete(motiontest.Cartwheel, 1.6, 2), motiontest.Place([]float64{20, 95, 175}, 4.6, 2), 4.5, motiontest.Typical, 2)
+	tracks[1].Frames = tracks[1].Frames[25:]
+	for i, track := range tracks {
+		for k, first := len(track.Frames)-1, track.Frames[0].Time; k >= 0; k-- {
+			track.Frames[k].Time -= first
+		}
+		data, err := track.AppendBinary(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, filepath.Join(dir, string(rune('a'+i))+".rgk"))
+		if err := os.WriteFile(args[len(args)-1], data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := run(append([]string{"solve", "-free-clocks"}, args...), &out, silent()); err != nil {
+		t.Fatal(err)
+	}
+	var report motion.Report
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil || len(report.Cameras) != 3 {
+		t.Fatal(out.String(), err)
+	}
+	if shift := report.Cameras[1].ClockShiftMS - report.Cameras[0].ClockShiftMS; shift > -780 || shift < -880 {
+		t.Errorf("the second phone was started 0.83 s later, but its clock is %.0f ms ahead", shift)
+	}
+}
+
 type fullDisk struct{}
 
 func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("no space left") }
@@ -231,9 +264,9 @@ func TestServeReadsEveryOption(t *testing.T) {
 		got = options
 		return nil, nil, errors.New("only the options matter")
 	}}
-	body, kind := form(t, map[string]string{"stature": "1.72", "standard": "true", "partial": "1", "mirror": "true", "rate": "25"}, recording(t)...)
+	body, kind := form(t, map[string]string{"stature": "1.72", "standard": "true", "partial": "1", "mirror": "true", "free_clocks": "true", "rate": "25"}, recording(t)...)
 	post(t, http.HandlerFunc(s.answer), body, kind)
-	if want := (motion.Options{Stature: 1.72, Standard: true, Partial: true, Mirror: true, FrameRate: 25}); got != want {
+	if want := (motion.Options{Stature: 1.72, Standard: true, Partial: true, Mirror: true, FreeClocks: true, FrameRate: 25}); got != want {
 		t.Errorf("%+v, want %+v", got, want)
 	}
 }

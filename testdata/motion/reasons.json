@@ -85,6 +85,11 @@
     "ja": "左右の見分けがつきません。別の人を追っている端末がなければ、全身が正面か背中から映る位置へ1台を動かしてください",
     "en": "Left and right cannot be told apart. If no phone followed somebody else, move one to where it sees the whole body from the front or the back."
   },
+  "not_together": {
+    "code": "too_little_overlap",
+    "ja": "全台がいっしょに撮った動きが、3秒以上見つかりません。全台で撮り始めてから、全身が映るように動き、動き終わってから全台を止めてください",
+    "en": "No three seconds of movement were found that all phones recorded together. Start all phones first, move where they see the whole body, and stop them afterwards."
+  },
   "one_left_out": {
     "ja": "1台は、ほかの端末と見え方が合わないため使いませんでした。途中で動いたか、別の人を追った可能性があります",
     "en": "One phone did not fit the others and was not used. It may have been moved or have followed somebody else."
@@ -118,6 +123,11 @@
     "code": "error_too_large",
     "ja": "鏡に映った体が小さすぎます。端末と本人が鏡に近づくか、画質を上げてください",
     "en": "The reflection is too small. Bring the phone and the person closer to the mirror, or record larger pictures."
+  },
+  "same_again": {
+    "code": "too_little_overlap",
+    "ja": "似た動きが何度もあり、端末どうしの時刻を1つに決められません。全台で撮り始めたら、まず1回だけ高く跳んでから、動いてください",
+    "en": "The movement looks the same at several times, so it is not clear which moments belong together. When all phones have begun to record, jump high once before anything else."
   },
   "same_view": {
     "code": "cameras_too_close",
