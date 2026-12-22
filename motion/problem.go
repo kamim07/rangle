@@ -108,6 +108,8 @@ var Reasons = map[string]Words{
 		"One phone did not fit the others and was not used. It may have been moved or have followed somebody else."},
 	"one_other_time": {"", "1台は、ほかの端末と同じ時間の動きが見つからないため使いませんでした。別の時間に撮ったか、別の人を追った可能性があります",
 		"One phone was not used, because nothing was found that it recorded at the same time as the others. It may have recorded at another time or followed somebody else."},
+	"one_clock_off": {"", "1台は、動きは似ていますが、時計がほかの端末と違う時刻を示すため使いませんでした。同じ回のファイルなら、時計を自動で合わせる設定にして撮り直してください",
+		"One phone was not used: its movement is like that of the others, but its clock showed another time. If its file is from the same take, let it set its clock by the network and record again."},
 	"movement_alone": {"", "どの瞬間が同じかは、時計で確かめられず、動きだけから求めました。同じ動きを何度も撮った場合は、全部が同じ回のファイルか確かめてください",
 		"No clock could confirm which moments belong together; the movement alone told. If the same movement was recorded several times, check that all files are from the same take."},
 	"narrow_angle": {"", "カメラ同士の角度が小さく、奥行きの精度が下がっています",

@@ -33,12 +33,18 @@ const (
 
 	// clockReach is how many standard deviations a phone's own clock may be off.
 	clockReach = 3
+	// Phones that shared no moment look alike only at a shift of commonSeconds and
+	// more, so clocks that would have to differ by more than clockTrust prove nothing.
+	clockTrust = 4.0
+	// clockTells is the widest window, in seconds, in which clocks say more than the
+	// movement. A wider one leaves all shifts of two recordings.
+	clockTells = 15.0
 
 	// Shifts that leave only a second in common are compared, but not believed:
 	// people repeat something for that long all the time. Of the wrong shifts that
 	// look right, most leave about three seconds.
 	rivalSeconds  = 1.0
-	commonSeconds = 3.5
+	commonSeconds = 4.0
 	// In sharedSeconds of them both have to see half of the body move, or all of it
 	// in half the time.
 	sharedSeconds = 1.5
@@ -628,7 +634,36 @@ func (m *matcher) judge(phones []int) (*alignment, string) {
 		}
 	}
 	found := m.align(phones)
-	return found, found.doubt(m.asked(phones, found))
+	reason := found.doubt(m.asked(phones, found))
+	if reason != "" || m.unclocked || m.clocksDiffer(phones, found) <= clockTrust {
+		return found, reason
+	}
+	// The movement has to say the same against all shifts, not only those that the
+	// clocks allow: the right one may lie outside.
+	pairs, fits := m.pairs, m.fits
+	m.pairs, m.fits, m.unclocked = map[[2]int]*shifts{}, map[[3]int]fitted{}, true
+	alone := m.align(phones)
+	reason = alone.doubt(demandAlone)
+	m.pairs, m.fits, m.unclocked = pairs, fits, false
+	for _, c := range phones {
+		if reason == "" && far(alone.offsets[c]-alone.offsets[phones[0]]-found.offsets[c]+found.offsets[phones[0]]) {
+			reason = "clock_off"
+		}
+	}
+	return found, reason
+}
+
+// clocksDiffer is how many seconds the clocks of two of the phones differ if an
+// alignment is right.
+func (m *matcher) clocksDiffer(phones []int, found *alignment) (most float64) {
+	for i, a := range phones {
+		for _, b := range phones[i+1:] {
+			if shift, _, ok := m.stated(a, b); ok {
+				most = max(most, math.Abs(float64(found.offsets[b]-found.offsets[a])*shiftStep-shift))
+			}
+		}
+	}
+	return most
 }
 
 // asked is what a shift has to show, given what the clocks say about it.
@@ -636,7 +671,7 @@ func (m *matcher) asked(phones []int, found *alignment) demand {
 	off := 0.0 // of what a clock may be off
 	for i, a := range phones {
 		for _, b := range phones[i+1:] {
-			if shift, reach, ok := m.stated(a, b); !ok || found == nil {
+			if shift, reach, ok := m.stated(a, b); !ok || found == nil || reach > clockTells {
 				off = 1
 			} else {
 				off = max(off, math.Abs(float64(found.offsets[b]-found.offsets[a])*shiftStep-shift)/reach)
@@ -650,8 +685,8 @@ func (m *matcher) asked(phones []int, found *alignment) demand {
 // shareClock puts recordings whose times begin at zero on the clock of the first
 // one. A phone that recorded something else than the others is left out if there
 // are enough of them. unclocked tells to pay no attention to what the clocks of
-// the phones say.
-func shareClock(ctx context.Context, views []*view, unclocked bool) ([]*view, error) {
+// the phones say. missing is a key of Reasons that says why a phone was left out.
+func shareClock(ctx context.Context, views []*view, unclocked bool) (shared []*view, missing string, err error) {
 	for _, v := range views {
 		if v.uncertain {
 			defer v.certain()()
@@ -683,12 +718,25 @@ func shareClock(ctx context.Context, views []*view, unclocked bool) ([]*view, er
 		}
 	}
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, "", ctx.Err()
 	}
 	if reason != "" {
-		return nil, problem(reason)
+		return nil, "", problem(reason)
 	}
 	exact := m.exact(phones, found.offsets)
+	if len(phones) < len(views) {
+		missing = "one_other_time"
+		if !unclocked && slices.ContainsFunc(views, func(v *view) bool { return v.own }) {
+			// Perhaps it recorded with the others and only its clock is far off. Whoever
+			// is told to look for a file of another take would not find one.
+			m.unclocked = true
+			clear(m.pairs)
+			clear(m.fits)
+			if _, doubt := m.judge(everyone(len(views))); doubt == "" {
+				missing = "one_clock_off"
+			}
+		}
+	}
 	out := make([]*view, len(phones))
 	for k, c := range phones {
 		v := views[c]
@@ -704,7 +752,19 @@ func shareClock(ctx context.Context, views []*view, unclocked bool) ([]*view, er
 			v.shift = first.shift + sameHour(v.shift-first.shift)
 		}
 	}
-	return out, nil
+	return out, missing, nil
+}
+
+// clocked tells that the clocks of all phones say enough to confirm a shift.
+func clocked(views []*view, sigma func(*view) float64) bool {
+	worst := 0.0
+	for _, v := range views {
+		if !v.own {
+			return false
+		}
+		worst = max(worst, sigma(v))
+	}
+	return clockReach*math.Sqrt2*worst <= clockTells
 }
 
 // slow tells that most pictures come too late after the one before to follow a
@@ -738,6 +798,15 @@ func (r *Report) byTrack() {
 	for i := len(r.Cameras) - 1; i >= 0; i-- { // the first one last
 		r.Cameras[i].ClockShiftMS = round1(r.Cameras[i].ClockShiftMS - r.Cameras[0].ClockShiftMS)
 	}
+}
+
+// clocksDiffer is the largest difference between two clocks in milliseconds.
+func (r *Report) clocksDiffer() float64 {
+	low, high := math.Inf(1), math.Inf(-1)
+	for _, c := range r.Cameras {
+		low, high = min(low, c.ClockShiftMS), max(high, c.ClockShiftMS)
+	}
+	return high - low
 }
 
 // inMotion leaves out the times at which all phones saw the person rest. They

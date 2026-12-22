@@ -41,11 +41,24 @@ export class AnyTake extends Take {
   /** Take calls this before anything above is there, and that call is not meant. */
   work() { if (this.begun) super.work(); }
 
+  offer(time, grab) {
+    super.offer(time, grab);
+    // A longer recording does not fit into the memory. By now the person is in the picture.
+    if (!this.begun && !this.mirror && this.detectors.parallel && this.queue.length > MAX_WAITING / 2) void this.settle().catch(() => {}); // finish() reports it
+  }
+  /** Chooses the chip, once, and begins to look for joints. */
+  settle() {
+    return this.settled ??= (async () => {
+      // The smaller model is tuned once more, see DetectorPool.
+      for (let round = 0; !this.begun && round < 2 && await this.choose(); round++);
+      this.begun = true;
+      this.work();
+    })();
+  }
+
   async finish() {
     this.queue.finish();
-    // The smaller model is tuned once more, see DetectorPool.
-    for (let round = 0; !this.begun && round < 2 && await this.choose(); round++);
-    this.begun = true;
+    await this.settle();
     await super.finish();
   }
   /**

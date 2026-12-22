@@ -72,7 +72,7 @@ export const WORDS = Object.freeze({
   'how.mirror.go': { note: 'Button of the first way', ja: '鏡を使って記録する', en: 'Record with a mirror' },
   'how.phones': { note: 'Heading of the second way', ja: 'スマホ2〜4台（通信なし）', en: '2 to 4 phones, no network' },
   'how.phones.place': { note: 'Second way, first line', ja: '本人のまわりに、90度くらいずつ離して固定します。どの端末にも全身が映るようにします。', en: 'Fix them around the person, about a quarter of the way apart. Each has to see the whole body.' },
-  'how.phones.then': { note: 'Second way, second line', ja: '全部を同じ時刻に始めます。終わったら、1台に集めて計算します。', en: 'All start at the same time of day. Then one phone collects the files and calculates.' },
+  'how.phones.then': { note: 'Second way, second line', ja: 'どの端末も、時計を自動で合わせる設定にします。同じ時刻に始まります。終わったら、1台に集めて計算します。', en: 'Let every phone set its clock automatically: all start at the same time of day. Then one phone collects the files and calculates.' },
   'how.phones.film': { note: 'Button of the second way: this phone is one of the cameras', ja: 'この端末で撮る', en: 'Film with this phone' },
   'how.phones.gather': { note: 'Button of the second way: this phone puts the files of all phones together', ja: '集めて計算する', en: 'Put the files together' },
 

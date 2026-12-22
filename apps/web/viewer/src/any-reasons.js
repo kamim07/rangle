@@ -96,6 +96,10 @@ export const REASONS = Object.freeze({
     "ja": "全台がいっしょに撮った動きが、4秒以上見つかりません。全台で撮り始めてから、全身が映るように動き、動き終わってから全台を止めてください",
     "en": "No four seconds of movement were found that all phones recorded together. Start all phones first, move where they see the whole body, and stop them afterwards."
   },
+  "one_clock_off": {
+    "ja": "1台は、動きは似ていますが、時計がほかの端末と違う時刻を示すため使いませんでした。同じ回のファイルなら、時計を自動で合わせる設定にして撮り直してください",
+    "en": "One phone was not used: its movement is like that of the others, but its clock showed another time. If its file is from the same take, let it set its clock by the network and record again."
+  },
   "one_left_out": {
     "ja": "1台は、ほかの端末と見え方が合わないため使いませんでした。途中で動いたか、別の人を追った可能性があります",
     "en": "One phone did not fit the others and was not used. It may have been moved or have followed somebody else."

@@ -93,7 +93,7 @@ func TestClocksAreFoundByTheMovement(t *testing.T) {
 		bearings []float64
 		windows  [][2]float64
 	}{
-		{"two phones, cartwheel", motiontest.Cartwheel, []float64{20, 105}, [][2]float64{{0, 4.5}, {0.8, 12}}},
+		{"two phones, cartwheel", motiontest.Cartwheel, []float64{20, 105}, [][2]float64{{0, 5.5}, {0.8, 12}}},
 		{"three phones, throw", motiontest.Throw, []float64{20, 95, 175}, [][2]float64{{0.9, 9}, {0, 5}, {0.4, 7}}},
 		{"four phones, jump", motiontest.Jump, []float64{20, 110, 200, 290}, [][2]float64{{0, 8}, {0.3, 6}, {0.7, 9}, {0.1, 5}}},
 	} {
@@ -207,7 +207,7 @@ func TestPhonesThatMissedEachOther(t *testing.T) {
 	const stature = 1.7
 	a := motiontest.NewAthlete(motiontest.Cartwheel, stature, 5)
 	phones := motiontest.Place([]float64{20, 105, 190}, 4.6, 5)
-	tracks, zero := clocked(a, phones, [][2]float64{{0, 2.6}, {0, 6}, {2.2, 6}}, motiontest.Typical, 5)
+	tracks, zero := clocked(a, phones, [][2]float64{{0, 2.6}, {0, 7}, {2.2, 7}}, motiontest.Typical, 5)
 	options := motion.Options{Stature: stature, FreeClocks: true}
 	// The first and the last have less than half a second in common.
 	if _, _, err := motion.Solve([]*motion.Track{tracks[0], tracks[2]}, options); reason(err) != "not_together" && reason(err) != "same_again" {
@@ -217,14 +217,15 @@ func TestPhonesThatMissedEachOther(t *testing.T) {
 	// others are enough. That is another cause than a phone that was moved.
 	stranger, _ := clocked(motiontest.NewAthlete(motiontest.Throw, 1.6, 9), phones, [][2]float64{{0, 5}, {0, 6}, {0, 6}}, motiontest.Typical, 9)
 	restart(stranger[0], tracks[1].Frames[0].Time)
-	late, _ := clocked(a, phones, [][2]float64{{0, 6}, {0, 6}, {0, 6}}, motiontest.Typical, 5)
+	late, _ := clocked(a, phones, [][2]float64{{0, 7}, {0, 7}, {0, 7}}, motiontest.Typical, 5)
 	restart(late[0], math.Mod(late[0].Frames[0].Time+180, hour))
 	for name, odd := range map[string]*motion.Track{"somebody else": stranger[0], "another time": late[0]} {
+		note := map[string]string{"somebody else": "one_other_time", "another time": "one_clock_off"}[name]
 		_, report, err := motion.Solve([]*motion.Track{odd, tracks[1], tracks[2]}, options)
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		if off := clockError(report, zero); len(report.Cameras) != 2 || !slices.Equal(report.Notes, []string{"one_other_time"}) || off > 0.03 {
+		if off := clockError(report, zero); len(report.Cameras) != 2 || !slices.Equal(report.Notes, []string{note}) || off > 0.03 {
 			t.Errorf("%s: %d phones, notes %q, %.0f ms off", name, len(report.Cameras), report.Notes, off*1000)
 		} else if report.Cameras[0].Track != 1 || report.Cameras[1].Track != 2 {
 			t.Errorf("%s: the report names the wrong phones: %+v", name, report.Cameras)
@@ -236,7 +237,7 @@ func TestPhonesThatMissedEachOther(t *testing.T) {
 			clear(k.Frames[i].Points[motion.LeftAnkle:])
 		}
 	}
-	if _, _, err := motion.Solve([]*motion.Track{late[0], tracks[1], tracks[2]}, options); reason(err) != "one_other_rest_short" {
+	if _, _, err := motion.Solve([]*motion.Track{late[0], tracks[1], tracks[2]}, options); reason(err) != "clock_off" {
 		t.Error("the rest is not enough:", err)
 	}
 }
@@ -258,7 +259,7 @@ func TestOneClockFarOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Cameras) != 2 || report.Cameras[1].Track != 2 || !slices.Contains(report.Notes, "one_other_time") {
+	if len(report.Cameras) != 2 || report.Cameras[1].Track != 2 || !slices.Contains(report.Notes, "one_clock_off") {
 		t.Errorf("a phone with another time was used: %+v, notes %q", report.Cameras, report.Notes)
 	}
 	options.IgnoreClocks = true

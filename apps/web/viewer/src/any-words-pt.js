@@ -65,7 +65,7 @@ export const words = Object.freeze({
   'how.mirror.go': 'Gravar com um espelho',
   'how.phones': 'De 2 a 4 celulares, sem conexão',
   'how.phones.place': 'Fixe os celulares ao redor da pessoa, separados por mais ou menos um quarto de volta. Cada um precisa ver o corpo inteiro.',
-  'how.phones.then': 'Todos começam no mesmo horário. Depois, um celular junta os arquivos e calcula.',
+  'how.phones.then': 'Ative a hora automática em todos: eles começam no mesmo horário. Depois, um celular reúne os arquivos e faz o cálculo.',
   'how.phones.film': 'Gravar com este celular',
   'how.phones.gather': 'Juntar os arquivos',
 
@@ -396,6 +396,7 @@ export const words = Object.freeze({
   'reason.same_again': 'O movimento parece igual em vários momentos, então não está claro quais correspondem entre si. Quando todos os celulares estiverem gravando, dê um salto bem alto, um só, antes de qualquer outra coisa.',
   'reason.movement_alone': 'Nenhum relógio pôde confirmar quais momentos correspondem entre si; isso foi descoberto só pelo movimento. Se o mesmo movimento foi gravado várias vezes, confira se todos os arquivos são da mesma tomada.',
   'reason.one_other_time': 'Um celular não foi usado, porque não se encontrou nada que ele tenha gravado ao mesmo tempo que os outros. Ele pode ter gravado em outro momento ou seguido outra pessoa.',
+  'reason.one_clock_off': 'Um celular não foi usado: o movimento dele se parece com o dos outros, mas o relógio mostrava outra hora. Se o arquivo for da mesma tomada, ative nele a hora automática e grave de novo.',
   'reason.one_other_rest_short': 'Um celular não gravou ao mesmo tempo que os outros, e estes não bastam. Confira se todos os arquivos são da mesma tomada.',
   'reason.few_pictures': 'Um celular forneceu imagens de menos por segundo. Grave de novo com mais luz e com os outros aplicativos fechados, ou use outro celular.',
   'reason.little_seen': 'Os celulares viram muito pouco do mesmo movimento para saber com certeza quais momentos correspondem entre si. Coloque-os onde vejam o corpo inteiro e mova-se por mais tempo.',

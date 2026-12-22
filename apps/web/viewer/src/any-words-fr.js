@@ -69,7 +69,7 @@ const plain = {
   'how.mirror.go': 'Filmer avec un miroir',
   'how.phones': '2 à 4 téléphones, sans connexion',
   'how.phones.place': 'Fixez-les autour de la personne, à environ un quart de tour l’un de l’autre. Chacun doit voir tout le corps.',
-  'how.phones.then': 'Tous démarrent à la même heure. Ensuite, un téléphone réunit les fichiers et calcule.',
+  'how.phones.then': 'Activez l’heure automatique sur tous : ils démarrent à la même heure. Ensuite, un téléphone rassemble les fichiers et fait le calcul.',
   'how.phones.film': 'Filmer avec ce téléphone',
   'how.phones.gather': 'Réunir les fichiers',
 
@@ -400,6 +400,7 @@ const plain = {
   'reason.same_again': 'Le mouvement se ressemble à plusieurs instants ; on ne sait donc pas lesquels vont ensemble. Quand tous les téléphones filment, faites un seul saut, bien haut, avant toute autre chose.',
   'reason.movement_alone': 'Aucune horloge n’a pu confirmer quels instants vont ensemble ; seul le mouvement l’a indiqué. Si le même mouvement a été filmé plusieurs fois, vérifiez que tous les fichiers viennent de la même prise.',
   'reason.one_other_time': 'Un téléphone n’a pas été utilisé, car rien n’indique qu’il a filmé en même temps que les autres. Il a peut-être filmé à un autre moment ou suivi quelqu’un d’autre.',
+  'reason.one_clock_off': 'Un téléphone n’a pas été utilisé : son mouvement ressemble à celui des autres, mais son horloge indiquait une autre heure. Si son fichier vient de la même prise, activez-y l’heure automatique et recommencez.',
   'reason.one_other_rest_short': 'Un téléphone n’a pas filmé en même temps que les autres, et ceux-ci ne suffisent pas. Vérifiez que tous les fichiers viennent de la même prise.',
   'reason.few_pictures': 'Un téléphone a fourni trop peu d’images par seconde. Filmez à nouveau avec plus de lumière et les autres applications fermées, ou prenez un autre téléphone.',
   'reason.little_seen': 'Les téléphones ont trop peu vu le même mouvement pour savoir avec certitude quels instants vont ensemble. Placez-les là où ils voient tout le corps et bougez plus longtemps.',

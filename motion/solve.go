@@ -156,19 +156,23 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 		}
 		views[i].track, views[i].reflection = i, options.Mirror && i == 1
 	}
+	missing := ""
 	if options.FreeClocks {
 		// The search has to begin somewhere. The same files give the same answer in
 		// any order.
 		slices.SortStableFunc(views, inOrder)
-		shared, err := shareClock(ctx, views, options.IgnoreClocks)
+		shared, why, err := shareClock(ctx, views, options.IgnoreClocks)
 		if err != nil {
 			return nil, nil, explain(err, views)
 		}
-		views = shared
+		views, missing = shared, why
 	}
 	// What is wrong with the rest matters less than that one phone is missing.
 	fail := func(err error) error {
 		if len(views) < len(tracks) && err != nil && ctx.Err() == nil {
+			if missing == "one_clock_off" {
+				return problem("clock_off")
+			}
 			return problem("one_other_rest_short")
 		}
 		return err
@@ -247,9 +251,9 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 		report.note("one_left_out")
 	}
 	if len(views) < len(tracks) {
-		report.note("one_other_time")
+		report.note(missing)
 	}
-	if options.FreeClocks && (options.IgnoreClocks || slices.ContainsFunc(used, func(v *view) bool { return !v.own })) {
+	if options.FreeClocks && (options.IgnoreClocks || !clocked(used, func(v *view) float64 { return tracks[v.track].ClockSigma }) || report.clocksDiffer() > clockTrust*1000) {
 		report.note("movement_alone")
 	}
 	return m, report, nil

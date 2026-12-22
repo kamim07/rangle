@@ -248,7 +248,7 @@ test('several phones: each gives a file, and one puts them together', options, a
   assert.match(await page.textContent('#one-notes'), /recording of phone 3 was not used/, 'and which phone it left out');
   await page.$eval('#one-tracks', node => { node.closest('details').open = true; });
   const [first] = await Promise.all([page.waitForEvent('download'), page.click('#one-tracks button')]);
-  assert.match(first.suggestedFilename(), /^rangle-\d{14}-1\.rgk$/, 'whoever measures gets what the solver got');
+  assert.match(first.suggestedFilename(), /^rangle-\w{1,4}-1\.rgk$/, 'whoever measures gets what the solver got');
   // The page was closed meanwhile. The recording is in the list, and offered where it is needed.
   await page.goto(site.home);
   await page.waitForSelector('#saved-list li:nth-child(2)');

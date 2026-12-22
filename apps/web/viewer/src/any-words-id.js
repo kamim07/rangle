@@ -61,7 +61,7 @@ export const words = Object.freeze({
   'how.mirror.go': 'Rekam dengan cermin',
   'how.phones': '2 sampai 4 ponsel, tanpa jaringan',
   'how.phones.place': 'Pasang ponsel dengan kokoh di sekeliling orang, terpisah kira-kira seperempat lingkaran. Setiap ponsel harus melihat seluruh tubuh.',
-  'how.phones.then': 'Semua mulai pada jam yang sama. Setelah itu satu ponsel mengumpulkan file dan menghitung.',
+  'how.phones.then': 'Aktifkan waktu otomatis di semua ponsel; semuanya mulai pada jam yang sama. Lalu satu ponsel mengumpulkan file dan menghitung.',
   'how.phones.film': 'Rekam di ponsel ini',
   'how.phones.gather': 'Gabungkan file',
 
@@ -331,6 +331,7 @@ export const words = Object.freeze({
   'reason.same_again': 'Gerakan tampak sama di beberapa saat, jadi tidak jelas saat mana yang berpasangan. Setelah semua ponsel mulai merekam, melompatlah tinggi satu kali sebelum yang lain.',
   'reason.movement_alone': 'Tidak ada jam yang dapat memastikan saat mana yang berpasangan; hanya gerakannya yang menunjukkan. Jika gerakan yang sama direkam beberapa kali, pastikan semua file berasal dari perekaman yang sama.',
   'reason.one_other_time': 'Satu ponsel tidak dipakai, karena tidak ditemukan apa pun yang direkamnya pada saat yang sama dengan yang lain. Mungkin ponsel itu merekam pada waktu lain atau mengikuti orang lain.',
+  'reason.one_clock_off': 'Satu ponsel tidak dipakai: gerakannya mirip dengan yang lain, tetapi jamnya menunjukkan waktu lain. Jika filenya dari perekaman yang sama, aktifkan pengaturan waktu otomatis di ponsel itu, lalu rekam ulang.',
   'reason.one_other_rest_short': 'Satu ponsel tidak merekam pada saat yang sama dengan yang lain, dan yang lain tidak cukup. Pastikan semua file berasal dari perekaman yang sama.',
   'reason.few_pictures': 'Satu ponsel memberi terlalu sedikit gambar per detik. Rekam ulang di tempat yang lebih terang dengan aplikasi lain ditutup, atau pakai ponsel lain.',
   'reason.little_seen': 'Ponsel terlalu sedikit melihat gerakan yang sama untuk memastikan saat mana yang berpasangan. Letakkan setiap ponsel di tempat seluruh tubuh terlihat, dan bergeraklah lebih lama.',

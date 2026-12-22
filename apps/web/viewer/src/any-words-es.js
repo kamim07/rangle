@@ -66,7 +66,7 @@ export const words = Object.freeze({
   'how.mirror.go': 'Grabar con un espejo',
   'how.phones': 'De 2 a 4 teléfonos, sin conexión',
   'how.phones.place': 'Fíjelos alrededor de la persona, separados más o menos un cuarto de vuelta. Cada uno debe ver todo el cuerpo.',
-  'how.phones.then': 'Todos empiezan a la misma hora. Después, un teléfono reúne los archivos y calcula.',
+  'how.phones.then': 'Active la hora automática en todos: empiezan a la misma hora del reloj. Después, un teléfono reúne los archivos y hace el cálculo.',
   'how.phones.film': 'Grabar con este teléfono',
   'how.phones.gather': 'Reunir los archivos',
 
@@ -397,6 +397,7 @@ export const words = Object.freeze({
   'reason.same_again': 'El movimiento se ve igual en varios momentos, así que no está claro cuáles corresponden entre sí. Cuando todos los teléfonos estén grabando, dé un salto alto, uno solo, antes de cualquier otra cosa.',
   'reason.movement_alone': 'Ningún reloj pudo confirmar qué momentos corresponden entre sí; se averiguó solo por el movimiento. Si el mismo movimiento se grabó varias veces, compruebe que todos los archivos sean de la misma toma.',
   'reason.one_other_time': 'Un teléfono no se usó, porque no se encontró nada que grabara al mismo tiempo que los demás. Es posible que haya grabado en otro momento o que haya seguido a otra persona.',
+  'reason.one_clock_off': 'Un teléfono no se usó: su movimiento se parece al de los demás, pero su reloj mostraba otra hora. Si su archivo es de la misma toma, active en él la hora automática y grabe de nuevo.',
   'reason.one_other_rest_short': 'Un teléfono no grabó al mismo tiempo que los demás, y estos no bastan. Compruebe que todos los archivos sean de la misma toma.',
   'reason.few_pictures': 'Un teléfono dio muy pocas imágenes por segundo. Grabe otra vez con más luz y con las demás aplicaciones cerradas, o use otro teléfono.',
   'reason.little_seen': 'Los teléfonos vieron muy poco del mismo movimiento para saber con seguridad qué momentos corresponden entre sí. Colóquelos donde vean todo el cuerpo y muévase durante más tiempo.',
