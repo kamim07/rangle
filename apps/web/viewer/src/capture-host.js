@@ -173,7 +173,7 @@ export class HostRole {
     this.refreshing = true;
     let trip;
     try {
-      const { session } = await this.line.session(this.id, (...both) => { trip = both; });
+      const { session } = await this.line.session(this.id, (...both) => { trip = both; }, false);
       if (session.id !== this.id) return;
       this.clock.add(...trip, session.now);
       if (this.offline) say($('status'), '通信が戻りました。');
@@ -298,7 +298,11 @@ export class HostRole {
     if (!current || this.solving) return;
     const news = this.news(), got = news.received.length, since = this.session.now - current.to;
     // Worked out before this page was loaded again.
-    if (news.result) return this.showResult(news);
+    if (news.result) {
+      const { session } = await this.line.session(this.id), whole = session.records.find(r => r.number === current.number);
+      if (this.current === current && whole?.result?.motion) this.showResult(whole);
+      return;
+    }
     // One second later every device has reported a state of this recording.
     if (since < 1.5 || this.missing().length && since < LONGEST_WAIT) return;
     if (got >= 2) {

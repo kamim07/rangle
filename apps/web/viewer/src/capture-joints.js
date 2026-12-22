@@ -8,8 +8,8 @@ import { JOINT as J } from './motion-codec.js';
  * analysed image, or null for a joint that was not seen.
  */
 
-/** Below this confidence the server ignores a joint (seenAbove in observe.go). */
-export const SEEN = 0.3;
+/** Only above this confidence the solver gives a joint a place in space. */
+export const SEEN = 0.4;
 /** A frame is useful when this many joints and both feet were seen. */
 export const ENOUGH = 14;
 

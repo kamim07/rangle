@@ -104,7 +104,8 @@ export class StaffLine {
   at(...parts) { return [this.root, ...parts.map(encodeURIComponent)].join('/'); }
 
   openSession(trip) { return send('POST', this.at('sessions'), { json: {}, trip }); }
-  session(id, trip) { return send('GET', this.at('sessions', id), { trip, patience: 5000 }); }
+  /** Without results the answer stays small: they are most of it, and a page that asks every second has them. */
+  session(id, trip, results = true) { return send('GET', `${this.at('sessions', id)}${results ? '' : '?results=0'}`, { trip, patience: 5000 }); }
   closeSession(id) { return send('DELETE', this.at('sessions', id)); }
   record(id, seconds) { return send('POST', this.at('sessions', id, 'records'), { json: { seconds } }); }
   solve(id, number, stature) { return send('POST', this.at('sessions', id, 'records', number, 'solve'), { json: { stature_cm: stature }, patience: 60000 }); }
