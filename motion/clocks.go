@@ -17,11 +17,12 @@ import (
 // did. A repetition within the recordings shows as a second shift that fits as
 // well, and then there is no answer.
 //
-// One in another recording does not show. Of 653 pairs in which a dancer did the
-// same steps twice, 38 fitted as well as pictures of one moment do. No limit on
-// the movement keeps these apart, but any clock does. The clock of a phone that
-// had a network some days ago is right to a few seconds, so recordings say what
-// it showed (Track.ClockSigma), and only shifts that these clocks allow are tried.
+// One in another recording does not show. Of 1254 pairs of recordings in which a
+// dancer did the same steps twice, 27 fit so well that all that is asked below
+// without clocks lets them pass. No limit on the movement keeps these apart, but
+// any clock does. The clock of a phone that had a network some days ago is right
+// to a few seconds, so recordings say what it showed (Track.ClockSigma), and only
+// shifts that these clocks allow are tried.
 const (
 	shiftStep     = 1.0 / 30 // seconds between two shifts
 	shiftInstants = 80       // moments compared for one shift
@@ -734,9 +735,8 @@ func inOrder(a, b *view) int {
 // clocks with that of the first one.
 func (r *Report) byTrack() {
 	slices.SortFunc(r.Cameras, func(a, b CameraReport) int { return a.Track - b.Track })
-	first := r.Cameras[0].ClockShiftMS
-	for i := range r.Cameras {
-		r.Cameras[i].ClockShiftMS = round1(r.Cameras[i].ClockShiftMS - first)
+	for i := len(r.Cameras) - 1; i >= 0; i-- { // the first one last
+		r.Cameras[i].ClockShiftMS = round1(r.Cameras[i].ClockShiftMS - r.Cameras[0].ClockShiftMS)
 	}
 }
 

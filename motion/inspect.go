@@ -13,7 +13,7 @@ func Parse(data []byte) (*Motion, error) {
 func Inspect(data []byte) (map[string]any, error) {
 	if t, err := ParseTrack(data); err == nil {
 		return map[string]any{"kind": "track", "bytes": len(data), "frames": len(t.Frames), "seconds": t.Frames[len(t.Frames)-1].Time - t.Frames[0].Time,
-			"width": t.Width, "height": t.Height, "up": t.Up, "clock_sigma": t.ClockSigma}, nil
+			"width": t.Width, "height": t.Height, "up": t.Up, "clock_sigma": t.ClockSigma, "first": t.Frames[0].Time}, nil
 	}
 	m, err := Parse(data)
 	if err != nil {

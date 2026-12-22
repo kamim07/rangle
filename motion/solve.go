@@ -171,7 +171,7 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 		if len(views) < len(tracks) && err != nil && ctx.Err() == nil {
 			return problem("one_other_rest_short")
 		}
-		return explain(err, views)
+		return err
 	}
 	from, to := math.Inf(-1), math.Inf(1)
 	for _, v := range views {
@@ -208,7 +208,7 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 		return nil, nil, ctx.Err()
 	}
 	if err != nil {
-		return nil, nil, fail(err)
+		return nil, nil, fail(explain(err, views))
 	}
 	for round := range 4 {
 		a.run(6 + 2*round)
@@ -241,7 +241,7 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 		return nil, report, problem("one_odd_rest_short")
 	}
 	if err != nil || ctx.Err() != nil {
-		return m, report, fail(err)
+		return m, report, fail(explain(err, views))
 	}
 	if len(used) < len(views) {
 		report.note("one_left_out")
