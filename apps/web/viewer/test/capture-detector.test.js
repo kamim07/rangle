@@ -9,9 +9,9 @@ function pool(plan, options = {}) {
   const made = [];
   const it = new DetectorPool({ cores: 8, ...options, make: parallel => {
     const step = plan[made.length] ?? {}, detector = { parallel, closed: false, step,
-      async open() { if (step.open) throw new PoseError(step.open, step.open); },
+      async open(model) { detector.model = model; if (step.open) throw new PoseError(step.open, step.open); },
       async detect() { return { people: [step.name], each: step.each ?? 100 }; },
-      async tune() { if (step.tune === 'crash') { detector.close(); throw new Error('lost'); } return { chip: step.tune ?? 'CPU', each: 90 }; },
+      async tune() { if (step.tune === 'crash') { detector.close(); throw new Error('lost'); } return { chip: step.tune ?? 'CPU', each: step.each ?? 90 }; },
       close() { detector.closed = true; } };
     made.push(detector);
     return detector;
@@ -55,6 +55,24 @@ test('uses a second worker when the processor calculates, and only then', async 
   await small.it.open();
   await small.it.tune(images);
   assert.equal(small.it.members.length, 1);
+});
+
+test('takes the smaller model where the better one would leave too few pictures', async () => {
+  const slow = pool([{ each: 700 }, { each: 700 }, { each: 200 }, { each: 200 }]);
+  await slow.it.open();
+  assert.equal(await slow.it.tune([]), true, 'the smaller model still has to choose its chip');
+  assert.deepEqual(slow.made.map(detector => [detector.model, detector.closed]), [['heavy', true], ['heavy', true], ['full', false]]);
+  assert.equal(await slow.it.tune([]), false);
+  assert.deepEqual([slow.it.model, slow.it.members.length], ['full', 2]);
+  // Two workers at 500 ms each keep up, one does not.
+  const pair = pool([{ each: 500 }, { each: 500 }]);
+  await pair.it.open();
+  assert.equal(await pair.it.tune([]), false);
+  assert.equal(pair.it.model, 'heavy');
+  const crawling = pool([{ each: 700 }, { each: 700 }, { each: 700 }, { each: 700 }]);
+  await crawling.it.open();
+  await crawling.it.tune([]);
+  assert.equal(await crawling.it.tune([]), false, 'there is nothing smaller to try');
 });
 
 test('starts again without the graphics chip after it took the worker down', async () => {
