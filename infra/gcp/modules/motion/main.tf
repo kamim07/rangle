@@ -28,7 +28,8 @@ resource "google_service_account_iam_member" "runtime_deployer" {
 }
 
 # No point-in-time recovery and no backups: a deleted recording must not come
-# back. The price is that a mistake cannot be undone either.
+# back. The price is that a mistake cannot be undone either. For one hour the
+# database itself still answers reads of the past; that cannot be switched off.
 resource "google_firestore_database" "motion" {
   project                           = var.project_id
   name                              = var.name
@@ -39,8 +40,11 @@ resource "google_firestore_database" "motion" {
   app_engine_integration_mode       = "DISABLED"
   point_in_time_recovery_enablement = "POINT_IN_TIME_RECOVERY_DISABLED"
   delete_protection_state           = "DELETE_PROTECTION_ENABLED"
-  deletion_policy                   = "ABANDON"
+  deletion_policy                   = "PREVENT"
   depends_on                        = [google_project_service.required]
+  # A destroy that forgets the database would leave every recording behind and
+  # take away its expiry. See docs/motion-replay.md for how to end a pilot.
+  lifecycle { prevent_destroy = true }
 }
 
 # TTL only tidies up, often a day late. The server itself refuses anything
@@ -127,14 +131,18 @@ resource "google_cloud_run_v2_service" "app" {
     }
     containers {
       image = var.image_digest
+      # One word per option: an empty word of its own would not survive the way
+      # to the API, and the next option would become its value.
       args = [
-        "-listen", "0.0.0.0:8080", "-ui-root", "/app/web", "-private-scene-root", "", "-motion",
-        "-firestore-project", var.project_id, "-firestore-database", google_firestore_database.motion.name,
+        "-listen=0.0.0.0:8080", "-ui-root=/app/web", "-private-scene-root=", "-motion",
+        "-firestore-project=${var.project_id}", "-firestore-database=${google_firestore_database.motion.name}",
       ]
       ports { container_port = 8080 }
       resources {
-        limits            = { cpu = "1", memory = "512Mi" }
-        cpu_idle          = true
+        limits = { cpu = "1", memory = "512Mi" }
+        # A calculation goes on when the request that started it has ended. With
+        # an idle processor it would stand still and block everybody's next one.
+        cpu_idle          = false
         startup_cpu_boost = true
       }
       startup_probe {

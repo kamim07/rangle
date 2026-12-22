@@ -36,8 +36,16 @@ run "one_instance_with_its_own_database_only" {
     error_message = "Recording sessions live in one process; a second instance would lose phones."
   }
   assert {
-    condition     = contains(google_cloud_run_v2_service.app[0].template[0].containers[0].args, "-motion") && contains(google_cloud_run_v2_service.app[0].template[0].containers[0].args, "rangle-motion") && !contains(google_cloud_run_v2_service.app[0].template[0].containers[0].args, "-motion-demo")
+    condition     = contains(google_cloud_run_v2_service.app[0].template[0].containers[0].args, "-motion") && contains(google_cloud_run_v2_service.app[0].template[0].containers[0].args, "-firestore-database=rangle-motion") && !contains(google_cloud_run_v2_service.app[0].template[0].containers[0].args, "-motion-demo")
     error_message = "Run the feature with accounts and the named database, never the demo without login."
+  }
+  assert {
+    condition     = alltrue([for word in google_cloud_run_v2_service.app[0].template[0].containers[0].args : startswith(coalesce(word, "empty"), "-")])
+    error_message = "Every argument must be one complete option: empty ones are lost on the way to the API."
+  }
+  assert {
+    condition     = google_cloud_run_v2_service.app[0].template[0].containers[0].resources[0].cpu_idle == false
+    error_message = "A calculation that outlives its request needs the processor."
   }
   assert {
     condition     = google_project_iam_member.runtime_data.condition[0].expression == "resource.name == 'projects/rangle-example-pilot/databases/rangle-motion'" && !contains(google_project_iam_custom_role.data.permissions, "datastore.entities.allocateIds")
