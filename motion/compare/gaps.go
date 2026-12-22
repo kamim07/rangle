@@ -59,7 +59,7 @@ func (p *person) does(from, to, beside float64) deed {
 // one of the two waits, or does something that the other one does not. It returns
 // false if there is a gap that it cannot explain.
 func (r *Result) gaps(found []match, a, b *person, tempo float64) bool {
-	clear := true
+	everything := true
 	// row adds one pair of frames, walk goes on to a pair without leaving out a frame.
 	row := func(teacher, learner int, turn float64) {
 		r.Matches, r.Turns = append(r.Matches, [2]int{teacher, learner}), append(r.Turns, int(math.Round(turn*180/math.Pi)))
@@ -74,7 +74,7 @@ func (r *Result) gaps(found []match, a, b *person, tempo float64) bool {
 	first, last, ends := &found[0], &found[len(found)-1], [2]int{len(a.poses) - 1, len(b.poses) - 1}
 
 	mine, theirs := a.does(0, first.at, first.at), b.does(0, first.time, first.time)
-	clear = clear && explained(mine, theirs, first.at, first.time, true)
+	everything = everything && explained(mine, theirs, first.at, first.time, true)
 	at, to := [2]int{first.frame, first.learner(b.rate)}, [2]int{first.frame, first.learner(b.rate)}
 	if mine == something {
 		at[0] = 0
@@ -92,7 +92,7 @@ func (r *Result) gaps(found []match, a, b *person, tempo float64) bool {
 			continue
 		}
 		mine, theirs = a.does(p.at, q.at, p.at), b.does(p.time, q.time, p.time)
-		clear = clear && explained(mine, theirs, q.at-p.at, q.time-p.time, false)
+		everything = everything && explained(mine, theirs, q.at-p.at, q.time-p.time, false)
 		at, to = [2]int{p.frame, p.learner(b.rate)}, [2]int{q.frame, q.learner(b.rate)}
 		if longer := q.time - p.time - tempo*(q.at-p.at); mine == nothing && theirs == nothing && math.Abs(longer) >= waiting*step*max(tempo, 1) {
 			r.Tempo = append(r.Tempo, Tempo{Teacher: [2]int{at[0], to[0]}, Learner: [2]int{at[1], to[1]}, Wait: int(math.Round(longer * 1000))})
@@ -102,7 +102,7 @@ func (r *Result) gaps(found []match, a, b *person, tempo float64) bool {
 	}
 
 	mine, theirs = a.does(last.at, a.seconds(), last.at), b.does(last.time, b.seconds(), last.time)
-	clear = clear && explained(mine, theirs, a.seconds()-last.at, b.seconds()-last.time, true)
+	everything = everything && explained(mine, theirs, a.seconds()-last.at, b.seconds()-last.time, true)
 	at = [2]int{last.frame, last.learner(b.rate)}
 	to = at
 	if mine == something {
@@ -112,7 +112,7 @@ func (r *Result) gaps(found []match, a, b *person, tempo float64) bool {
 		to[1] = ends[1]
 	}
 	r.tell(mine, theirs, at, to, walk, last.turn)
-	return clear
+	return everything
 }
 
 // tell says what only one of the two does between two pairs of frames. When both

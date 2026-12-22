@@ -144,7 +144,7 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 	}
 	dt := 1 / a.rate
 	r := &Result{Tempo: []Tempo{}, Only: []Only{}}
-	clear := r.gaps(found, a, b, rough.tempo)
+	everything := r.gaps(found, a, b, rough.tempo)
 	all := differences(found)
 	scale := strictness(a, b, found, rough.tempo)
 	var events []event
@@ -154,7 +154,7 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 	r.Findings = grouped(events, found, b.rate)
 	r.Limits = told(all, dt, scale)
 	r.tempo(found, dt, b.rate)
-	r.Notes = r.notes(found, clear)
+	r.Notes = r.notes(found, everything)
 	return r, nil
 }
 
@@ -177,7 +177,7 @@ func (r *Result) tempo(found []match, dt, rate float64) {
 const enough = 50
 
 // notes says what silence means: how much of the body and of the time it covers.
-func (r *Result) notes(found []match, clear bool) []string {
+func (r *Result) notes(found []match, everything bool) []string {
 	sum, bodies, ends := 0, false, false
 	for _, l := range r.Limits {
 		switch part := l.Joint[strings.Index(l.Joint, "_")+1:]; part {
@@ -202,8 +202,8 @@ func (r *Result) notes(found []match, clear bool) []string {
 	}
 	little := sum < 10*enough // ten joints
 	add("little_compared", little)
-	add("nothing_larger", clear && !little && len(r.Findings)+len(r.Tempo)+len(r.Only) == 0 && r.Pace == nil)
-	add("part_only", !clear)
+	add("nothing_larger", everything && !little && len(r.Findings)+len(r.Tempo)+len(r.Only) == 0 && r.Pace == nil)
+	add("part_only", !everything)
 	add("body_unseen", float64(seen) < whole*float64(len(found)))
 	add("joints_unseen", bodies)
 	add("ends_unseen", ends)
@@ -232,9 +232,9 @@ func told(all []series, dt, scale float64) []Limit {
 		usual := median(known)
 		switch s.measure {
 		case "height":
-			row.Percent, row.Height = 100*len(known)/len(v.limit), int(math.Ceil(usual*1000))
+			row.Height = int(math.Ceil(usual * 1000))
 		case "place":
-			row.Place = int(math.Ceil(usual * 1000))
+			row.Percent, row.Place = 100*len(known)/len(v.limit), int(math.Ceil(usual*1000))
 		case "bend":
 			row.Bend = int(math.Ceil(usual))
 		case "turn":

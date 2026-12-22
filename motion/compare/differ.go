@@ -31,7 +31,7 @@ const (
 	fast        = 5.0   // metres per second at which the limit doubles
 	usual       = 0.045 // metres of claimed error up to which the table holds
 	enoughTime  = 10.0  // seconds of matched movement up to which it holds
-	lengthening = 0.2   // power by which longer recordings raise the limit
+	lengthening = 0.25  // power by which longer recordings raise the limit
 	broken      = 4.0   // growth of the limit when a joint was not measured at all around
 	around      = 0.25  // seconds before and after a window that count for it
 	covered     = 0.7   // share of a window in which a joint has to be measured
@@ -301,10 +301,10 @@ func strictness(a, b *person, found []match, tempo float64) float64 {
 	return claimed * growth(found) * math.Pow(max(1/tempo, 1), slowly)
 }
 
-// growth makes up for the length. Every second is another chance to be wrong, and
-// the share of the errors that are larger than a limit falls with a power of the
-// limit, so limits that grow with a power of the time keep the number of wrong
-// answers the same.
+// growth makes up for the length. Every second is another chance to be wrong. The
+// share of comparisons with an error above the limits falls with about the fourth
+// power of the limits, so limits that grow with the fourth root of the time keep it
+// the same.
 func growth(found []match) float64 {
 	seconds := found[len(found)-1].at - found[0].at
 	return math.Pow(max(seconds, enoughTime)/enoughTime, lengthening)
