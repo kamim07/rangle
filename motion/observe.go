@@ -26,6 +26,8 @@ type view struct {
 	// phone stands upright and level.
 	level      bool
 	clockSigma float64
+	shift      float64    // taken off the stated times by shareClock, seconds
+	still      []bool     // known to shareClock, per shiftStep since the first frame
 	size       [2]float64 // half width and half height in image units
 
 	stretches [2][]stretch // per body half, see sides.go

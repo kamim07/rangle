@@ -21,6 +21,11 @@ type Options struct {
 	// common ones with 17 points and no hands or feet. Joints that no phone ever
 	// reported stay missing and are no reason to refuse the recording.
 	Partial bool
+	// FreeClocks is for phones that never compared their clocks: the times of
+	// different tracks have nothing to do with each other, and ClockSigma does not
+	// matter. The movement tells which moments belong together. At least three
+	// seconds must have been recorded by all phones; only these are solved.
+	FreeClocks bool
 }
 
 // Report explains how far a result can be trusted.
@@ -42,13 +47,16 @@ type Report struct {
 }
 
 type CameraReport struct {
-	Position        [3]float64 `json:"position"`
-	Forward         [3]float64 `json:"forward"`
-	FitPixels       float64    `json:"fit_pixels"` // median residual on a 1280 pixel image
-	ClockShiftMS    float64    `json:"clock_shift_ms"`
-	FieldOfViewDeg  float64    `json:"field_of_view_degrees"`
-	SeenPercent     int        `json:"seen_percent"`
-	GravityMeasured bool       `json:"gravity_measured"`
+	Position  [3]float64 `json:"position"`
+	Forward   [3]float64 `json:"forward"`
+	FitPixels float64    `json:"fit_pixels"` // median residual on a 1280 pixel image
+	// ClockShiftMS is how far the clock of the phone was ahead: of the clock the
+	// phones share, or, with Options.FreeClocks, of about that of the first phone
+	// used. Only differences between phones have a meaning.
+	ClockShiftMS    float64 `json:"clock_shift_ms"`
+	FieldOfViewDeg  float64 `json:"field_of_view_degrees"`
+	SeenPercent     int     `json:"seen_percent"`
+	GravityMeasured bool    `json:"gravity_measured"`
 }
 
 const (
@@ -109,13 +117,26 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 		origin = min(origin, t.Frames[0].Time)
 	}
 	views := make([]*view, len(tracks))
-	from, to := math.Inf(-1), math.Inf(1)
 	for i, t := range tracks {
-		if t.ClockSigma > maxClockSigma {
+		switch {
+		case options.FreeClocks:
+			views[i] = newView(t, t.Frames[0].Time)
+			views[i].shift = t.Frames[0].Time
+		case t.ClockSigma > maxClockSigma:
 			return nil, nil, problem("clocks_apart")
+		default:
+			views[i] = newView(t, origin)
 		}
-		v := newView(t, origin)
-		views[i], from, to = v, max(from, v.times[0]), min(to, v.times[len(v.times)-1])
+	}
+	if options.FreeClocks {
+		var err error
+		if views, err = shareClock(ctx, views); err != nil {
+			return nil, nil, err
+		}
+	}
+	from, to := math.Inf(-1), math.Inf(1)
+	for _, v := range views {
+		from, to = max(from, v.times[0]), min(to, v.times[len(v.times)-1])
 	}
 	if to-from < minSeconds {
 		return nil, nil, problem("short_overlap")
@@ -139,7 +160,11 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 		return nil, nil, trackError("more than %d frames at this rate", MaxMotionFrames)
 	}
 
-	a, used, err := placement(ctx, views, times, stature)
+	telling := times
+	if options.FreeClocks {
+		telling = inMotion(views, times)
+	}
+	a, used, err := placement(ctx, views, telling, stature)
 	if ctx.Err() != nil {
 		return nil, nil, ctx.Err()
 	}
@@ -166,7 +191,7 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	if doubt != (leaning{}) && err == nil {
 		report.note("leveled_by_body")
 	}
-	if len(used) == len(views) || ctx.Err() != nil {
+	if len(used) == len(tracks) || ctx.Err() != nil {
 		return m, report, explain(err, views)
 	}
 	if err != nil {
@@ -807,7 +832,7 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 		sort.Float64s(fits[c])
 		wide := max(views[c].size[0], views[c].size[1])
 		report.Cameras = append(report.Cameras, CameraReport{
-			FitPixels: round1(quantile(fits[c], 0.5)), ClockShiftMS: round1(cam.offset * 1000), GravityMeasured: views[c].level,
+			FitPixels: round1(quantile(fits[c], 0.5)), ClockShiftMS: round1((views[c].shift - views[0].shift + cam.offset) * 1000), GravityMeasured: views[c].level,
 			FieldOfViewDeg: round1(2 * math.Atan(wide/cam.focal) * 180 / math.Pi), SeenPercent: len(fits[c]) * 100 / total,
 		})
 	}

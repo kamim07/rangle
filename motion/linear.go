@@ -73,6 +73,18 @@ func yaw(a float64) mat3 {
 	return mat3{c, -s, 0, s, c, 0, 0, 0, 1}
 }
 
+// smallestValue is the smallest eigenvalue of a symmetric matrix.
+func smallestValue(m mat3) float64 {
+	mean := (m[0] + m[4] + m[8]) / 3
+	a, b, c := m[0]-mean, m[4]-mean, m[8]-mean
+	p := math.Sqrt((a*a + b*b + c*c + 2*(m[1]*m[1]+m[2]*m[2]+m[5]*m[5])) / 6)
+	if p == 0 {
+		return mean
+	}
+	det := a*(b*c-m[5]*m[5]) - m[1]*(m[1]*c-m[5]*m[2]) + m[2]*(m[1]*m[5]-b*m[2])
+	return mean + 2*p*math.Cos(math.Acos(min(max(det/(2*p*p*p), -1), 1))/3+2*math.Pi/3)
+}
+
 // smallestAxis returns the unit eigenvector for the smallest eigenvalue of a
 // symmetric matrix by cyclic Jacobi rotations.
 func smallestAxis(m mat3) vec3 {

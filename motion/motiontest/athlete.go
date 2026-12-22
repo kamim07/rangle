@@ -26,13 +26,19 @@ const (
 
 var Moves = []Move{Run, Jump, Throw, Cartwheel}
 
+// Squats are not one of the Moves: every one is like the one before, so nothing
+// tells two of them apart. They begin after two seconds.
+const Squats Move = "squats"
+
 // Athlete is deterministic: the same seed gives the same body and style.
 type Athlete struct {
 	Move    Move
 	Stature float64
-	phase   [12]float64
-	style   [6]float64
-	build   build
+	// Signal adds one high jump during the second second.
+	Signal bool
+	phase  [12]float64
+	style  [6]float64
+	build  build
 }
 
 // build holds shares of the body height.
@@ -158,10 +164,30 @@ func (a *Athlete) limbs(t float64) limbs {
 			l.hipOut[side] += 0.75 * active * s[5]
 			l.knee[side] = 0.25 - 0.17*active
 		}
+	case Squats:
+		down := 0.5 - 0.5*math.Cos(2*math.Pi*math.Max(t-2, 0)/1.8)
+		hip, knee := 1.5*s[1]*down, 2.0*s[2]*down
+		for side := range 2 {
+			l.hipSwing[side], l.knee[side], l.armSwing[side], l.elbow[side] = hip, knee, 1.4*down, 0.2
+			l.hipOut[side], l.armOut[side] = 0.12, 0.1
+		}
+		l.body = ry(0.5 * down)
+		// The feet stay where they are.
+		b := a.build
+		l.root[0] = -(b.thigh*math.Sin(hip-0.5*down) - b.shank*math.Sin(knee-hip+0.5*down)) * a.Stature
+		l.root[2] = -(b.thigh*(1-math.Cos(hip-0.5*down)) + b.shank*(1-math.Cos(knee-hip+0.5*down))) * a.Stature
 	default:
 		run(1)
 		l.root[0], l.root[1] = 0.7*math.Sin(1.3*t+p[1]), 0.5*math.Sin(1.1*t+p[2])
 		l.body = mul(rz(0.8*math.Sin(0.9*t+p[3])), l.body)
+	}
+	if a.Signal {
+		air := min(max((t-1.2)/0.55, 0), 1)
+		up := ramp(t, 1.1, 1.3) * (1 - ramp(t, 1.65, 1.85))
+		l.root[2] += 1.5 * air * (1 - air)
+		for side := range 2 {
+			l.armSwing[side] += 2.8 * up
+		}
 	}
 	return l
 }
