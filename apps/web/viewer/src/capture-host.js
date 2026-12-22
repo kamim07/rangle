@@ -314,8 +314,8 @@ export class HostRole {
       return;
     }
     if (this.insisting) return;
-    const reasons = this.session.devices.filter(d => d.message).map(d => `カメラ${d.index + 1}: ${d.message}`);
-    this.refuse(`使えるデータが${got}台分しか届きませんでした。${reasons.join(' ')}`);
+    const reasons = this.session.devices.filter(d => d.message).map(d => `カメラ${d.index + 1}: ${d.message}`), busy = this.missing().length;
+    this.refuse(`使えるデータが${got}台分しか届${busy ? 'いていません' : 'きませんでした'}。${busy ? `${busy}台はまだ計算しています。「端末のデータを待つ」を押すと、終わるまで待ちます。` : ''}${reasons.join(' ')}`);
   }
 
   async solve() {

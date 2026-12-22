@@ -232,6 +232,14 @@ test('waits for a phone that lost its connection, and takes up what arrives afte
   assert.deepEqual(solves(it).map(({ body }) => body), [{ stature_cm: 160 }]);
 });
 
+test('says that phones are still at work before it gives up on them', async t => {
+  const busy = [device(0, 'processing'), device(1, 'processing')];
+  const it = await staff(t, session(26, busy, { number: 1, from: 20, to: 24, received: [], result: null }));
+  await it.poll({ now: 180, devices: busy });
+  assert.match(it.$('refusal').textContent, /0台分しか届いていません。2台はまだ計算しています。/);
+  assert.equal(it.$('wait-more').hidden, false);
+});
+
 test('keeps the reason of a phone that had to leave', async t => {
   const it = await staff(t, session(10, [device(0, 'ready'), device(1, 'failed', 0.2, '通信を確認してください。')]));
   await it.poll({ now: 13, devices: [device(0, 'ready')] });
