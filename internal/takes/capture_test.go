@@ -692,3 +692,19 @@ func TestCalculationsEnd(t *testing.T) {
 		t.Errorf("a calculation past its limit ended with %v", err)
 	}
 }
+
+func TestTrialsAreHandedOver(t *testing.T) {
+	d := newDesk(t, NewMemoryStore(), solveSample)
+	var trials []Trial
+	d.h.tried = func(trial Trial) { trials = append(trials, trial) }
+	session, _ := d.recorded()
+	for range 2 { // the second answer is remembered and no new trial
+		d.send("POST", staffRoot+"/sessions/"+session+"/records/1/solve", `{"stature_cm":152}`, call{})
+	}
+	if len(trials) != 1 || trials[0].Session != session || trials[0].Record != 1 || trials[0].Stature != 152 || len(trials[0].Tracks) < 2 || trials[0].Err != nil {
+		t.Fatalf("%d trials", len(trials))
+	}
+	if _, err := motion.ParseCompact(trials[0].Motion); err != nil || !json.Valid(trials[0].Report) {
+		t.Error("the result was not handed over", err)
+	}
+}

@@ -48,6 +48,7 @@ type config struct {
 	ServingRevision         string
 	Motion                  bool
 	MotionDemo              bool
+	MotionDemoDir           string
 	TakeStore               takes.Store
 }
 

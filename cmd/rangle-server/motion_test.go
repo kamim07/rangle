@@ -10,12 +10,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -99,6 +101,49 @@ func TestMotionFlagsRefuseUnsafeCombinations(t *testing.T) {
 		if app, err := newApplication(cfg, quiet()); err == nil || app != nil {
 			t.Errorf("%s was accepted", name)
 		}
+	}
+}
+
+// Measuring with real phones needs what they sent. Nobody else's recordings are
+// kept that way.
+func TestTrialsAreKeptOnlyByTheDemo(t *testing.T) {
+	if err := checkMotion(config{Motion: true, CommunityMemory: true, MotionDemoDir: t.TempDir()}); err == nil {
+		t.Error("a server with accounts would keep the coordinates of recordings")
+	}
+	if _, err := newMotionDemo(http.NewServeMux(), filepath.Join(t.TempDir(), "missing"), nil); err == nil {
+		t.Error("a missing directory was accepted")
+	}
+	dir, at := t.TempDir(), time.Date(2026, 5, 4, 9, 30, 0, 0, time.UTC)
+	for _, trial := range []takes.Trial{
+		{Record: 1, Stature: 171, Tracks: [][]byte{{1}, {2}}, Motion: []byte{3}, Report: []byte(`{"error_mm":27}`), Finished: at},
+		{Record: 2, Stature: 171, Tracks: [][]byte{{1}, {2}}, Err: errors.New("views_disagree"), Finished: at},
+	} {
+		if err := keepTrial(dir, trial); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var names []string
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if path != dir {
+			if info.Mode().Perm()&0o077 != 0 {
+				t.Errorf("%s can be read by others", path)
+			}
+			names = append(names, strings.TrimPrefix(path, dir+"/"))
+		}
+		return err
+	})
+	want := []string{"20260504-093000.000-1", "20260504-093000.000-1/phone1.rgk", "20260504-093000.000-1/phone2.rgk", "20260504-093000.000-1/standard-body.rgm", "20260504-093000.000-1/trial.json",
+		"20260504-093000.000-2", "20260504-093000.000-2/phone1.rgk", "20260504-093000.000-2/phone2.rgk", "20260504-093000.000-2/trial.json"}
+	if err != nil || !slices.Equal(names, want) {
+		t.Errorf("kept %q, %v", names, err)
+	}
+	text, _ := os.ReadFile(filepath.Join(dir, want[8]))
+	if !strings.Contains(string(text), `"refused": "views_disagree"`) || !strings.Contains(string(text), `"stature_cm": 171`) {
+		t.Errorf("notes of a refused trial: %s", text)
 	}
 }
 

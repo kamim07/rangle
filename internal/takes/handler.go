@@ -56,6 +56,22 @@ type Config struct {
 	Active func(context.Context, publisher.ID) (bool, error)
 	Logger *slog.Logger
 	Now    func() time.Time // nil is the system clock
+	// Tried receives what each calculation was given and what came of it. It is
+	// meant for measuring with real phones on one's own computer: people who are
+	// recorded elsewhere were not told that anything is kept.
+	Tried func(Trial)
+}
+
+// Trial is one calculation. Motion and Report are nil when it failed with Err.
+type Trial struct {
+	Session  string
+	Record   int
+	Stature  float64  // centimetres
+	Tracks   [][]byte // as the phones sent them
+	Motion   []byte   // compact form, on the standard body
+	Report   []byte   // JSON
+	Err      error
+	Finished time.Time
 }
 
 type Handler struct {
@@ -68,6 +84,7 @@ type Handler struct {
 	joins    *rate.Limiter
 	solver   solveFunc
 	solving  chan struct{} // holds the one solver that may run
+	tried    func(Trial)
 	routes   http.Handler
 	stop     chan struct{}
 
@@ -96,7 +113,7 @@ func newHandler(cfg Config, solver solveFunc, patience time.Duration) (*Handler,
 		// sessions with a chance of three in a million. A lower limit would only
 		// make it easier to keep everybody else from joining.
 		joins:  rate.NewLimiter(20, 40),
-		solver: solver, solving: make(chan struct{}, 1), stop: make(chan struct{}),
+		solver: solver, solving: make(chan struct{}, 1), tried: cfg.Tried, stop: make(chan struct{}),
 		opens: make(chan func(), 64), visits: map[string]visit{}, counted: make(chan struct{}),
 	}
 	h.routes = h.newRoutes(patience)

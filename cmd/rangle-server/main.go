@@ -63,6 +63,7 @@ func readFlags(flags *flag.FlagSet, args []string) (string, config, error) {
 	privateSceneRoot := flags.String("private-scene-root", "/mnt/catalog/private-scenes", "administrator-only scene snapshots directory; empty disables assets")
 	motionReplay := flags.Bool("motion", false, "record movements with phones and share them by personal links; requires an account store and a single instance")
 	motionDemo := flags.Bool("motion-demo", false, "try the motion replay alone on this computer, without login and in memory only; requires a loopback listener")
+	motionDemoDir := flags.String("motion-demo-dir", "", "with -motion-demo: existing directory that keeps the coordinates and the result of every recording, for measuring with real phones")
 	if err := flags.Parse(args); err != nil {
 		return "", config{}, err
 	}
@@ -88,6 +89,7 @@ func readFlags(flags *flag.FlagSet, args []string) (string, config, error) {
 		ServingRevision:         os.Getenv("K_REVISION"),
 		Motion:                  *motionReplay,
 		MotionDemo:              *motionDemo,
+		MotionDemoDir:           *motionDemoDir,
 	}, nil
 }
 

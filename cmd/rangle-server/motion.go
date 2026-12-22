@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/Hosi121/rangle/internal/community"
@@ -23,6 +25,9 @@ func checkMotion(cfg config) error {
 	if cfg.MotionDemo && (cfg.Motion || accounts || cfg.TakeStore != nil || cfg.GenerationFile != "" || cfg.GenerationService != nil || cfg.GenerationManagerURL != "") {
 		return fmt.Errorf("the motion demo needs no login and must run alone, without accounts or generation")
 	}
+	if cfg.MotionDemoDir != "" && !cfg.MotionDemo {
+		return fmt.Errorf("only the motion demo may keep the coordinates of recordings")
+	}
 	if cfg.Motion && !accounts {
 		return fmt.Errorf("motion replay requires an account store")
 	}
@@ -37,7 +42,7 @@ func mountMotion(mux *http.ServeMux, app *application, cfg config, store communi
 	var err error
 	switch {
 	case cfg.MotionDemo:
-		service, err = newMotionDemo(mux, logger)
+		service, err = newMotionDemo(mux, cfg.MotionDemoDir, logger)
 	case cfg.Motion || cfg.FirestoreProject != "":
 		service, err = newMotion(app, cfg, store, accounts, logger)
 	}
@@ -153,12 +158,53 @@ var (
 	demoMember  = publisher.StaffAccount{ID: "demo", PublisherAccountID: "demo", Username: "demo", Role: publisher.Administrator}
 )
 
-func newMotionDemo(mux *http.ServeMux, logger *slog.Logger) (*takes.Handler, error) {
+func newMotionDemo(mux *http.ServeMux, dir string, logger *slog.Logger) (*takes.Handler, error) {
+	var tried func(takes.Trial)
+	if dir != "" {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			return nil, fmt.Errorf("the directory for trials does not exist: %s", dir)
+		}
+		tried = func(t takes.Trial) {
+			if err := keepTrial(dir, t); err != nil && logger != nil {
+				logger.Error("motion trial not kept", "error", err)
+			}
+		}
+	}
 	mux.HandleFunc("GET /api/v1/publisher-auth/me", demoIdentity)
 	if logger != nil {
 		logger.Warn("motion demo without login: anyone who can use this computer can record and read; takes are lost when the server stops", "publisher_account_id", demoAccount.ID)
 	}
-	return takes.New(takes.Config{Store: takes.NewMemoryStore(), Staff: demoStaff, Active: demoActive, Logger: logger})
+	return takes.New(takes.Config{Store: takes.NewMemoryStore(), Staff: demoStaff, Active: demoActive, Logger: logger, Tried: tried})
+}
+
+// keepTrial writes a calculation into a directory of its own, readable only for
+// the person who runs the demo. "rangle-motion solve" can repeat it from there.
+func keepTrial(dir string, t takes.Trial) error {
+	to := filepath.Join(dir, fmt.Sprintf("%s-%d", t.Finished.Format("20060102-150405.000"), t.Record))
+	if err := os.Mkdir(to, 0o700); err != nil {
+		return err
+	}
+	files := map[string][]byte{}
+	for i, track := range t.Tracks {
+		files[fmt.Sprintf("phone%d.rgk", i+1)] = track
+	}
+	notes := map[string]any{"stature_cm": t.Stature, "report": json.RawMessage("null")}
+	if t.Err != nil {
+		notes["refused"] = t.Err.Error()
+	} else {
+		files["standard-body.rgm"], notes["report"] = t.Motion, json.RawMessage(t.Report)
+	}
+	text, err := json.MarshalIndent(notes, "", "  ")
+	if err != nil {
+		return err
+	}
+	files["trial.json"] = append(text, '\n')
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(to, name), data, 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ownComputer also refuses a foreign host name that leads here, as a tunnel or

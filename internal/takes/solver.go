@@ -123,6 +123,13 @@ func (h *Handler) workOut(r *http.Request, staff *Staff, id string, number int, 
 		started := h.now()
 		result, err := h.solver.solve(tracks, q)
 		h.logSolve(r, staff, len(tracks), h.now().Sub(started), err)
+		if h.tried != nil {
+			trial := Trial{Session: id, Record: number, Stature: stature, Tracks: tracks, Err: err, Finished: h.now()}
+			if result != nil {
+				trial.Motion, trial.Report = result.motion, result.report
+			}
+			h.tried(trial)
+		}
 		known, err = h.captures.solved(staff.owner(), id, number, q, result, solverRefusal(err))
 		if last {
 			return known, err
