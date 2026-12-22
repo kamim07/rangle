@@ -38,7 +38,7 @@ func build(folder string) error {
 	compile := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w", "-o", engine, "github.com/Hosi121/rangle/cmd/rangle-motion-web")
 	// The older JSON package makes the file a fifth smaller and writes the same
 	// text. When a later Go no longer knows this name, leave it out.
-	compile.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "GOFLAGS=", "GOEXPERIMENT=nojsonv2")
+	compile.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "GOWASM=", "GOFLAGS=", "GOEXPERIMENT=nojsonv2")
 	compile.Stdout, compile.Stderr = os.Stdout, os.Stderr
 	if err := compile.Run(); err != nil {
 		return fmt.Errorf("go build: %w", err)
