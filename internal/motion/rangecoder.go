@@ -82,7 +82,10 @@ func (e *encoder) shift() {
 	e.low = e.low & 0x00ffffff << 8
 }
 
-// finish flushes only the bytes the decoder needs; missing bytes read as zero.
+// spareBytes is how far a decoder may read past the end, where it finds zeros.
+const spareBytes = 4
+
+// finish flushes only the bytes the decoder needs.
 func (e *encoder) finish() []byte {
 	// Any value in [low, low+size) decodes the same, so pick the one with the
 	// most trailing zero bytes.
@@ -97,8 +100,10 @@ func (e *encoder) finish() []byte {
 		e.shift()
 	}
 	out := e.out
-	for len(out) > 0 && out[len(out)-1] == 0 {
-		out = out[:len(out)-1]
+	for range spareBytes {
+		if len(out) > 0 && out[len(out)-1] == 0 {
+			out = out[:len(out)-1]
+		}
 	}
 	return out
 }

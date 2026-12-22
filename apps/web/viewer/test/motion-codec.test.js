@@ -48,6 +48,10 @@ test('refuses damaged, shortened and resealed files without hanging', async () =
     }
   }
   assert.ok(refused > 0);
+  const longer = new Uint8Array(compact.length + 14);
+  longer.set(compact.subarray(0, -4));
+  new DataView(longer.buffer).setUint32(longer.length - 4, crc32(longer.subarray(0, -4)), true);
+  assert.throws(() => parseCompact(longer), /left over/);
 });
 
 test('an uncompressed file has no room for anything else', async () => {

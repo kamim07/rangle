@@ -290,3 +290,34 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+func TestCompactRejectsBytesNobodyReads(t *testing.T) {
+	data, err := exact(motiontest.Throw, 60, 4).Compact(motion.DefaultTolerance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range [][]byte{{0, 0, 0, 0, 0, 0, 0, 0}, []byte("hidden message")} {
+		longer := append(append(bytes.Clone(data[:len(data)-4]), extra...), 0, 0, 0, 0)
+		if _, err := motion.ParseCompact(reseal(longer)); !errors.Is(err, motion.ErrMotion) {
+			t.Errorf("accepted %d extra bytes: %v", len(extra), err)
+		}
+	}
+}
+
+func TestCompactStoresSomebodyStandingStill(t *testing.T) {
+	still := exact(motiontest.Run, 1, 4)
+	for len(still.Frames) < 300 {
+		still.Frames = append(still.Frames, still.Frames[0])
+	}
+	data, err := still.Compact(motion.DefaultTolerance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := motion.ParseCompact(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := worst(still, back); e > motion.DefaultTolerance+1e-9 || len(data) > 400 {
+		t.Errorf("%d bytes, off by %.4f m", len(data), e)
+	}
+}
