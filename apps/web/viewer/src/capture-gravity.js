@@ -1,7 +1,9 @@
 /**
- * Which way is up in the picture of the rear camera, from the motion sensor.
- * The server needs it to stand the figure upright, and a wrong answer is worse
- * than none, so everything doubtful gives null.
+ * What the motion sensor knows about the camera: which way is up in its picture,
+ * and whether it stood still. The server needs the first to stand the figure
+ * upright, and a wrong answer is worse than none, so everything doubtful gives
+ * null. The second has no other witness: with two phones, one that somebody
+ * turns looks like an athlete who moves.
  */
 
 const WINDOW = 1000; // milliseconds that are averaged
@@ -9,6 +11,8 @@ const FEWEST = 10; // samples
 const STEADY = 0.35; // m/s², root mean square around the average
 const STANDARD = 9.81, SPREAD = 1.2; // m/s²
 const UPRIGHT = 0.35; // least share of "up" along the picture's height
+const KEEP = 20000; // milliseconds of turning that are remembered, longer than any recording
+const DRIFT = 0.2; // degrees per second that a gyroscope at rest may report
 
 /**
  * samples are accelerationIncludingGravity readings in device axes (x right and
@@ -39,15 +43,43 @@ export function angleBetween(a, b) {
   return Math.acos(Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) * 180 / Math.PI;
 }
 
-/** Keeps the last second of readings. */
+/**
+ * How far a phone turned away from its first direction, in degrees, or null when
+ * the readings do not tell. rows are [x, y, z, time]: degrees per second about
+ * the three axes, and milliseconds.
+ */
+export function turning(rows) {
+  if (rows.length < FEWEST || rows.some((row, i) => i && row[3] - rows[i - 1][3] > 500)) return null;
+  // What it reports at rest: usual among averages of short times, because steps on
+  // the floor cancel out within each and a push spoils only one or two of them.
+  const size = Math.max(1, Math.round(rows.length / 20));
+  const rest = [0, 1, 2].map(k => {
+    const averages = [];
+    for (let i = 0; i + size <= rows.length; i += size) averages.push(rows.slice(i, i + size).reduce((sum, row) => sum + row[k], 0) / size);
+    averages.sort((a, b) => a - b);
+    return Math.max(-DRIFT, Math.min(DRIFT, averages[averages.length >> 1]));
+  });
+  const sum = [0, 0, 0];
+  let far = 0;
+  for (let i = 1; i < rows.length; i++) {
+    const seconds = (rows[i][3] - rows[i - 1][3]) / 1000;
+    for (let k = 0; k < 3; k++) sum[k] += ((rows[i][k] + rows[i - 1][k]) / 2 - rest[k]) * seconds;
+    far = Math.max(far, Math.hypot(...sum));
+  }
+  return far;
+}
+
+/** Keeps the last second of accelerations and the last recording of turns. */
 export class GravitySensor {
   constructor(target = globalThis, angle = () => globalThis.screen?.orientation?.angle ?? globalThis.orientation ?? 0) {
     this.target = target;
     this.angle = angle;
     this.samples = [];
+    this.turns = [];
     this.listen = event => {
-      const a = event.accelerationIncludingGravity;
-      if (a && [a.x, a.y, a.z].every(Number.isFinite)) this.add([a.x, a.y, a.z], performance.now());
+      const a = event.accelerationIncludingGravity, r = event.rotationRate, now = performance.now();
+      if (a && [a.x, a.y, a.z].every(Number.isFinite)) this.add([a.x, a.y, a.z], now);
+      if (r && [r.alpha, r.beta, r.gamma].every(Number.isFinite)) this.turn([r.beta, r.gamma, r.alpha], now);
     };
   }
 
@@ -66,6 +98,14 @@ export class GravitySensor {
     while (this.samples.length && now - this.samples[0][3] > WINDOW) this.samples.shift();
   }
 
+  turn(rate, now) {
+    this.turns.push([...rate, now]);
+    while (now - this.turns[0][3] > KEEP) this.turns.shift();
+  }
+
+  /** How far the phone turned between two moments, in degrees, or null. */
+  turned(from, to) { return turning(this.turns.filter(row => row[3] >= from && row[3] <= to)); }
+
   /** The up direction during the last second, or null. */
   read(now = performance.now()) {
     const fresh = this.samples.filter(s => now - s[3] <= WINDOW);
@@ -74,6 +114,6 @@ export class GravitySensor {
 
   stop() {
     this.target.removeEventListener('devicemotion', this.listen);
-    this.samples.length = 0;
+    this.samples.length = this.turns.length = 0;
   }
 }

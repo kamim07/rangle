@@ -10,7 +10,9 @@ import { COLOURS, JOINT_LABELS } from './motion-player.js';
 
 const COMPARISONS = 12, RECHECK = 20000; // clock comparisons at the start, then milliseconds between checks
 const POLL = 1000, PREVIEW = 120; // milliseconds
-const MOVED = 3; // degrees by which a phone on a tripod may appear to tilt
+// Degrees by which a phone that stands still may appear to tilt, and to turn. At
+// 2 degrees the figure is 10 cm beside its place.
+const TILTED = 3, TURNED = 2;
 const RETRIES = [0, 1000, 3000, 7000]; // milliseconds before each attempt to send
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -260,16 +262,16 @@ export class DeviceRole {
     this.busy = true;
     say($('big'), '');
     $('view').toggleAttribute('data-recording', false);
-    const { take } = task, after = this.up(), work = $('work');
+    const { take } = task, moved = this.moved(task), work = $('work');
     this.enter('processing');
     say($('status'), '関節の位置を計算しています。この画面を開いたままにしてください。');
     work.hidden = false;
     take.onProgress = (done, all) => { work.max = all; work.value = done; };
     try {
+      if (moved) throw new TakeError('記録の間に端末が動いたため、送りませんでした。端末を固定して、撮り直してください。');
       await take.finish();
       const now = performance.now(), track = take.track({ offset: this.clock.offset(now), clockSigma: this.clock.sigma(now), up: task.up });
-      const moved = task.up && after && angleBetween(task.up, after) > MOVED;
-      this.parcel = { number: task.number, bytes: track.bytes, note: [track.note, moved ? '記録の間に端末が動きました。固定してください。' : ''].filter(Boolean).join(' ') };
+      this.parcel = { number: task.number, bytes: track.bytes, note: track.note };
       await this.send();
     } catch (error) {
       take.cancel();
@@ -281,6 +283,12 @@ export class DeviceRole {
       this.busy = false;
       work.hidden = true;
     }
+  }
+
+  /** Whether somebody tilted or turned the phone during a recording. */
+  moved({ up, from, to }) {
+    const after = this.up(), now = performance.now(), moment = seconds => now - (this.clock.seconds(now) - seconds) * 1000;
+    return !!up && !!after && angleBetween(up, after) > TILTED || this.gravity.turned(moment(from), moment(to)) > TURNED;
   }
 
   /** Nothing can be calculated again, so sending is tried several times. */

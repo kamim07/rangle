@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { angleBetween, GravitySensor, upInImage } from '../src/capture-gravity.js';
+import { angleBetween, GravitySensor, turning, upInImage } from '../src/capture-gravity.js';
 
 const G = 9.81;
 // The direction of "up" in the axes of a device that is held upright, x right
@@ -78,4 +78,29 @@ test('asks inside the tap and relies on readings, not on the answer', async t =>
   }
   assert.equal(questions, 1);
   for (const requestPermission of [async () => 'denied', async () => { throw new Error('not a tap'); }]) assert.equal((await begin({ requestPermission })).sensor.read(), null);
+});
+
+test('notices that somebody turned the phone', () => {
+  // Ten seconds at 60 readings a second from a gyroscope that drifts a little.
+  const rows = rate => Array.from({ length: 600 }, (_, i) => [0.1 + 0.3 * Math.sin(i * 2.1), rate(i / 60) - 0.08 + 0.3 * Math.sin(i * 1.3), 0.3 * Math.cos(i * 1.9), i * 1000 / 60]);
+  assert.ok(turning(rows(() => 0)) < 0.3, 'at rest');
+  // 3 degrees within 0.3 seconds, for good and then back again: during that time
+  // the picture was elsewhere, too.
+  const push = (from, by) => t => t >= from && t < from + 0.3 ? by / 0.3 : 0;
+  assert.ok(Math.abs(turning(rows(push(5, 3))) - 3) < 0.4);
+  assert.ok(Math.abs(turning(rows(t => push(5, 3)(t) + push(6, -3)(t))) - 3) < 0.4);
+  // A head that gives way slowly is no drift of the sensor.
+  assert.ok(turning(rows(() => 0.6)) > 2.5);
+  // Steps of an athlete make the floor tremble, but nothing turns.
+  assert.ok(turning(rows(t => 8 * Math.sin(2 * Math.PI * 12 * t))) < 0.5);
+});
+
+test('says nothing about turning without continuous readings', () => {
+  const rows = Array.from({ length: 100 }, (_, i) => [0, 0, 0, i * 20]);
+  assert.equal(turning(rows), 0);
+  assert.equal(turning(rows.slice(0, 5)), null);
+  assert.equal(turning([...rows.slice(0, 40), ...rows.slice(80)]), null);
+  const sensor = new GravitySensor(new EventTarget());
+  rows.forEach(([x, y, z, time]) => sensor.turn([x, y + (time >= 1000 && time < 1500 ? 10 : 0), z], time));
+  assert.ok(sensor.turned(0, 2000) > 4 && sensor.turned(0, 900) < 0.1 && sensor.turned(5000, 9000) === null);
 });
