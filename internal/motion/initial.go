@@ -19,6 +19,10 @@ const (
 	growSamples   = 240
 	minParallax   = 8.0 // degrees; below this depth is not observable
 	basinsPerRow  = 4
+	// sameView is how much two pictures of one movement must differ. Side by side
+	// it is 0.07 to 0.12, at 30 degrees 0.15 to 0.25; of 480 pairs of real pictures
+	// taken at a right angle all were above 0.15.
+	sameView, otherView = 0.125, 0.15
 )
 
 type guess struct {
@@ -30,7 +34,7 @@ type guess struct {
 }
 
 // clockSpan is how far a phone's clock may be from the session clock.
-func clockSpan(sigma float64) float64 { return min(3*sigma+0.02, 0.25) }
+func clockSpan(sigma float64) float64 { return min(3*sigma+0.02, 0.5) }
 
 // thin keeps at most limit rows, evenly spread and independent of input order.
 func thin[T any](rows []T, limit int) []T {
@@ -149,6 +153,91 @@ func searchPair(views []*view, level []mat3, a, b int, times []float64) []guess 
 	return basins(fine, basinsPerRow)
 }
 
+// alike tells how much the pictures of two phones differ after moving one onto
+// the other in every frame and scaling it: the typical distance between joints as
+// a share of the body's height in the picture. Phones side by side see the same,
+// so the noise of the detector would decide about their place, and it often
+// decides for a quarter of a circle between them.
+func alike(a, b *view, levelA, levelB mat3, times []float64) float64 {
+	angles := func(level mat3, xy [2]float64) [2]float64 {
+		d := level.apply(vec3{xy[0] / focalPrior, xy[1] / focalPrior, 1}).unit(vec3{})
+		return [2]float64{math.Atan2(d[1], d[0]), math.Asin(d[2])}
+	}
+	best := math.Inf(1)
+	var first, second sighting
+	for _, clock := range spaced(clockSpan(math.Hypot(a.clockSigma, b.clockSigma)), coarseClock) {
+		var pairs [][2][2]float64
+		var ratios, heights []float64
+		for _, time := range times {
+			a.at(time, &first)
+			b.at(time+clock, &second)
+			from := len(pairs)
+			var middle [2][2]float64
+			for j := range Joints {
+				if first.conf[j] == 0 || second.conf[j] == 0 {
+					continue
+				}
+				p := [2][2]float64{angles(levelA, first.xy[j]), angles(levelB, second.xy[j])}
+				pairs = append(pairs, p)
+				for side := range p {
+					middle[side][0] += p[side][0]
+					middle[side][1] += p[side][1]
+				}
+			}
+			n := float64(len(pairs) - from)
+			if n < 8 {
+				pairs = pairs[:from]
+				continue
+			}
+			var height [2]float64
+			for i := from; i < len(pairs); i++ {
+				for side := range pairs[i] {
+					pairs[i][side][0] -= middle[side][0] / n
+					pairs[i][side][1] -= middle[side][1] / n
+					height[side] += pairs[i][side][1] * pairs[i][side][1] / n
+				}
+			}
+			heights = append(heights, math.Sqrt(height[0]))
+			ratios = append(ratios, math.Sqrt(height[0]/max(height[1], 1e-12)))
+		}
+		if len(heights) < 5 {
+			continue
+		}
+		scale := median(ratios)
+		gaps := make([]float64, len(pairs))
+		for i, p := range pairs {
+			gaps[i] = math.Hypot(p[0][0]-scale*p[1][0], p[0][1]-scale*p[1][1])
+		}
+		best = min(best, median(gaps)/median(heights))
+	}
+	return best
+}
+
+// tooAlike tells that a result has two phones far apart whose pictures say that
+// they were not.
+func (a *adjustment) tooAlike() bool {
+	var middle vec3
+	for i := range a.points {
+		middle = middle.add(a.points[i][LeftHip].mid(a.points[i][RightHip]).mul(1 / float64(len(a.points))))
+	}
+	level := make([]mat3, len(a.views))
+	for c, v := range a.views {
+		level[c] = levelled(v.up)
+	}
+	for c := range a.cameras {
+		for d := range c {
+			p, q := a.cameras[c].centre().sub(middle).unit(vec3{}), a.cameras[d].centre().sub(middle).unit(vec3{})
+			if angle := math.Acos(min(max(p.dot(q), -1), 1)) * 180 / math.Pi; angle < 40 || angle > 120 {
+				continue
+			}
+			if alike(a.views[c], a.views[d], level[c], level[d], thin(a.times, searchFrames)) < otherView {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // spaced returns symmetric offsets covering ±span.
 func spaced(span, step float64) []float64 {
 	n := int(math.Ceil(span/step - 1e-9))
@@ -193,6 +282,10 @@ type rig struct {
 	fit      float64 // median reprojection error, image units
 }
 
+// errSameView is final: with left and right exchanged in one of two equal
+// pictures, a wrong place for its phone would fit.
+var errSameView = problem(CodeParallax, "カメラ同士の角度が小さすぎます。1台を真横の位置へ動かしてください")
+
 // maxRigs is how many different placements are refined and compared.
 const maxRigs = 3
 
@@ -213,6 +306,10 @@ func firstRigs(ctx context.Context, views []*view, times []float64) ([]*rig, err
 		for b := a + 1; b < len(views); b++ {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
+			}
+			if alike(views[a], views[b], level[a], level[b], times) < sameView {
+				flat = true
+				continue
 			}
 			for _, g := range searchPair(views, level, a, b, times) {
 				for _, sign := range [2]float64{1, -1} {
@@ -268,7 +365,7 @@ func firstRigs(ctx context.Context, views []*view, times []float64) ([]*rig, err
 	}
 	switch {
 	case flat:
-		return nil, problem(CodeParallax, "カメラ同士の角度が小さすぎます。1台を真横の位置へ動かしてください")
+		return nil, errSameView
 	case mirrored:
 		return nil, problem(CodeGeometry, "左右の見分けがつきません。全身が正面または背中から映る位置へ1台を動かしてください")
 	}

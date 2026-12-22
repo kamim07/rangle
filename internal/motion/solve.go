@@ -55,6 +55,7 @@ const (
 	searchFrames      = 40
 	poseWindow        = 240
 	minSeconds        = 1.0
+	maxClockSigma     = 0.2 // seconds; clocks further apart cannot be found by the movement
 
 	maxFit         = 20.0 // image units
 	maxErrorMM     = 90.0
@@ -105,6 +106,9 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 		if err := t.validate(); err != nil {
 			return nil, nil, err
 		}
+		if t.ClockSigma > maxClockSigma {
+			return nil, nil, problem(CodeOverlap, "端末の時計のずれが大きすぎます。通信の安定した場所で、つなぎ直してください")
+		}
 		views[i] = newView(t)
 		from, to = max(from, t.Frames[0].Time), min(to, t.Frames[len(t.Frames)-1].Time)
 	}
@@ -145,6 +149,9 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	solved := &rig{cameras: a.cameras, points: a.points, seen: a.sharedJoints()}
 	if handedness(solved) < sureHanded {
 		return nil, nil, problem(CodeGeometry, "左右の見分けがつきません。全身が正面または背中から映る位置へ1台を動かしてください")
+	}
+	if a.tooAlike() {
+		return nil, nil, errSameView
 	}
 	doubt, err := a.standUp()
 	if err != nil {
@@ -235,6 +242,9 @@ func (p *placer) place() (*adjustment, float64, error) {
 	}
 	p.best, p.cost, p.err = p.turned(0)
 	p.otherCost = math.Inf(1)
+	if p.err == errSameView {
+		return nil, 0, p.err
+	}
 	if len(p.suspects) > 0 || len(p.views) == 2 {
 		p.chooseSides()
 	}
@@ -977,7 +987,7 @@ func accept(r *Report, fits [][]float64, covered int) error {
 	if r.ErrorMM > maxErrorMM {
 		return problem(CodeError, "位置の誤差が大きすぎます。カメラの角度を広げるか、近づけてください")
 	}
-	if r.ParallaxDegrees < 25 {
+	if r.ParallaxDegrees < 45 {
 		r.Warnings = append(r.Warnings, "カメラ同士の角度が小さく、奥行きの精度が下がっています")
 	}
 	if !r.SizeKnown {
