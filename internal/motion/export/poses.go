@@ -22,12 +22,13 @@ const (
 	// the sine of the bend: 12 degrees tell nothing yet, 30 degrees everything.
 	slightBend, clearBend = 0.2, 0.5
 	// Elbows and knees bend one way only, which gives a clear bend its side. Up
-	// to 17 degrees a knee may also be locked, that is bent backwards.
+	// to 17 degrees they may also be locked, that is bent backwards.
 	lockedBend = 0.3
 	// A straight limb tells little and most likely is not twisted against its
 	// parent: it goes there by this share of the way per frame.
 	untwist = 0.1
-	// A limb that bends to another side than before is rolled there in steps.
+	// A limb that bends to another side than before is rolled there in steps,
+	// except as far as the frames themselves show it rolling.
 	rollStep = 15 * math.Pi / 180 // per frame
 )
 
@@ -150,14 +151,15 @@ func (b *bone) follow(views []view) []turn {
 	}
 	turns := make([]turn, len(views))
 	walk := func(from, step int) {
-		near := still
+		near, before, limit := still, view{}, rollStep
 		for i := from; i >= 0 && i < len(views); i += step {
 			if !views[i].seen {
+				limit += rollStep // a limb may turn while nobody sees it
 				continue
 			}
-			turns[i] = b.next(near, views[i], start < 0 || i == start)
+			turns[i] = b.next(near, before, views[i], limit, start < 0 || i == start)
 			if start >= 0 {
-				near = turns[i]
+				near, before, limit = turns[i], views[i], rollStep
 			}
 		}
 	}
@@ -174,9 +176,11 @@ func (b *bone) follow(views []view) []turn {
 
 // next turns a bone from where it was in a neighbouring frame to where it
 // points now, by the shortest way, and then about itself as far as the view
-// tells how. A start has no neighbour to weigh the view against.
-func (b *bone) next(near turn, v view, start bool) turn {
-	t := between(near.apply(v.rest), v.aim).turn().times(near)
+// tells how, but no further than limit beyond the roll that is seen since the
+// view before. A start has no neighbour to weigh the view against.
+func (b *bone) next(near turn, before, v view, limit float64, start bool) turn {
+	swing := between(near.apply(v.rest), v.aim).turn()
+	t := swing.times(near)
 	now, side, share := t.apply(b.side.rest).without(v.aim), v.side, ramp(v.side.norm(), slightBend, clearBend)
 	if b.hinge && v.told {
 		if b.locks && side.norm() < lockedBend && now.dot(side) < 0 {
@@ -187,11 +191,19 @@ func (b *bone) next(near turn, v view, start bool) turn {
 	}
 	angle := math.Atan2(v.aim.dot(now.cross(side)), now.dot(side))
 	switch {
+	case v.side.norm() < 1e-9: // nothing to turn towards; Atan2(0, -0) would be half a turn
+		angle = 0
 	case start:
 	case !v.told:
 		angle = 0
-	case b.hinge:
-		angle = min(max(angle*share, -rollStep), rollStep)
+	case b.hinge, b.foot:
+		// What two clear bends show is no jump but a movement.
+		if b.hinge && before.told {
+			was := swing.apply(before.side).without(v.aim)
+			shown := math.Abs(math.Atan2(v.aim.dot(was.cross(v.side)), was.dot(v.side)))
+			limit += shown * ramp(before.side.norm(), slightBend, clearBend) * ramp(v.side.norm(), slightBend, clearBend)
+		}
+		angle = min(max(angle*share, -limit), limit)
 	default:
 		angle *= share
 	}

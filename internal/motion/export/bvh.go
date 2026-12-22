@@ -61,7 +61,7 @@ func angles(t turn, before [3]float64) [3]float64 {
 	// R = Rz Rx Ry; element [row][column] is t[column][row].
 	x := math.Asin(min(max(t[1][2], -1), 1))
 	var z, y float64
-	if math.Abs(t[1][2]) < 0.999999 {
+	if math.Abs(t[1][2]) < 1-1e-12 {
 		z, y = math.Atan2(-t[1][0], t[1][1]), math.Atan2(-t[0][2], t[2][2])
 	} else {
 		z = math.Atan2(t[0][1], t[0][0])

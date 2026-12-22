@@ -175,7 +175,9 @@ func TestTables(t *testing.T) {
 		}
 		for i := range m.Frames {
 			row, cells := rows[i+1], strings.Split(lines[6+i], "\t")
-			if len(cells) != 2+3*motion.Joints || cells[0] != strconv.Itoa(i+1) {
+			// The last cell stays empty: OpenSim drops one, and the toe before it
+			// may be empty, too.
+			if len(cells) != 3+3*motion.Joints || cells[len(cells)-1] != "" || cells[0] != strconv.Itoa(i+1) {
 				t.Fatalf("%s: frame %d has %d cells", name, i, len(cells))
 			}
 			for j, s := range m.Frames[i] {
@@ -401,6 +403,20 @@ func TestSkeletonAnimationKeepsEveryJoint(t *testing.T) {
 					t.Fatalf("%s frame %d: %s is at %.3f, want %.3f m", name, i, bone, frames[i][bone].at, want)
 				}
 			}
+		}
+	}
+}
+
+// Rotations about three axes cannot tell the first and the last one apart when
+// the middle one is 90 degrees. Close to it they still can, and must.
+func TestAnglesNearNinetyDegrees(t *testing.T) {
+	x, y, z := vec{1, 0, 0}, vec{0, 1, 0}, vec{0, 0, 1}
+	for _, middle := range []float64{89, 89.9, 89.95, 89.99, 89.999, 90, -89.95, -90} {
+		want := about(z, 0.7).times(about(x, middle/degrees)).times(about(y, -1.1))
+		a := angles(want, [3]float64{})
+		got := about(z, a[0]/degrees).times(about(x, a[1]/degrees)).times(about(y, a[2]/degrees))
+		if off := apart(got, want); off > 0.002 {
+			t.Errorf("%.3f degrees about x: the turn is off by %.4f degrees", middle, off)
 		}
 	}
 }
@@ -634,7 +650,11 @@ func TestGapsBendNothing(t *testing.T) {
 }
 
 // limbAxes are the bones of the limbs with the axis that runs along them.
-var limbAxes = map[string]int{"leftUpperArm": 0, "leftLowerArm": 0, "rightUpperArm": 0, "rightLowerArm": 0, "leftUpperLeg": 1, "leftLowerLeg": 1, "rightUpperLeg": 1, "rightLowerLeg": 1}
+var limbAxes = map[string]int{"leftUpperArm": 0, "leftLowerArm": 0, "rightUpperArm": 0, "rightLowerArm": 0, "leftUpperLeg": 1, "leftLowerLeg": 1, "rightUpperLeg": 1, "rightLowerLeg": 1, "leftFoot": 2, "rightFoot": 2}
+
+// atOnce is how many degrees a limb may turn on the spot between two frames: its
+// own step and what the body adds.
+const atOnce = 35
 
 // spin finds the largest turn of a limb from one frame to the next while the
 // limb itself points almost where it did.
@@ -681,7 +701,7 @@ func TestLimbsDoNotSpin(t *testing.T) {
 	}
 	for name, m := range recordings {
 		for _, format := range ofTurns {
-			if most, bone, frame := spin(play(t, m, format)); most > 30 {
+			if most, bone, frame := spin(play(t, m, format)); most > atOnce {
 				t.Errorf("%s, %s frame %d: %s turns by %.0f degrees on the spot", name, format, frame, bone, most)
 			}
 		}
@@ -701,8 +721,23 @@ func TestLimbsDoNotSpin(t *testing.T) {
 		if a := apart(frames[63]["leftUpperArm"].turn, frames[64]["leftUpperArm"].turn); a > 15 {
 			t.Errorf("%s: the left upper arm of the sample turns by %.0f degrees between frames 63 and 64", format, a)
 		}
-		if most, bone, frame := spin(frames); most > 30 {
+		if most, bone, frame := spin(frames); most > atOnce {
 			t.Errorf("%s frame %d: %s of the sample turns by %.0f degrees on the spot", format, frame, bone, most)
+		}
+	}
+}
+
+// The limb above a joint that nobody ever saw has no bend to turn towards.
+func TestLimbsAboveUnseenJointsDoNotSpin(t *testing.T) {
+	leftFoot, wrists := []int{motion.LeftAnkle, motion.LeftHeel, motion.LeftToe}, slices.Concat([]int{motion.LeftWrist, motion.RightWrist}, hands)
+	for _, move := range motiontest.Moves {
+		m := exact(move, 1.6, 100)
+		for name, hidden := range map[string][]int{"feet": feet, "left foot": leftFoot, "wrists": wrists} {
+			for _, format := range ofTurns {
+				if most, bone, frame := spin(play(t, without(m, 0, 100, hidden...), format)); most > atOnce {
+					t.Errorf("%s without %s, %s frame %d: %s turns by %.0f degrees on the spot", move, name, format, frame, bone, most)
+				}
+			}
 		}
 	}
 }
@@ -752,22 +787,36 @@ func TestJointsBendTheirOwnWay(t *testing.T) {
 		return p
 	})
 	folds(behind, 62)
-	if most, bone, frame := spin(play(t, behind, "bvh")); most > 30 {
+	if most, bone, frame := spin(play(t, behind, "bvh")); most > atOnce {
 		t.Errorf("frame %d: %s turns by %.0f degrees on the spot to fold behind the head", frame, bone, most)
 	}
+	// A throwing arm turns inwards by 170 degrees within 0.12 s. The bent elbow
+	// shows it all along, so the export keeps up, also when it was hidden for it.
+	pitch := filmed(60, func(i int) person {
+		p := standing()
+		s, c := math.Sincos((80 - 170*ramp(float64(i), 30, 34)) / degrees)
+		p.arms[1], p.forearms[1] = vec{-1, 0, 0}, vec{0, s, c}
+		return p
+	})
+	folds(pitch, 0)
+	folds(without(pitch, 26, 38, rightArm...), 38)
 	// Arms that are straight from the beginning need no time: the first bend
 	// tells how they were rolled all along.
 	behind.Frames = behind.Frames[40:]
 	folds(behind, 0)
 }
 
-// A knee can be locked a little backwards. It is still in front of the leg.
-func TestLockedKneesStayInFront(t *testing.T) {
+// Knees and elbows can be locked a little backwards. A knee is still in front of
+// the leg, and an elbow does not turn the arm over.
+func TestLockedJointsStayInFront(t *testing.T) {
 	m := filmed(120, func(i int) person {
 		p := standing()
 		for side := range 2 {
 			bend, back := 40*(1-ramp(float64(i), 0, 10))/degrees, 17*ramp(float64(i), 10, 20)/degrees
 			p.thighs[side], p.shanks[side] = vec{0, -math.Cos(bend), math.Sin(bend)}, vec{0, -math.Cos(back), math.Sin(back)}
+			sign := 1 - 2*float64(side)
+			fold := 40*(1-ramp(float64(i), 0, 10))/degrees - 15*ramp(float64(i), 10, 20)/degrees
+			p.arms[side], p.forearms[side] = vec{sign, 0, 0}, vec{sign * math.Cos(fold), 0, math.Sin(fold)}
 		}
 		return p
 	})
@@ -775,6 +824,9 @@ func TestLockedKneesStayInFront(t *testing.T) {
 		for i, frame := range play(t, m, format) {
 			if a := angle(frame["leftUpperLeg"].turn[2].without(vec{0, 1, 0}), vec{0, 0, 1}); a > 10 {
 				t.Fatalf("%s frame %d: the front of the thigh is turned away by %.0f degrees", format, i, a)
+			}
+			if a := angle(frame["leftUpperArm"].turn[2], vec{0, 0, 1}); a > 10 {
+				t.Fatalf("%s frame %d: the front of the upper arm is turned away by %.0f degrees", format, i, a)
 			}
 		}
 	}

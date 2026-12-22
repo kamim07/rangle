@@ -114,7 +114,7 @@ func writeTRC(w io.Writer, m *motion.Motion) error {
 			p := s.Position
 			fmt.Fprintf(&b, "\t%s\t%s\t%s", decimal(p[0]*1000, 1), decimal(p[2]*1000, 1), decimal(-p[1]*1000, 1))
 		}
-		b.WriteByte('\n')
+		b.WriteString("\t\n") // OpenSim ends rows like this, too: it drops the last cell of a row if that is empty
 	}
 	_, err := io.WriteString(w, b.String())
 	return err

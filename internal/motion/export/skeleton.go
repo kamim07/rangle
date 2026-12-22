@@ -231,7 +231,7 @@ func skeleton(m *motion.Motion, points [][motion.Joints]vec, shown [][motion.Joi
 		shoulder, elbow, wrist, tip := one(motion.LeftShoulder+side), one(motion.LeftElbow+side), one(motion.LeftWrist+side), one(motion.LeftHand+side)
 		bones = append(bones,
 			// Elbows of level arms bend forwards.
-			bone{name: name + "Arm", human: human + "UpperArm", parent: torso + 1, offset: out.mul(long[shoulderWidth] / 2), aims: []line{{shoulder, elbow, out}}, side: line{elbow, wrist, z}, hinge: true},
+			bone{name: name + "Arm", human: human + "UpperArm", parent: torso + 1, offset: out.mul(long[shoulderWidth] / 2), aims: []line{{shoulder, elbow, out}}, side: line{elbow, wrist, z}, hinge: true, locks: true},
 			bone{name: name + "ForeArm", human: human + "LowerArm", parent: first, offset: out.mul(long[upperArm]), aims: []line{{elbow, wrist, out}}},
 			bone{name: name + "Hand", human: human + "Hand", parent: first + 1, offset: out.mul(long[forearm]), tip: out.mul(long[hand]), aims: []line{{wrist, tip, out}}})
 	}
