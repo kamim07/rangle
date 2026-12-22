@@ -20,9 +20,9 @@ const (
 	minParallax   = 8.0 // degrees; below this depth is not observable
 	basinsPerRow  = 4
 	// sameView is how much two pictures of one movement must differ. Side by side
-	// it is 0.07 to 0.12, at 30 degrees 0.15 to 0.25; of 480 pairs of real pictures
-	// taken at a right angle all were above 0.15.
-	sameView, otherView = 0.125, 0.15
+	// it is 0.07 to 0.12 and at 30 degrees 0.15 to 0.25. Of 460 pairs of real
+	// pictures taken at a right angle, one was below 0.135.
+	sameView, otherView = 0.125, 0.135
 )
 
 type guess struct {
