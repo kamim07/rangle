@@ -116,11 +116,11 @@ export const WORDS = Object.freeze({
 
   // ---- several phones: giving and collecting files
   'track.title': { note: 'Heading: this phone has done its part', ja: 'この端末の分ができました', en: 'This phone is done' },
-  'track.text': { note: 'Below the heading before', ja: '計算する1台へ、このファイルを渡してください。関節の位置だけが入っています。', en: 'Give this file to the phone that calculates. It holds only the places of the joints.' },
+  'track.text': { note: 'Below the heading before. The minute and second are those of the clock when the recording began, without the hour and the day', ja: '計算する1台へ、このファイルを渡してください。入っているのは、関節の位置と、撮り始めた時計の分と秒だけです。', en: 'Give this file to the phone that calculates. It holds only the places of the joints, and the minute and second at which it began.' },
   'track.share': { note: 'Button that hands the file to another app', ja: 'ファイルを渡す', en: 'Give the file' },
   'track.keep': { note: 'Button: this phone is the one that calculates', ja: 'この端末で計算する', en: 'Calculate on this phone' },
   'gather.title': { note: 'Heading of the screen that collects 2 to 4 files', ja: 'ファイルを集める', en: 'Collect the files' },
-  'gather.text': { note: 'Below the heading before', ja: '同じ動きを撮った端末のファイルを、2〜4個選びます。', en: 'Choose the files of 2 to 4 phones that filmed the same movement.' },
+  'gather.text': { note: 'Below the heading before. Files of different takes must not be mixed, even if the movement was the same', ja: 'いっしょに撮った端末のファイルを、2〜4個選びます。同じ動きでも、別の回のファイルは混ぜないでください。', en: 'Choose the files of 2 to 4 phones that filmed together. Do not mix files of different takes, even of the same movement.' },
   'gather.add': { note: 'Button that opens the list of files of the phone', ja: 'ファイルを選ぶ', en: 'Choose files' },
   'gather.file': { note: 'One of the collected files. {n} is its number, {seconds} its length with the unit', ja: '端末{n}・{seconds}', en: 'Phone {n}, {seconds}' },
   'gather.drop': { note: 'Button beside a file, read aloud only. {n} is its number', ja: '端末{n}を外す', en: 'Remove phone {n}' },
@@ -146,6 +146,7 @@ export const WORDS = Object.freeze({
   'facts.ownBody': { note: 'The same place, for movements from other programs', ja: '手足の長さは本人のものです。', en: 'The lengths of arms and legs are those of the person.' },
   'facts.guess': { note: 'In the details about a movement', ja: '斜線の部分は測れていません。前後の動きから補っています。', en: 'Hatched parts were not measured. They were filled in from the moments before and after.' },
   'note.cut': { note: 'Remark on a recording that can be used', ja: '全身が見えていない時間がありました。', en: 'The whole body was not seen all the time.' },
+  'note.unused': { note: 'Remark on a recording with several phones, before the reason. {n} is the number of the phone in the list of files', ja: '端末{n}の記録は使いませんでした。', en: 'The recording of phone {n} was not used.' },
   'note.crowd': { note: 'Remark on a recording that can be used', ja: 'ほかの人も映っていました。本人の動きになっているか確かめてください。', en: 'Somebody else was in the picture. Check that this is the right person.' },
 
   // ---- opening

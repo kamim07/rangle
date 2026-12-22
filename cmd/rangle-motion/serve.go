@@ -160,7 +160,7 @@ func invalid(message string) error {
 
 // readRequest accepts multipart/form-data with two to six files named "track"
 // and the optional fields stature (metres), standard, partial, mirror,
-// free_clocks and rate. With mirror the first file is the person and the second
+// free_clocks, ignore_clocks and rate. With mirror the first file is the person and the second
 // the reflection.
 func readRequest(w http.ResponseWriter, r *http.Request) ([]*motion.Track, motion.Options, error) {
 	var options motion.Options
@@ -223,6 +223,8 @@ func readRequest(w http.ResponseWriter, r *http.Request) ([]*motion.Track, motio
 			options.Mirror, err = strconv.ParseBool(string(data))
 		case "free_clocks":
 			options.FreeClocks, err = strconv.ParseBool(string(data))
+		case "ignore_clocks":
+			options.IgnoreClocks, err = strconv.ParseBool(string(data))
 		default:
 			err = errors.New("unknown field")
 		}

@@ -20,10 +20,12 @@ person has to be in front of that mirror, so pairs are used in which the dancer
 is nearer to the first camera. The same two cameras are then solved as two
 phones, for comparison.
 
-With --free-clocks nobody knows what time it is: every phone starts and stops at
-a random moment, up to 8 s apart and with at least 3 s in common, has its own
-picture rate and counts from zero. Dances follow a beat and repeat their steps,
-so a wrong shift often looks almost right; that is what this is about.
+With --free-clocks no phone has compared its clock with another: every phone
+starts and stops at a random moment, up to 8 s apart and with at least 4 s in
+common, has its own picture rate and writes what its own clock shows, 2 s off
+(standard deviation). The same takes are solved once more without any clock.
+Dances follow a beat and repeat their steps, so a wrong shift often looks almost
+right; that is what this is about.
 
 Needs Python with numpy, and Go. Reads about 1.6 MB per recording from the
 published archives. Nothing it downloads belongs in Git.
@@ -163,8 +165,13 @@ def stature(truth):
     return (legs + length(middle(10, 11), middle(2, 3)) + length(middle(2, 3), truth[:, 0])) / (0.245 + 0.243 + 0.288 + 0.130)
 
 
-def track(points, width, height, times, up):
-    out = b"RANGLEK1" + struct.pack("<HHHBB3ffd", width, height, len(points), 20, 1, *up, 0.03, times[0])
+HOUR = 3600
+NO_CLOCK, OWN_CLOCK = 1, 2  # seconds; what a track says about clocks that were never compared, see motion/track.go
+
+
+def track(points, width, height, times, up, clock=0.03):
+    """clock is the error that the track states. Whoever gives times that no other phone shares must not leave it out."""
+    out = b"RANGLEK1" + struct.pack("<HHHBB3ffd", width, height, len(points), 20, 1, *up, clock, times[0])
     for time, row in zip(times, points):
         out += struct.pack("<I", round((time - times[0]) * 1e6))
         for x, y, confidence in row:
@@ -337,12 +344,12 @@ def skew(camera, seen, truth):
 def alone(random, frames, count, together=True):
     """First and last frame of phones that are started and stopped by hand, or of one that missed what the others saw."""
     while True:
-        start = random.uniform(0, min(8, frames / RATE - 3.2), count)
-        stop = np.minimum(start + random.uniform(3.2, 25, count), frames / RATE - 0.1)
+        start = random.uniform(0, min(8, frames / RATE - 4.2), count)
+        stop = np.minimum(start + random.uniform(4.2, 25, count), frames / RATE - 0.1)
         if not together:
             start[0], stop[0] = (0, start[1:].min()) if random.random() < 0.5 else (stop[1:].max(), frames / RATE - 0.1)
             stop[0] = min(stop[0], start[0] + 25)
-        if (stop - start).min() >= 3.1 and (not together or stop.min() - start.max() >= 3.1):
+        if (stop - start).min() >= 4 and (not together or stop.min() - start.max() >= 4):
             return (start * RATE).astype(int), (stop * RATE).astype(int)
 
 
@@ -410,16 +417,22 @@ def main():
             ahead[c], misses[c] = skew(cameras[c], seen[int(c) - 1], truth)
         if max(misses.values()) > 10:
             return [{"name": name, "mode": "unusable"}]
-        for layout, mode in itertools.product(sum(LAYOUTS.values(), []), ("alone", "stated", "apart")):
+        for layout, mode in itertools.product(sum(LAYOUTS.values(), []), ("alone", "clockless", "stated", "apart")):
+            if mode == "apart" and len(truth) < 9 * RATE:
+                continue  # too short for two recordings of 4 s after each other
             random, files = np.random.default_rng(sum(map(ord, name + layout))), []
             start, stop = alone(random, len(truth), len(layout), mode != "apart")
+            clocks = np.random.default_rng(sum(map(ord, name + layout)) + 1)
+            # When each phone began by a clock that is right, and by its own.
+            began = np.array([first + ahead[c] for c, first in zip(layout, start)]) / RATE + clocks.uniform(0, HOUR)
+            zeros = {"alone": (began + clocks.normal(0, OWN_CLOCK, len(layout))) % HOUR, "clockless": began * 0, "stated": start / RATE + random.uniform(-0.05, 0.05, len(layout))}
+            zeros["apart"] = zeros["alone"]
             stem = options.work / f"{name}-{layout}-{mode}"
-            for c, first, last in zip(layout, start, stop):
+            for c, first, last, zero in zip(layout, start, stop, zeros[mode]):
                 kept = np.arange(first, last, random.choice([1, 2, 4]))
                 up = rotation(cameras[c]["rotation"]) @ np.array([0, 1.0, 0]) + random.normal(size=3) * 0.017
-                zero = first / RATE + random.uniform(-0.05, 0.05) if mode == "stated" else 0
                 files.append(stem.with_name(f"{stem.name}-{c}.rgk"))
-                files[-1].write_bytes(track(seen[int(c) - 1, kept], *cameras[c]["size"], (kept - first) / RATE + zero, up / np.linalg.norm(up)))
+                files[-1].write_bytes(track(seen[int(c) - 1, kept], *cameras[c]["size"], (kept - first) / RATE + zero, up / np.linalg.norm(up), {"stated": 0.03, "clockless": NO_CLOCK}.get(mode, OWN_CLOCK)))
             result = stem.with_name(stem.name + ".rgm")
             code, out, errors, spent = run([solver, "solve", "-partial", "-stature", f"{height:.4f}", *(["-free-clocks"] if mode != "stated" else []), "-o", result, *files])
             row = {"name": name, "layout": layout, "mode": mode, "refused": "", "stature": height, "processor": spent}
@@ -430,17 +443,15 @@ def main():
                 continue
             report = json.loads(out)
             row["claimed"], row["used"] = report["error_mm"], len(report["cameras"])
-            # The report does not say which phone was left out, so the best answer counts.
-            began = np.array([first + ahead[c] for c, first in zip(layout, start)])
-            groups = [began[list(kept)] for kept in itertools.combinations(range(len(layout)), row["used"])]
+            used = [c["track"] for c in report["cameras"]]
             if mode != "stated":
-                if mode == "apart":  # whoever uses the first phone is wrong
-                    groups = [np.where(group == began[0], np.inf, group) for group in groups]
-                found = np.array([c["clock_shift_ms"] for c in report["cameras"]])
-                row["off"] = float(min(np.abs(found - found[-1] + (group - group[-1]) * 1000 / RATE).max() for group in groups))
+                late = np.array([c["clock_shift_ms"] for c in report["cameras"]]) / 1000 - (zeros[mode] - began)[used]
+                late = (late - late[0] + HOUR / 2) % HOUR - HOUR / 2
+                # One phone missed what the others saw, so whoever uses it is wrong.
+                row["off"] = 1e6 if mode == "apart" and 0 in used else float(np.abs(late).max() * 1000)
             if mode != "apart":
                 motion = json.loads(subprocess.run([solver, "export", "-format", "json", result], capture_output=True, text=True, check=True).stdout)
-                row["error"], row["p95"], _ = min((compare(motion, truth, int(group.max())) for group in groups), key=lambda known: known[0])
+                row["error"], row["p95"], _ = compare(motion, truth, int(max(start[c] + ahead[layout[c]] for c in used)))
         return rows
 
     if options.mirror:
@@ -463,19 +474,24 @@ def main():
         unusable = [r["name"] for r in rows if r["mode"] == "unusable"]
         rows = [r for r in rows if r["mode"] != "unusable"]
         print(f"{len(chosen) - len(unusable)} recordings of {len({r['name'].split('_')[3] for r in rows})} dancers. Left out because the published reference misses the pictures of a camera by more than 10 pixels: {', '.join(unusable) or 'none'}\n")
-        print("| phones | n | within 30 ms | 30 to 100 ms | wrong | clocks refused | refused later | one missed it all | accepted with that one |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
-        for count, layouts in LAYOUTS.items():
-            part, apart = ([r for r in rows if r["layout"] in layouts and (r["mode"] == mode)] for mode in ("alone", "apart"))
+        ways = (("alone", "found by the movement and the phones' clocks"), ("clockless", "found by the movement alone"), ("stated", "known to 50 ms"))
+        print("| phones | clocks | n | within 30 ms | 30 to 100 ms | wrong | clocks refused | refused later |\n| --- | --- | --- | --- | --- | --- | --- | --- |")
+        for (count, layouts), (mode, label) in itertools.product(LAYOUTS.items(), ways[:2]):
+            part = [r for r in rows if r["layout"] in layouts and r["mode"] == mode]
             off = np.array([r["off"] for r in part if not r["refused"]])
-            clocks = sum(r.get("reason") in ("same_again", "not_together") for r in part)
-            print(f"| {count} | {len(part)} | {(off <= 30).sum()} | {((off > 30) & (off <= 100)).sum()} | {(off > 100).sum()} | {clocks} | {len(part) - len(off) - clocks} | {len(apart)} | {sum(not r['refused'] and r['off'] > 100 for r in apart)} |")
+            clocks = sum(r.get("reason") in ("same_again", "not_together", "other_time", "clock_off", "little_seen", "few_pictures") for r in part)
+            print(f"| {count} | {label} | {len(part)} | {(off <= 30).sum()} | {((off > 30) & (off <= 100)).sum()} | {(off > 100).sum()} | {clocks} | {len(part) - len(off) - clocks} |")
+        print("\n| phones, one missed it all | n | accepted with that one |\n| --- | --- | --- |")
+        for count, layouts in LAYOUTS.items():
+            apart = [r for r in rows if r["layout"] in layouts and r["mode"] == "apart"]
+            print(f"| {count} | {len(apart)} | {sum(not r['refused'] and r['off'] > 100 for r in apart)} |")
         print("\n" + heading)
-        for (count, layouts), (mode, label) in itertools.product(LAYOUTS.items(), (("alone", "found by the movement"), ("stated", "known to 50 ms"))):
+        for (count, layouts), (mode, label) in itertools.product(LAYOUTS.items(), ways):
             line(f"{count} cameras, clocks {label}", [r for r in rows if r["layout"] in layouts and r["mode"] == mode])
         for count, layouts in LAYOUTS.items():
             alone_, stated = (np.array([r["processor"] for r in rows if r["layout"] in layouts and r["mode"] == mode]) for mode in ("alone", "stated"))
             print(f"\n{count} cameras, processor seconds: median {np.median(alone_):.1f}, longest {alone_.max():.1f}; with known clocks {np.median(stated):.1f} and {stated.max():.1f}")
-        for mode, label in (("alone", "found by the movement"), ("stated", "known to 50 ms")):
+        for mode, label in ways:
             print(f"\nrefusals, clocks {label}:", dict(Counter(r.get("reason") or r["refused"] for r in rows if r["refused"] and r["mode"] == mode)))
         return
     print(f"{len(chosen)} recordings of {len({n.split('_')[3] for n in chosen})} dancers, {options.seconds:g} s each, {RATE // options.every} pictures a second\n")

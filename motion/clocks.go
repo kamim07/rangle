@@ -14,8 +14,15 @@ import (
 // shift between two recordings, one place and heading of the second phone puts
 // the joints of all moments into such planes: gravity is known, so nothing else
 // is free. At a wrong shift no place does, unless the person repeats what they
-// did. Every shift is tried. A repetition therefore shows as a second shift that
-// fits as well, and then there is no answer.
+// did. A repetition within the recordings shows as a second shift that fits as
+// well, and then there is no answer.
+//
+// One in another recording does not show. Of 1254 pairs of recordings in which a
+// dancer did the same steps twice, 27 fit so well that all that is asked below
+// without clocks lets them pass. No limit on the movement keeps these apart, but
+// any clock does. The clock of a phone that had a network some days ago is right
+// to a few seconds, so recordings say what it showed (Track.ClockSigma), and only
+// shifts that these clocks allow are tried.
 const (
 	shiftStep     = 1.0 / 30 // seconds between two shifts
 	shiftInstants = 80       // moments compared for one shift
@@ -24,13 +31,17 @@ const (
 	sameShift     = 3    // steps; closer shifts are one answer
 	foundSigma    = 0.01 // seconds, what the solver still has to find
 
+	// clockReach is how many standard deviations a phone's own clock may be off.
+	clockReach = 3
+
 	// Shifts that leave only a second in common are compared, but not believed:
-	// people repeat something for that long all the time.
+	// people repeat something for that long all the time. Of the wrong shifts that
+	// look right, most leave about three seconds.
 	rivalSeconds  = 1.0
-	commonSeconds = 2.9
+	commonSeconds = 3.5
 	// In sharedSeconds of them both have to see half of the body move, or all of it
 	// in half the time.
-	sharedSeconds = 2.5
+	sharedSeconds = 1.5
 
 	// A person who stands still looks the same at any time, so moments in which
 	// both phones see that count for nothing. Still is who moves all joints but one
@@ -41,18 +52,40 @@ const (
 	// of the body in the picture.
 	shiftKnee = 0.13
 
-	// Of the right shifts of real dancers nine in ten cost 0.04 to 0.15. The best
+	// Of the right shifts of real dancers nine in ten cost 0.04 to 0.13. The best
 	// shift of two recordings that have nothing in common typically costs 0.3, but
-	// one in twenty less than 0.1, so a low cost alone proves nothing.
-	shiftFits = 0.2
-	// clearShift is how many times worse all other shifts have to fit. One part of
-	// the recording may show it alone, a jump for example, but then has to show it
-	// more clearly. shiftNoise keeps differences below the noise of the detector
-	// from counting. All of this was set with 70 recordings of dancers, cut at
-	// random.
-	clearShift, clearPart = 1.5, 2.5
-	shiftNoise            = 0.03
+	// one in twenty less than 0.1, so a low cost alone proves nothing. A shift that
+	// costs less than shiftFits is a repetition when others fit as well, and one
+	// that costs more than shiftMost is no answer.
+	shiftFits, shiftMost = 0.2, 0.3
+	// shiftNoise keeps differences below the noise of the detector from counting.
+	shiftNoise = 0.03
+	// partClear is what counts as much as being 1.5 times worse everywhere: one part
+	// of the recording may show the shift alone, a jump for example, but then has to
+	// show it more clearly.
+	partClear = 2.5 / 1.5
+
+	// maxLooks bounds the time for recordings that were made to waste it. It is a
+	// number and no time, so that every device gives the same answer.
+	maxLooks = 1500
 )
+
+// demand is how many times worse all other shifts have to fit: least, and more
+// for one that fits less well itself. People who do something twice never do it
+// exactly alike, so such a shift is somewhat worse than a right one.
+//
+// Clocks leave few shifts and few mistakes, so demandClocks is lower. But the
+// further a clock would have to be off, the less it says for a shift, and at the
+// limit as much is asked as without any clock. The numbers were set with 205
+// recordings of dancers, cut at random; what they do on others is in
+// docs/motion-free-clocks.md.
+type demand struct{ least, slope float64 }
+
+var demandAlone, demandClocks = demand{1.5, 15}, demand{1.3, 7.5}
+
+func (d demand) met(rival, cost float64) bool {
+	return rival >= max(d.least, 0.5+d.slope*cost)
+}
 
 // square holds the products of the coordinates of a ray in the order of
 // squareOf. It is zero for a joint that was not seen.
@@ -115,9 +148,23 @@ func (m *moments) misfit(heading float64) float64 {
 
 // shifts holds what two recordings say about every shift from first on: the
 // smallest misfit, NaN where they hardly saw the same joints, and its heading.
+// The clocks of the phones allow the shifts from low to high.
 type shifts struct {
-	first           int
-	misfit, heading []float64
+	first, low, high int
+	misfit, heading  []float64
+}
+
+// at is less than any misfit for a shift that the clocks do not allow. Nobody
+// knows how that one fits, so the one beside it is not the best around it.
+func (s *shifts) at(shift int) float64 {
+	k := shift - s.first
+	switch {
+	case shift < s.low || shift > s.high:
+		return math.Inf(-1)
+	case k < 0 || k >= len(s.misfit):
+		return math.NaN()
+	}
+	return s.misfit[k]
 }
 
 // matcher looks for the shifts between recordings. The first of a pair is always
@@ -130,10 +177,13 @@ type matcher struct {
 	squares [][][Joints]square // per view and step
 	pairs   map[[2]int]*shifts
 	fits    map[[3]int]fitted // by pair and shift
+	// unclocked tells to pay no attention to the clocks of the phones.
+	unclocked bool
+	left      int // how many more shifts may be looked at closely
 }
 
 func newMatcher(ctx context.Context, views []*view) *matcher {
-	m := &matcher{ctx: ctx, views: views, pairs: map[[2]int]*shifts{}, fits: map[[3]int]fitted{}}
+	m := &matcher{ctx: ctx, views: views, pairs: map[[2]int]*shifts{}, fits: map[[3]int]fitted{}, left: maxLooks}
 	for c, v := range views {
 		m.level = append(m.level, levelled(v.up))
 		rays, sizes := make([][Joints]vec3, int(v.end()/shiftStep)+1), []float64{}
@@ -170,6 +220,38 @@ func newMatcher(ctx context.Context, views []*view) *matcher {
 
 // end is the time of the last frame.
 func (v *view) end() float64 { return v.times[len(v.times)-1] }
+
+// over tells that there is no more time, or not enough of it for so much work.
+func (m *matcher) over() bool { return m.ctx.Err() != nil || m.left <= 0 }
+
+// stated is the shift between two recordings by the clocks of their phones and
+// how far it may be off, both in seconds. It is not ok if one of them says
+// nothing.
+func (m *matcher) stated(a, b int) (shift, reach float64, ok bool) {
+	p, q := m.views[a], m.views[b]
+	if m.unclocked || !p.own || !q.own {
+		return 0, 0, false
+	}
+	return sameHour(p.shift - q.shift), clockReach * math.Hypot(p.clockSigma, q.clockSigma), true
+}
+
+// sameHour is the difference of two times within the hour, across its end if
+// that is shorter.
+func sameHour(seconds float64) float64 { return seconds - hour*math.Round(seconds/hour) }
+
+// apart tells that by their clocks two phones did not record together for long
+// enough, although each of them recorded for so long.
+func (m *matcher) apart(a, b int) bool {
+	shift, reach, ok := m.stated(a, b)
+	if !ok {
+		return false
+	}
+	// Of the shifts that the clocks allow, the one that leaves most in common.
+	p, q := m.views[a].end(), m.views[b].end()
+	whole := min(max(shift, min(0, q-p)), max(0, q-p))
+	best := min(max(whole, shift-reach), shift+reach)
+	return min(p, q-best)-max(0, -best) < min(commonSeconds, p, q)-1e-6
+}
 
 // rests tells that the person hardly moves at a time since the first frame.
 func (v *view) rests(time float64) bool {
@@ -210,9 +292,13 @@ func (m *matcher) pair(a, b int) *shifts {
 	if out != nil {
 		return out
 	}
-	out = &shifts{first: least - len(p)}
+	out = &shifts{first: least - len(p), low: math.MinInt, high: math.MaxInt}
+	if shift, reach, ok := m.stated(a, b); ok {
+		out.low, out.high = int(math.Ceil((shift-reach)/shiftStep)), int(math.Floor((shift+reach)/shiftStep))
+		out.first = max(out.first, out.low)
+	}
 	m.pairs[[2]int{a, b}] = out
-	for shift := out.first; shift <= len(q)-least && m.ctx.Err() == nil; shift++ {
+	for shift := out.first; shift <= min(len(q)-least, out.high) && m.ctx.Err() == nil; shift++ {
 		var sum moments
 		joints, from, to := 0, max(0, -shift), min(len(p), len(q)-shift)
 		every := max(1, (to-from)/shiftInstants)
@@ -254,6 +340,10 @@ func (m *matcher) fit(a, b, shift int) fitted {
 	if f, ok := m.fits[key]; ok {
 		return f
 	}
+	if m.over() {
+		return fitted{cost: math.Inf(1)}
+	}
+	m.left--
 	table := m.pair(a, b)
 	heading := table.heading[shift-table.first]
 	best := fitted{cost: math.Inf(1), lag: float64(shift) * shiftStep}
@@ -338,7 +428,7 @@ type choice struct {
 
 // against tells how many times worse than the best shift this one fits.
 func (c choice) against(best choice) float64 {
-	return max((c.cost+shiftNoise)/(best.cost+shiftNoise), (c.worst+shiftNoise)/(best.worst+shiftNoise)*clearShift/clearPart)
+	return max((c.cost+shiftNoise)/(best.cost+shiftNoise), (c.worst+shiftNoise)/(best.worst+shiftNoise)/partClear)
 }
 
 // rank lists the best shifts of the phones in movers against those in rest, in
@@ -362,11 +452,7 @@ func (m *matcher) rank(offsets []int, rest, movers []int) []choice {
 	}
 	misfit := func(shift int) (sum float64) {
 		for _, p := range pairs {
-			k := p.base + p.sign*shift - p.first
-			if k < 0 || k >= len(p.misfit) {
-				return math.NaN()
-			}
-			sum += p.misfit[k]
+			sum += p.at(p.base + p.sign*shift)
 		}
 		return sum
 	}
@@ -375,7 +461,7 @@ func (m *matcher) rank(offsets []int, rest, movers []int) []choice {
 	before, now := math.NaN(), misfit(-reach)
 	for shift := -reach; shift <= reach; shift++ {
 		after := misfit(shift + 1)
-		if !math.IsNaN(now) && !(before < now) && !(after < now) {
+		if now >= 0 && !(before < now) && !(after < now) {
 			rows = append(rows, choice{shift: shift, cost: now})
 		}
 		before, now = now, after
@@ -384,7 +470,7 @@ func (m *matcher) rank(offsets []int, rest, movers []int) []choice {
 	sort.SliceStable(rows, better)
 	rows = rows[:min(len(rows), shiftRivals)]
 	for i, r := range rows {
-		if m.ctx.Err() != nil {
+		if m.over() {
 			return nil
 		}
 		sum, joints := 0.0, 0.0
@@ -414,14 +500,16 @@ type alignment struct {
 }
 
 // doubt says why an alignment is not used. It is a key of Reasons, or empty.
-func (a *alignment) doubt() string {
-	if a != nil && a.rival < clearShift && a.cost < shiftFits {
-		return "same_again"
-	}
-	// Some detectors are worse than others, so a shift that stands out more may fit
-	// less well.
-	if a == nil || a.rival < clearShift || !(a.cost <= shiftFits*min(a.rival/clearShift, 1.5)) || a.common < commonSeconds || a.shared < sharedSeconds {
+func (a *alignment) doubt(asked demand) string {
+	switch {
+	case a == nil:
 		return "not_together"
+	case !asked.met(a.rival, a.cost) && a.cost < shiftFits:
+		return "same_again"
+	case !asked.met(a.rival, a.cost) || !(a.cost <= shiftMost) || a.common < commonSeconds:
+		return "not_together"
+	case a.shared < sharedSeconds:
+		return "little_seen"
 	}
 	return ""
 }
@@ -429,8 +517,22 @@ func (a *alignment) doubt() string {
 // align returns nil when a phone has nothing in common with the others.
 func (m *matcher) align(phones []int) *alignment {
 	out := &alignment{offsets: make([]int, len(m.views)), shared: math.Inf(1), rival: math.Inf(1)}
-	// Add the phone that fits best to those that have an offset.
-	group, left := phones[:1:1], slices.Clone(phones[1:])
+	// Begin with the two that fit best, then add the one that fits best to those
+	// that have an offset.
+	var group []int
+	best := choice{cost: math.Inf(1)}
+	for i, a := range phones {
+		for _, b := range phones[i+1:] {
+			if r := m.rank(out.offsets, []int{a}, []int{b}); len(r) > 0 && r[0].cost < best.cost {
+				group, best = []int{a, b}, r[0]
+			}
+		}
+	}
+	if group == nil || best.cost > shiftMost {
+		return nil // no two of them fit
+	}
+	out.offsets[group[1]] = best.shift
+	left := slices.DeleteFunc(slices.Clone(phones), func(c int) bool { return slices.Contains(group, c) })
 	for len(left) > 0 {
 		next, best := -1, choice{cost: math.Inf(1)}
 		for k, c := range left {
@@ -445,7 +547,7 @@ func (m *matcher) align(phones []int) *alignment {
 		group, left = append(group, left[next]), slices.Delete(left, next, next+1)
 	}
 	// Then try to shift any of them, alone or together, against the rest.
-	for set, moves := 1, 0; set < 1<<(len(phones)-1) && m.ctx.Err() == nil; set++ {
+	for set, moves := 1, 0; set < 1<<(len(phones)-1) && !m.over(); set++ {
 		var rest, movers []int
 		for k, c := range phones {
 			if set>>k&1 == 1 {
@@ -475,6 +577,9 @@ func (m *matcher) align(phones []int) *alignment {
 				out.rival = min(out.rival, other.against(r[0]))
 			}
 		}
+	}
+	if m.over() {
+		return nil
 	}
 	from, to := math.Inf(-1), math.Inf(1)
 	for _, c := range phones {
@@ -515,29 +620,72 @@ func (m *matcher) exact(phones, offsets []int) []float64 {
 	return out
 }
 
+// judge puts phones on one clock, or says with a key of Reasons why not.
+func (m *matcher) judge(phones []int) (*alignment, string) {
+	for i, a := range phones {
+		if slices.ContainsFunc(phones[i+1:], func(b int) bool { return m.apart(a, b) }) {
+			return nil, "other_time"
+		}
+	}
+	found := m.align(phones)
+	return found, found.doubt(m.asked(phones, found))
+}
+
+// asked is what a shift has to show, given what the clocks say about it.
+func (m *matcher) asked(phones []int, found *alignment) demand {
+	off := 0.0 // of what a clock may be off
+	for i, a := range phones {
+		for _, b := range phones[i+1:] {
+			if shift, reach, ok := m.stated(a, b); !ok || found == nil {
+				off = 1
+			} else {
+				off = max(off, math.Abs(float64(found.offsets[b]-found.offsets[a])*shiftStep-shift)/reach)
+			}
+		}
+	}
+	off = min(off, 1)
+	return demand{(1-off)*demandClocks.least + off*demandAlone.least, (1-off)*demandClocks.slope + off*demandAlone.slope}
+}
+
 // shareClock puts recordings whose times begin at zero on the clock of the first
 // one. A phone that recorded something else than the others is left out if there
-// are enough of them.
-func shareClock(ctx context.Context, views []*view) ([]*view, error) {
+// are enough of them. unclocked tells to pay no attention to what the clocks of
+// the phones say.
+func shareClock(ctx context.Context, views []*view, unclocked bool) ([]*view, error) {
 	for _, v := range views {
 		if v.uncertain {
 			defer v.certain()()
 		}
 	}
 	m := newMatcher(ctx, views)
+	m.unclocked = unclocked
 	phones := everyone(len(views))
-	found := m.align(phones)
-	reason := found.doubt()
-	for k := 0; reason == "not_together" && k < len(views) && len(views) > 2; k++ {
-		rest := slices.Delete(everyone(len(views)), k, k+1)
-		if a := m.align(rest); a.doubt() == "" && (found.doubt() != "" || a.cost < found.cost) {
-			phones, found = rest, a
+	found, reason := m.judge(phones)
+	if len(views) > 2 && reason != "" && reason != "same_again" {
+		for k := range views {
+			rest := slices.Delete(everyone(len(views)), k, k+1)
+			if a, doubt := m.judge(rest); doubt == "" && (reason != "" || a.cost < found.cost) {
+				phones, found, reason = rest, a, ""
+			}
+		}
+	}
+	if (reason == "not_together" || reason == "little_seen") && slices.ContainsFunc(views, slow) {
+		reason = "few_pictures"
+	}
+	if reason == "not_together" && !unclocked && slices.ContainsFunc(views, func(v *view) bool { return v.own }) {
+		// Perhaps the clock of a phone is far off. The movement alone is not enough to
+		// go on with, but people have to know where to look.
+		m.unclocked = true
+		clear(m.pairs)
+		clear(m.fits)
+		if _, doubt := m.judge(phones); doubt == "" {
+			reason = "clock_off"
 		}
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if found.doubt() != "" {
+	if reason != "" {
 		return nil, problem(reason)
 	}
 	exact := m.exact(phones, found.offsets)
@@ -550,7 +698,46 @@ func shareClock(ctx context.Context, views []*view) ([]*view, error) {
 		}
 		v.shift, v.clockSigma, out[k] = v.shift+shift, foundSigma, v
 	}
+	first := slices.MinFunc(out, func(a, b *view) int { return a.track - b.track })
+	for _, v := range out {
+		if v.own && first.own {
+			v.shift = first.shift + sameHour(v.shift-first.shift)
+		}
+	}
 	return out, nil
+}
+
+// slow tells that most pictures come too late after the one before to follow a
+// movement between them.
+func slow(v *view) bool {
+	last := len(v.times) - 1
+	steps := make([]float64, last)
+	for i := range steps {
+		steps[i] = v.times[i+1] - v.times[i]
+	}
+	return median(steps) > maxFrameHole
+}
+
+// inOrder compares two recordings by what the phones saw, which has nothing to
+// do with the order in which somebody chose the files.
+func inOrder(a, b *view) int {
+	for i := range min(len(a.xy), len(b.xy)) {
+		for j := range Joints {
+			if c := slices.Compare(a.xy[i][j][:], b.xy[i][j][:]); c != 0 {
+				return c
+			}
+		}
+	}
+	return len(a.xy) - len(b.xy)
+}
+
+// byTrack puts the phones back in the order of the tracks and compares their
+// clocks with that of the first one.
+func (r *Report) byTrack() {
+	slices.SortFunc(r.Cameras, func(a, b CameraReport) int { return a.Track - b.Track })
+	for i := len(r.Cameras) - 1; i >= 0; i-- { // the first one last
+		r.Cameras[i].ClockShiftMS = round1(r.Cameras[i].ClockShiftMS - r.Cameras[0].ClockShiftMS)
+	}
 }
 
 // inMotion leaves out the times at which all phones saw the person rest. They

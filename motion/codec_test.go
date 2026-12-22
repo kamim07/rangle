@@ -304,6 +304,32 @@ func TestTrackLimitsAreExact(t *testing.T) {
 	}
 }
 
+// The clock of a phone says which recordings belong together. More than minute
+// and second would say when somebody was recorded.
+func TestTrackTellsNoMoreThanMinuteAndSecond(t *testing.T) {
+	track := motiontest.Film(motiontest.NewAthlete(motiontest.Run, 1.7, 1), motiontest.Place([]float64{0}, 4, 1), 1, motiontest.Typical, 1)[0]
+	for _, c := range []struct {
+		sigma, first float64
+		good         bool
+	}{
+		{0, -5, true}, {0.03, 5000, true}, {motion.NoClock, -5, true}, {motion.NoClock, 0, true},
+		{2, 0, true}, {2, 3599.9, true}, {60, 12, true},
+		{2, -0.1, false}, {2, 3600, false}, {2, 86400, false}, {60.5, 12, false}, {-1, 0, false}, {math.NaN(), 0, false},
+	} {
+		restart(track, c.first)
+		track.ClockSigma = c.sigma
+		data, err := track.AppendBinary(nil)
+		if (err == nil) != c.good {
+			t.Errorf("error %g s, first picture at %g s: %v", c.sigma, c.first, err)
+		} else if err != nil {
+			continue
+		}
+		if back, err := motion.ParseTrack(data); err != nil || back.ClockSigma != c.sigma && math.Abs(back.ClockSigma-c.sigma) > 1e-6 || back.Frames[0].Time != track.Frames[0].Time {
+			t.Errorf("error %g s, first picture at %g s: read as %+v, %v", c.sigma, c.first, back, err)
+		}
+	}
+}
+
 func FuzzParse(f *testing.F) {
 	m := exact(motiontest.Run, 20, 1)
 	compact, err := m.Compact(0.002)

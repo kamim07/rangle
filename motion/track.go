@@ -17,9 +17,10 @@ import (
 //	14     1     joints per frame, always 20
 //	15     1     flags; bit 0: the up vector is known, other bits zero
 //	16     12    float32[3] up direction in camera axes (x right, y down, z forward)
-//	28     4     float32 uncertainty of the phone's clock, seconds
-//	32     8     float64 time of the first frame, seconds on the session clock,
-//	             at most 1e9 away from zero and so never a calendar time
+//	28     4     float32 uncertainty of the clock, seconds, see Track.ClockSigma
+//	32     8     float64 time of the first frame, seconds: on the session clock at
+//	             most 1e9 away from zero and so never a calendar time, on the
+//	             phone's own clock 0 to 3600, within the hour
 //	40     104×n uint32 microseconds since the first frame, then
 //	             20 × (uint16 x, uint16 y, uint8 confidence)
 //
@@ -34,6 +35,12 @@ const (
 	MaxTrackFrames = 1800
 	maxTrackSpan   = 30.0   // seconds
 	minTrackStep   = 1000.0 // microseconds
+
+	// NoClock is the ClockSigma of a phone whose times have nothing to do with
+	// those of any other phone. More than that is the error of its own clock.
+	NoClock     = 1.0
+	maxOwnClock = 60.0
+	hour        = 3600.0
 	// MaxTrackBytes bounds a request body before any parsing.
 	MaxTrackBytes = trackHeaderBytes + MaxTrackFrames*trackFrameBytes
 )
@@ -45,16 +52,28 @@ var ErrTrack = errors.New("invalid joint track")
 type Point struct{ X, Y, Confidence float64 }
 
 type TrackFrame struct {
-	Time   float64 // seconds on the session clock, as the phone believes it
+	Time   float64 // seconds, on the clock that ClockSigma speaks of
 	Points [Joints]Point
 }
 
 type Track struct {
 	Width, Height int
 	Up            [3]float64 // unit vector, or zero when the phone has no sensor
-	ClockSigma    float64
-	Frames        []TrackFrame
+	// ClockSigma says what the times of the frames mean.
+	//   - Up to 1 they are on a clock that all phones share after comparing
+	//     theirs, and this is the standard deviation of the error in seconds.
+	//     Solve believes them up to 0.2.
+	//   - Exactly 1 (NoClock) they mean nothing outside this track.
+	//   - Above 1, up to 60, they are what the phone's own clock said, as the
+	//     network has set it, and this is again the standard deviation of its
+	//     error. The first time is within the hour, 0 to 3600: enough to tell
+	//     recordings apart, and neither day nor hour of anybody's recording.
+	ClockSigma float64
+	Frames     []TrackFrame
 }
+
+// ownClock tells that the times are those of the phone's own clock.
+func (t *Track) ownClock() bool { return t.ClockSigma > NoClock }
 
 func trackError(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrTrack, fmt.Sprintf(format, args...))
@@ -67,8 +86,8 @@ func (t *Track) validate() error {
 	if n := len(t.Frames); n < MinTrackFrames || n > MaxTrackFrames {
 		return trackError("%d frames, want %d..%d", n, MinTrackFrames, MaxTrackFrames)
 	}
-	if !(t.ClockSigma >= 0 && t.ClockSigma <= 1) {
-		return trackError("clock uncertainty is outside 0..1 s")
+	if !(t.ClockSigma >= 0 && t.ClockSigma <= maxOwnClock) {
+		return trackError("clock uncertainty is outside 0..%g s", maxOwnClock)
 	}
 	if n := vec3(t.Up).norm(); n != 0 && !(math.Abs(n-1) < 1e-3) {
 		return trackError("up direction is not a unit vector")
@@ -78,6 +97,9 @@ func (t *Track) validate() error {
 	// day somebody was recorded.
 	if !(math.Abs(first) <= 1e9) {
 		return trackError("time origin is out of range")
+	}
+	if t.ownClock() && !(first >= 0 && first < hour) {
+		return trackError("the time of a phone's own clock is not within the hour")
 	}
 	before := -minTrackStep
 	for i := range t.Frames {

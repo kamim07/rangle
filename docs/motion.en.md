@@ -61,7 +61,7 @@ const difference = await engine.compare(teacher, motion);
 const bvh = await engine.export(motion, 'bvh'); // or csv, trc, vrma, glb
 ```
 
-`mirror: true` takes two tracks, the person and the reflection. `freeClocks: true` is for phones that never compared their clocks. Errors carry a `reason`; the words for it, in Japanese and English, are in [`testdata/motion/reasons.json`](../testdata/motion/reasons.json).
+`mirror: true` takes two tracks, the person and the reflection. `freeClocks: true` is for phones that never compared their clocks; tell the solver what each clock showed, or two takes of one movement can be mistaken for each other ([which clock](motion-format.en.md#which-clock)). Errors carry a `reason`; the words for it, in Japanese and English, are in [`testdata/motion/reasons.json`](../testdata/motion/reasons.json).
 
 **A figure in any page:**
 

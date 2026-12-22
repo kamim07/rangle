@@ -28,11 +28,16 @@ type Options struct {
 	// were flipped as a whole, as selfie views are, give the movement of the
 	// reflection, and nothing in the tracks tells.
 	Mirror bool
-	// FreeClocks is for phones that never compared their clocks: the times of
-	// different tracks have nothing to do with each other, and ClockSigma does not
-	// matter. The movement tells which moments belong together. At least three
-	// seconds must have been recorded by all phones; only these are solved.
+	// FreeClocks is for phones that never compared their clocks. The movement
+	// tells which moments belong together. At least four seconds must have been
+	// recorded by all phones; only these are solved. Where tracks say what the
+	// phone's own clock showed (see Track.ClockSigma), these clocks have to allow
+	// the answer. That matters: a movement that was done twice looks the same in
+	// two recordings, and only clocks tell them apart.
 	FreeClocks bool
+	// IgnoreClocks, with FreeClocks, pays no attention to the phones' own clocks.
+	// It is for recordings of one moment by a phone whose clock was far off.
+	IgnoreClocks bool
 }
 
 // Report explains how far a result can be trusted.
@@ -141,7 +146,9 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 		switch {
 		case options.FreeClocks:
 			views[i] = newView(t, t.Frames[0].Time)
-			views[i].shift = t.Frames[0].Time
+			views[i].shift, views[i].own = t.Frames[0].Time, t.ownClock()
+		case t.ownClock():
+			return nil, nil, problem("clocks_own")
 		case t.ClockSigma > maxClockSigma:
 			return nil, nil, problem("clocks_apart")
 		default:
@@ -150,11 +157,21 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 		views[i].track, views[i].reflection = i, options.Mirror && i == 1
 	}
 	if options.FreeClocks {
-		shared, err := shareClock(ctx, views)
+		// The search has to begin somewhere. The same files give the same answer in
+		// any order.
+		slices.SortStableFunc(views, inOrder)
+		shared, err := shareClock(ctx, views, options.IgnoreClocks)
 		if err != nil {
 			return nil, nil, explain(err, views)
 		}
 		views = shared
+	}
+	// What is wrong with the rest matters less than that one phone is missing.
+	fail := func(err error) error {
+		if len(views) < len(tracks) && err != nil && ctx.Err() == nil {
+			return problem("one_other_rest_short")
+		}
+		return err
 	}
 	from, to := math.Inf(-1), math.Inf(1)
 	for _, v := range views {
@@ -191,7 +208,7 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 		return nil, nil, ctx.Err()
 	}
 	if err != nil {
-		return nil, nil, explain(err, views)
+		return nil, nil, fail(explain(err, views))
 	}
 	for round := range 4 {
 		a.run(6 + 2*round)
@@ -200,30 +217,41 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 	a.run(12)
 	solved := &rig{cameras: a.cameras, points: a.points, seen: a.sharedJoints()}
 	if handedness(solved) < sureHanded {
-		return nil, nil, problem("no_sides")
+		return nil, nil, fail(problem("no_sides"))
 	}
 	if options.Mirror {
 		if err := a.inFront(); err != nil {
 			return nil, nil, err
 		}
 	} else if a.tooAlike() {
-		return nil, nil, errSameView
+		return nil, nil, fail(errSameView)
 	}
 	doubt, err := a.standUp()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fail(err)
 	}
 	m, report, err := finish(ctx, used, times, a, options, rate, stature, doubt)
 	if doubt != (leaning{}) && err == nil {
 		report.note("leveled_by_body")
 	}
-	if len(used) == len(tracks) || ctx.Err() != nil {
-		return m, report, explain(err, views)
+	if options.FreeClocks && report != nil {
+		report.byTrack()
 	}
-	if err != nil {
+	if err != nil && len(used) < len(views) && ctx.Err() == nil {
 		return nil, report, problem("one_odd_rest_short")
 	}
-	report.note("one_left_out")
+	if err != nil || ctx.Err() != nil {
+		return m, report, fail(explain(err, views))
+	}
+	if len(used) < len(views) {
+		report.note("one_left_out")
+	}
+	if len(views) < len(tracks) {
+		report.note("one_other_time")
+	}
+	if options.FreeClocks && (options.IgnoreClocks || slices.ContainsFunc(used, func(v *view) bool { return !v.own })) {
+		report.note("movement_alone")
+	}
 	return m, report, nil
 }
 

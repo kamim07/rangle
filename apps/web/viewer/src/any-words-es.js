@@ -110,11 +110,11 @@ export const words = Object.freeze({
 
   // ---- several phones: giving and collecting files
   'track.title': 'Listo en este teléfono',
-  'track.text': 'Pase este archivo al teléfono que hace el cálculo. Solo contiene la posición de las articulaciones.',
+  'track.text': 'Pase este archivo al teléfono que hace el cálculo. Solo contiene la posición de las articulaciones y el minuto y segundo en que empezó.',
   'track.share': 'Pasar el archivo',
   'track.keep': 'Calcular en este teléfono',
   'gather.title': 'Reunir los archivos',
-  'gather.text': 'Elija los archivos de 2 a 4 teléfonos que grabaron el mismo movimiento.',
+  'gather.text': 'Elija los archivos de 2 a 4 teléfonos que grabaron juntos. No mezcle archivos de tomas distintas, aunque el movimiento sea el mismo.',
   'gather.add': 'Elegir archivos',
   'gather.file': 'Teléfono {n}, {seconds}',
   'gather.drop': 'Quitar el teléfono {n}',
@@ -140,6 +140,7 @@ export const words = Object.freeze({
   'facts.ownBody': 'La longitud de los brazos y las piernas es la de la persona.',
   'facts.guess': 'Las partes rayadas no se midieron. Se completaron a partir de los momentos anteriores y posteriores.',
   'note.cut': 'El cuerpo no se vio entero todo el tiempo.',
+  'note.unused': 'No se usó la grabación del teléfono {n}.',
   'note.crowd': 'Había alguien más en la imagen. Compruebe que esta sea la persona que quería grabar.',
 
   // ---- opening
@@ -368,8 +369,16 @@ export const words = Object.freeze({
   'reason.reflection_small': 'El reflejo es demasiado pequeño. Acerque el teléfono y la persona al espejo, o grabe con imágenes más grandes.',
 
   // ---- solver: phones without a common clock
-  'reason.not_together': 'No se encontraron tres segundos de movimiento que todos los teléfonos grabaran juntos. Ponga primero todos a grabar, muévase donde vean todo el cuerpo y deténgalos después.',
+  'reason.not_together': 'No se encontraron cuatro segundos de movimiento que todos los teléfonos grabaran juntos. Ponga primero todos a grabar, muévase donde vean todo el cuerpo y deténgalos después.',
   'reason.same_again': 'El movimiento se ve igual en varios momentos, así que no está claro cuáles corresponden entre sí. Cuando todos los teléfonos estén grabando, dé un salto alto, uno solo, antes de cualquier otra cosa.',
+  'reason.movement_alone': 'Ningún reloj pudo confirmar qué momentos corresponden entre sí; se averiguó solo por el movimiento. Si el mismo movimiento se grabó varias veces, compruebe que todos los archivos sean de la misma toma.',
+  'reason.one_other_time': 'Un teléfono no se usó, porque no se encontró nada que grabara al mismo tiempo que los demás. Es posible que haya grabado en otro momento o que haya seguido a otra persona.',
+  'reason.one_other_rest_short': 'Un teléfono no grabó al mismo tiempo que los demás, y estos no bastan. Compruebe que todos los archivos sean de la misma toma.',
+  'reason.few_pictures': 'Un teléfono dio muy pocas imágenes por segundo. Grabe otra vez con más luz y con las demás aplicaciones cerradas, o use otro teléfono.',
+  'reason.little_seen': 'Los teléfonos vieron muy poco del mismo movimiento para saber con seguridad qué momentos corresponden entre sí. Colóquelos donde vean todo el cuerpo y muévase durante más tiempo.',
+  'reason.clock_off': 'Los movimientos se parecen, pero no a la hora que indican los relojes de los teléfonos. Si ningún archivo es de otra toma, active en todos la hora automática y grabe otra vez.',
+  'reason.other_time': 'Según sus relojes, los teléfonos no grabaron al mismo tiempo. Compruebe que ningún archivo sea de otra toma y que todos los teléfonos ajusten la hora por la red.',
+  'reason.clocks_own': 'Estos teléfonos nunca compararon sus relojes. Qué momentos corresponden entre sí se tiene que averiguar por el movimiento.',
 
   // ---- solver: a comparison
   'reason.joints_unseen': 'Algunas articulaciones de los brazos o las piernas no se midieron lo bastante bien. No se puede saber si son diferentes.',

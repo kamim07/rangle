@@ -105,6 +105,8 @@ class TrackTest(Test):
         self.assertEqual((track.width, track.height), (text["Width"], text["Height"]))
         self.assertEqual(track.up, text["Up"])
         self.assertEqual(track.clock_uncertainty, text["ClockSigma"])
+        own = dataclasses.replace(track, clock_uncertainty=2, start_time=3599.5)
+        self.assertEqual(rgm.read_track(rgm.write_track(own)), own)
         self.assertEqual([track.start_time + t for t in track.times],
                          [frame["Time"] for frame in text["Frames"]])
         self.assertEqual(
@@ -182,7 +184,9 @@ class UseTest(Test):
         for change in (
             {"width": 63}, {"up": [0, 0, 0]}, {"up": [0, 1]},
             {"start_time": float("nan")},
-            {"clock_uncertainty": 2}, {"times": track.times[:3]},
+            {"clock_uncertainty": 61}, {"clock_uncertainty": -1},
+            {"clock_uncertainty": 2, "start_time": -0.1},
+            {"clock_uncertainty": 2, "start_time": 3600}, {"times": track.times[:3]},
             {"times": [i * 0.0005 for i in range(16)]},
             {"times": [i * 2.1 for i in range(16)]},
             {"joints": [[[0, 721, 1]] * 20] * 16}, {"joints": [[[0, 0]] * 20] * 16},
@@ -272,6 +276,8 @@ class RuleTest(Test):
         zero = struct.pack("<3f", 0, 0, 0)
         for offset, new in ((8, struct.pack("<2H", 64, 4096)),
                             (28, struct.pack("<f", 1)),
+                            (28, struct.pack("<fd", 1.1, 0)),
+                            (28, struct.pack("<fd", 60, 3599.9)),
                             (32, struct.pack("<d", -1e9)),
                             (40 + 15 * 104, struct.pack("<I", 30_000_000))):
             rgm.read_track(changed(TRACK, offset, new))
@@ -288,7 +294,9 @@ class RuleTest(Test):
             (changed(TRACK, 15, b"\x00"), "not flagged"),
             (changed(TRACK, 16, zero), "unit vector"),
             (changed(TRACK, 20, struct.pack("<f", float("nan"))), "unit vector"),
-            (changed(TRACK, 28, struct.pack("<f", 1.1)), "uncertainty"),
+            (changed(TRACK, 28, struct.pack("<fd", 60.1, 0)), "uncertainty"),
+            (changed(TRACK, 28, struct.pack("<fd", 1.1, -0.1)), "minute and second"),
+            (changed(TRACK, 28, struct.pack("<fd", 1.1, 3600)), "minute and second"),
             (changed(TRACK, 28, struct.pack("<f", -0.1)), "uncertainty"),
             (changed(TRACK, 32, struct.pack("<d", float("inf"))), "first frame at"),
             (changed(TRACK, 32, struct.pack("<d", 1.8e9)), "calendar time"),

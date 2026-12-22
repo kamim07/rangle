@@ -113,11 +113,11 @@ const plain = {
 
   // ---- several phones: giving and collecting files
   'track.title': 'Ce téléphone a terminé',
-  'track.text': 'Transmettez ce fichier au téléphone qui fait le calcul. Il ne contient que la position des articulations.',
+  'track.text': 'Transmettez ce fichier au téléphone qui fait le calcul. Il ne contient que la position des articulations, ainsi que la minute et la seconde du début.',
   'track.share': 'Transmettre le fichier',
   'track.keep': 'Calculer sur ce téléphone',
   'gather.title': 'Réunir les fichiers',
-  'gather.text': 'Choisissez les fichiers de 2 à 4 téléphones qui ont filmé le même mouvement.',
+  'gather.text': 'Choisissez les fichiers de 2 à 4 téléphones qui ont filmé ensemble. Ne mélangez pas des fichiers de prises différentes, même si le mouvement est le même.',
   'gather.add': 'Choisir des fichiers',
   'gather.file': 'Téléphone {n}, {seconds}',
   'gather.drop': 'Retirer le téléphone {n}',
@@ -143,6 +143,7 @@ const plain = {
   'facts.ownBody': 'La longueur des bras et des jambes est celle de la personne.',
   'facts.guess': 'Les parties hachurées n’ont pas été mesurées. Elles ont été complétées à partir des instants d’avant et d’après.',
   'note.cut': 'Le corps entier n’a pas été visible tout le temps.',
+  'note.unused': 'L’enregistrement du téléphone {n} n’a pas été utilisé.',
   'note.crowd': 'Il y avait quelqu’un d’autre dans l’image. Vérifiez que c’est bien la personne que vous vouliez filmer.',
 
   // ---- opening
@@ -371,8 +372,16 @@ const plain = {
   'reason.reflection_small': 'Le reflet est trop petit. Rapprochez le téléphone et la personne du miroir, ou filmez avec des images plus grandes.',
 
   // ---- solver: phones without a common clock
-  'reason.not_together': 'Aucun passage de trois secondes filmé par tous les téléphones ensemble n’a été trouvé. Démarrez d’abord tous les téléphones, bougez là où ils voient tout le corps, puis arrêtez-les.',
+  'reason.not_together': 'Aucun passage de quatre secondes filmé par tous les téléphones ensemble n’a été trouvé. Démarrez d’abord tous les téléphones, bougez là où ils voient tout le corps, puis arrêtez-les.',
   'reason.same_again': 'Le mouvement se ressemble à plusieurs instants ; on ne sait donc pas lesquels vont ensemble. Quand tous les téléphones filment, faites un seul saut, bien haut, avant toute autre chose.',
+  'reason.movement_alone': 'Aucune horloge n’a pu confirmer quels instants vont ensemble ; seul le mouvement l’a indiqué. Si le même mouvement a été filmé plusieurs fois, vérifiez que tous les fichiers viennent de la même prise.',
+  'reason.one_other_time': 'Un téléphone n’a pas été utilisé, car rien n’indique qu’il a filmé en même temps que les autres. Il a peut-être filmé à un autre moment ou suivi quelqu’un d’autre.',
+  'reason.one_other_rest_short': 'Un téléphone n’a pas filmé en même temps que les autres, et ceux-ci ne suffisent pas. Vérifiez que tous les fichiers viennent de la même prise.',
+  'reason.few_pictures': 'Un téléphone a fourni trop peu d’images par seconde. Filmez à nouveau avec plus de lumière et les autres applications fermées, ou prenez un autre téléphone.',
+  'reason.little_seen': 'Les téléphones ont trop peu vu le même mouvement pour savoir avec certitude quels instants vont ensemble. Placez-les là où ils voient tout le corps et bougez plus longtemps.',
+  'reason.clock_off': 'Les mouvements se ressemblent, mais pas à l’heure indiquée par les horloges des téléphones. Si aucun fichier ne vient d’une autre prise, activez l’heure automatique sur chaque téléphone et filmez à nouveau.',
+  'reason.other_time': 'D’après leurs horloges, les téléphones n’ont pas filmé en même temps. Vérifiez qu’aucun fichier ne vient d’une autre prise et que chaque téléphone règle son heure par le réseau.',
+  'reason.clocks_own': 'Ces téléphones n’ont jamais comparé leurs horloges. C’est le mouvement qui doit indiquer quels instants vont ensemble.',
 
   // ---- solver: a comparison
   'reason.joints_unseen': 'Certaines articulations des bras ou des jambes n’ont pas été assez bien mesurées. On ne peut pas savoir si elles diffèrent.',

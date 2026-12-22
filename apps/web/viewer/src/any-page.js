@@ -373,7 +373,9 @@ async function calculate(files, mirror, notes = []) {
   recorder.close();
   const answer = await work('calc.solve', signal => engine.solve(files, { mirror, stature: height, signal }), () => { if (screen === 'camera') go('how', true); });
   if (!answer) return;
-  notes = [...notes.map(note => `note.${note}`), ...answer.report.notes.filter(note => note !== 'size_unknown').map(note => `reason.${note}`)];
+  // Which phone was left out matters: people will look what was the matter with it.
+  const { notes: remarks, cameras } = answer.report, unused = mirror ? [] : files.map((_, track) => track).filter(track => !cameras.some(camera => camera.track === track));
+  notes = [...unused.map(track => ['note.unused', { n: track + 1 }]), ...notes.map(note => [`note.${note}`]), ...remarks.filter(note => note !== 'size_unknown').map(note => [`reason.${note}`])];
   await present({ movements: [{ bytes: answer.motion, motion: parseMovement(answer.motion) }], marks: [], own: true, kept: false, notes, tracks: files }, true);
 }
 
@@ -520,7 +522,7 @@ function drawOne() {
   say($('one-title'), t(shown.own || shown.id ? 'view.own' : 'view.received'));
   $('one-unknown').hidden = !!(shown.own || shown.id);
   for (const node of document.querySelectorAll('.one-history')) node.hidden = location.hash.length < 2;
-  $('one-notes').replaceChildren(...(shown.notes ?? []).filter(key => speech.has(key)).map(key => make('li', { className: 'card', textContent: t(key) })));
+  $('one-notes').replaceChildren(...(shown.notes ?? []).filter(([key]) => speech.has(key)).map(([key, values]) => make('li', { className: 'card', textContent: t(key, values) })));
   $('one-with').hidden = !compare;
   $('one-try').hidden = !!compare || shown.own;
   $('one-example').hidden = !$('one-try').hidden || example === shown.movements[0];

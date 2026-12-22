@@ -237,6 +237,7 @@ export class Recorder {
   }
   film(plan) {
     plan.plumb = this.plumb();
+    plan.day = Date.now() - performance.now();
     this.take = new AnyTake(this.pool, plan.seconds, { mirror: this.mirror, tuned: this.tuned });
     this.take.onProgress = (done, all) => { if (this.phase === 'finding') this.told.onProgress(done, all, 'joints'); };
     this.take.onSeen = (people, time) => { if (this.phase === 'recording' && performance.now() - time < 700) this.show(people, this.take.size, time); };
@@ -252,7 +253,7 @@ export class Recorder {
       await take.finish();
       this.tuned = take.chosen;
       if (this.run !== run) return;
-      const { files, notes } = take.tracks({ plumb: plan.plumb, sign: this.gravity.sign });
+      const { files, notes } = take.tracks({ plumb: plan.plumb, sign: this.gravity.sign, clock: plan.day });
       this.told.onTracks(files, notes);
     } catch (error) {
       take.cancel();

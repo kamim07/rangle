@@ -112,9 +112,13 @@ class Track:
     height: int
     """Size of the analysed image in pixels."""
     start_time: float
-    """Time of the first frame in seconds, on the clock the cameras share."""
+    """Time of the first frame in seconds, on the clock that clock_uncertainty
+    speaks of."""
     clock_uncertainty: float
-    """Uncertainty of this camera's clock in seconds."""
+    """Standard deviation of the error of the clock in seconds. Up to 1 it is a
+    clock that the cameras share after comparing theirs; at exactly 1 the times
+    mean nothing outside this track. Above 1 it is the camera's own clock, and
+    start_time counts from the last full hour."""
     up: list[float] | None
     """Up as a unit vector in camera axes (x right, y down, z forward)."""
     times: list[float]
@@ -668,9 +672,12 @@ def read_track(data: bytes) -> Track:
     else:
         _require(up == [0, 0, 0], "an up direction is given but not flagged")
         up = None
-    _require(0 <= uncertainty <= 1, f"clock uncertainty of {uncertainty} s")
+    _require(0 <= uncertainty <= 60, f"clock uncertainty of {uncertainty} s")
     _require(abs(start_time) <= 1e9,
              f"first frame at {start_time} s, which may be a calendar time")
+    _require(uncertainty <= 1 or 0 <= start_time < 3600,
+             f"first frame at {start_time} s of the camera's own clock, "
+             "which tells more than minute and second")
     _require(len(data) == 40 + 104 * frames,
              f"{len(data)} bytes, not the {40 + 104 * frames} of {frames} frames")
 
