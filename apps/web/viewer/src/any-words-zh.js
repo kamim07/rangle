@@ -106,7 +106,7 @@ export const words = Object.freeze({
   'live.soon': '即将开始，请勿触碰手机。',
   'live.now': '正在录制',
   'live.stop': '停止',
-  'live.leave': '现在停止吗？这次录制的内容会丢失。',
+  'live.leave': '现在离开吗？这次录制的内容会丢失。',
   'live.on': '继续',
 
   'calc.joints': '正在画面中查找关节',

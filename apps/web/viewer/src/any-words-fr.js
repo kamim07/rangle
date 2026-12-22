@@ -116,7 +116,7 @@ const plain = {
   'live.soon': 'Ça va commencer. Ne touchez pas au téléphone.',
   'live.now': 'Enregistrement en cours',
   'live.stop': 'Arrêter',
-  'live.leave': 'Arrêter maintenant ? Cet enregistrement sera perdu.',
+  'live.leave': 'Quitter maintenant ? Cet enregistrement sera perdu.',
   'live.on': 'Continuer',
 
   // ---- calculation

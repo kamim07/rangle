@@ -106,7 +106,7 @@ export const words = Object.freeze({
   'live.soon': 'Segera dimulai. Jangan sentuh ponsel.',
   'live.now': 'Sedang merekam',
   'live.stop': 'Hentikan',
-  'live.leave': 'Hentikan sekarang? Rekaman ini akan hilang.',
+  'live.leave': 'Keluar sekarang? Rekaman ini akan hilang.',
   'live.on': 'Lanjutkan',
 
   'calc.joints': 'Mencari sendi dalam gambar',

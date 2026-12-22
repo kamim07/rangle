@@ -217,7 +217,7 @@ const losing = () => ['recording', 'finding'].includes(recorder.phase);
 /** What "cancel" does during a calculation, and "back" as well. */
 async function stop() {
   if (!losing()) return busy?.abort(stopped());
-  if ($('ask').open || !await sure('live.leave', 'live.stop', 'live.on')) return;
+  if ($('ask').open || !await sure('live.leave', 'saved.yes', 'live.on')) return;
   if (losing()) { busy = null; recorder.close(); }
   history.back();
 }

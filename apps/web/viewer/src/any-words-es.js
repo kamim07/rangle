@@ -113,7 +113,7 @@ export const words = Object.freeze({
   'live.soon': 'Va a empezar. No toque el teléfono.',
   'live.now': 'Grabando',
   'live.stop': 'Detener',
-  'live.leave': '¿Detener ahora? Esta grabación se perderá.',
+  'live.leave': '¿Salir ahora? Esta grabación se perderá.',
   'live.on': 'Continuar',
 
   // ---- calculation

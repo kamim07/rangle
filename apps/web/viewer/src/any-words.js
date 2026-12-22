@@ -119,7 +119,7 @@ export const WORDS = Object.freeze({
   'live.soon': { note: 'During the countdown', ja: 'まもなく始まります。スマホに触らないでください。', en: 'About to begin. Do not touch the phone.' },
   'live.now': { note: 'During the recording', ja: '記録しています', en: 'Recording' },
   'live.stop': { note: 'Button that stops the countdown or the recording', ja: '止める', en: 'Stop' },
-  'live.leave': { note: 'Question when somebody leaves during a recording, or while joints are looked for in it. The button that answers yes is “Stop”', ja: 'ここで止めますか。この記録は消えます。', en: 'Stop now? This recording will be lost.' },
+  'live.leave': { note: 'Question when somebody leaves during a recording, or while joints are looked for in it. The button that answers yes is “Delete”, because “Stop” keeps what was recorded', ja: '記録をやめて戻りますか。この記録は消えます。', en: 'Leave now? This recording will be lost.' },
   'live.on': { note: 'The other button of that question', ja: '続ける', en: 'Go on' },
 
   // ---- calculation
