@@ -1,6 +1,7 @@
 import { MAX_COMPACT_BYTES, parseCompact } from './motion-codec.js';
 import { bytesOf, cleanText, dayOf, LinkWatch, readLink, usableUntil } from './motion-link.js';
 import { JOINT_LABELS, MotionPlayer } from './motion-player.js';
+import { Offline } from './offline.js';
 
 /**
  * The page a coach, an athlete or a guardian opens from their personal link.
@@ -242,4 +243,18 @@ async function open() {
   addEventListener('pageshow', event => { if (event.persisted) void watch.look(); });
 }
 
+/** Says what this device keeps of the page, and deletes it on request. */
+async function showStored(offline) {
+  if (!offline) return;
+  const groups = Object.values(await offline.status()), size = groups.reduce((sum, { stored }) => sum + stored, 0);
+  say('stored-text', `このページのプログラム${(size / 1e6).toFixed(1)}MBを、この端末に保存しています。通信がなくてもページを開けます。${link?.token ? 'リンク先の動きは保存していないため、見るには通信が要ります。' : '動きのデータは保存していません。'}`);
+  $('forget').addEventListener('click', async () => {
+    $('forget').hidden = true;
+    await offline.forget();
+    say('stored-text', '保存したものを消しました。次に開くと、もう一度保存します。');
+  });
+  $('stored').hidden = false;
+}
+
 open().catch(refuse);
+Offline.start().then(showStored);

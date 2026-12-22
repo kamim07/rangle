@@ -28,3 +28,12 @@ web/viewer/capture-worker.js.LEGAL.txt
 web/viewer/pose/
 web/viewer/motion-embed.js
 web/viewer/motion-embed.js.LEGAL.txt
+web/viewer/engine.js
+web/viewer/engine.js.LEGAL.txt
+web/viewer/engine-worker.js
+web/viewer/engine-worker.js.LEGAL.txt
+web/viewer/engine/
+web/viewer/offline.js
+web/viewer/offline.js.LEGAL.txt
+web/motion-offline.js
+viewer/dist-motion/

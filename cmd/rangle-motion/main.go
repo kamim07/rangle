@@ -127,33 +127,16 @@ func inspect(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		summary := map[string]any{"file": filepath.Base(path), "bytes": len(data)}
-		if t, trackErr := motion.ParseTrack(data); trackErr == nil {
-			seconds := t.Frames[len(t.Frames)-1].Time - t.Frames[0].Time
-			summary["kind"], summary["frames"], summary["seconds"] = "track", len(t.Frames), seconds
-			summary["width"], summary["height"], summary["up"], summary["clock_sigma"] = t.Width, t.Height, t.Up, t.ClockSigma
-		} else {
-			m, err := parse(data)
-			if err != nil {
-				return fmt.Errorf("%s: %w", filepath.Base(path), err)
-			}
-			summary["kind"], summary["frames"], summary["seconds"] = "motion", len(m.Frames), m.Duration()
-			summary["frame_rate"], summary["standard_body"], summary["cameras"] = m.FrameRate, m.Standard, m.Cameras
-			summary["error_mm"], summary["measured_percent"] = m.ErrorMM, m.MeasuredPercent
+		summary, err := motion.Inspect(data)
+		if err != nil {
+			return fmt.Errorf("%s: %w", filepath.Base(path), err)
 		}
+		summary["file"] = filepath.Base(path)
 		if err := show(out, summary); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// parse accepts both forms of a movement.
-func parse(data []byte) (*motion.Motion, error) {
-	if m, err := motion.ParseMotion(data); err == nil {
-		return m, nil
-	}
-	return motion.ParseCompact(data)
 }
 
 func convert(args []string, out io.Writer) error {
@@ -169,7 +152,7 @@ func convert(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	m, err := parse(data)
+	m, err := motion.Parse(data)
 	if err != nil {
 		return err
 	}
