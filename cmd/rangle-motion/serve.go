@@ -24,6 +24,11 @@ import (
 const (
 	maxTracks  = 6
 	maxRequest = maxTracks*motion.MaxTrackBytes + 64<<10
+	// Good recordings take seconds. Pictures that do not fit together take
+	// longest, and never get better by waiting.
+	longestSolve = time.Minute
+	// Uploads per place in the solver that may be read or wait at a time.
+	waitingRoom = 4
 )
 
 // serve answers solve requests of other applications. It keeps nothing, knows
@@ -32,7 +37,7 @@ const (
 func serve(args []string, logger *slog.Logger) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	address := flags.String("listen", "127.0.0.1:8095", "address; there is no login, so keep it private")
-	parallel := flags.Int("parallel", runtime.GOMAXPROCS(0), "movements solved at the same time")
+	parallel := flags.Int("parallel", runtime.GOMAXPROCS(0), "movements solved at the same time, each on one processor with up to about 120 MB")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -57,13 +62,14 @@ func serve(args []string, logger *slog.Logger) error {
 }
 
 type service struct {
-	slots  chan struct{}
+	slots  chan struct{} // recordings being solved
+	room   chan struct{} // requests being read, waiting or solved
 	logger *slog.Logger
-	solve  func([]*motion.Track, motion.Options) (*motion.Motion, *motion.Report, error)
+	solve  func(context.Context, []*motion.Track, motion.Options) (*motion.Motion, *motion.Report, error)
 }
 
 func newService(parallel int, logger *slog.Logger) http.Handler {
-	s := &service{slots: make(chan struct{}, parallel), logger: logger, solve: motion.Solve}
+	s := &service{slots: make(chan struct{}, parallel), room: make(chan struct{}, waitingRoom*parallel), logger: logger, solve: motion.SolveContext}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("POST /v1/solve", s.answer)
@@ -81,10 +87,18 @@ func (r *refusal) Error() string { return r.Code }
 
 func (s *service) answer(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
-	tracks, options, err := readRequest(w, r)
+	var tracks []*motion.Track
 	var body any
-	if err == nil {
-		body, err = s.run(r.Context(), tracks, options)
+	err := error(busy)
+	select {
+	case s.room <- struct{}{}:
+		defer func() { <-s.room }()
+		var options motion.Options
+		if tracks, options, err = readRequest(w, r); err == nil {
+			body, err = s.run(r.Context(), tracks, options)
+		}
+	default:
+		w.Header().Set("Connection", "close") // do not read what cannot be used
 	}
 	status, code := http.StatusOK, ""
 	var no *refusal
@@ -107,18 +121,25 @@ type answer struct {
 	Report *motion.Report `json:"report"`
 }
 
+var busy = &refusal{status: http.StatusServiceUnavailable, Code: "busy"}
+
 func (s *service) run(ctx context.Context, tracks []*motion.Track, options motion.Options) (*answer, error) {
 	select {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
 	case <-ctx.Done():
-		return nil, &refusal{status: http.StatusServiceUnavailable, Code: "busy"}
+		return nil, busy
 	case <-time.After(2 * time.Second):
-		return nil, &refusal{status: http.StatusServiceUnavailable, Code: "busy"}
+		return nil, busy
 	}
-	m, report, err := s.solve(tracks, options)
+	// Nobody waits for the answer to an abandoned request.
+	ctx, cancel := context.WithTimeout(ctx, longestSolve)
+	defer cancel()
+	m, report, err := s.solve(ctx, tracks, options)
 	var problem *motion.Problem
 	switch {
+	case ctx.Err() != nil:
+		return nil, &refusal{status: http.StatusUnprocessableEntity, Code: "too_long", Message: "計算が時間内に終わりませんでした。端末ごとの見え方が合っていない可能性があります"}
 	case errors.As(err, &problem):
 		return nil, &refusal{status: http.StatusUnprocessableEntity, Code: problem.Code, Message: problem.Message, Report: report}
 	case err != nil:
@@ -149,7 +170,7 @@ func readRequest(w http.ResponseWriter, r *http.Request) ([]*motion.Track, motio
 	seen := map[string]bool{}
 	for reader := multipart.NewReader(r.Body, parameters["boundary"]); ; {
 		part, err := reader.NextPart()
-		if errors.Is(err, io.EOF) {
+		if err == io.EOF { // a wrapped one means that the form was cut off
 			return tracks, options, nil
 		}
 		if err != nil {

@@ -70,6 +70,9 @@ func solve(args []string, out io.Writer) error {
 	if err := checkRate(*rate); err != nil {
 		return err
 	}
+	if err := spareRecordings(*name); err != nil {
+		return err
+	}
 	tracks := make([]*motion.Track, flags.NArg())
 	for i, path := range flags.Args() {
 		data, err := read(path, motion.MaxTrackBytes)
@@ -81,19 +84,38 @@ func solve(args []string, out io.Writer) error {
 		}
 	}
 	m, report, err := motion.Solve(tracks, motion.Options{Stature: *stature, Standard: *standard, Partial: *partial, FrameRate: *rate})
+	if err == nil {
+		// The movement first: it must not depend on somebody reading the report.
+		err = save(*name, m)
+	}
 	if report != nil {
-		if err := show(out, report); err != nil {
-			return err
+		if failed := show(out, report); err == nil {
+			err = failed
 		}
 	}
-	if err != nil {
-		return err
-	}
+	return err
+}
+
+// save writes a movement for its owner only, because it is personal data.
+func save(name string, m *motion.Motion) error {
 	data, err := m.Compact(motion.DefaultTolerance)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(*name, data, 0o644)
+	return os.WriteFile(name, data, 0o600)
+}
+
+// spareRecordings refuses to replace what a phone recorded: a mistyped command
+// must not destroy the only copy.
+func spareRecordings(name string) error {
+	data, err := read(name, motion.MaxTrackBytes)
+	if err != nil {
+		return nil // there is no such file, or it is none of a phone
+	}
+	if _, err := motion.ParseTrack(data); err == nil {
+		return fmt.Errorf("%s is a recording of a phone and is not replaced", filepath.Base(name))
+	}
+	return nil
 }
 
 func inspect(args []string, out io.Writer) error {

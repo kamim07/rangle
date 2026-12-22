@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -69,6 +70,38 @@ func TestSolveInspectExport(t *testing.T) {
 		if err := run(bad, io.Discard, silent()); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
+	}
+}
+
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("no space left") }
+
+func TestSolveNeverLosesARecording(t *testing.T) {
+	dir := t.TempDir()
+	var names []string
+	for i, data := range recording(t) {
+		names = append(names, filepath.Join(dir, string(rune('a'+i))+".rgk"))
+		if err := os.WriteFile(names[i], data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, _ := os.ReadFile(names[0])
+	if err := run([]string{"solve", "-o", names[0], names[1], names[2]}, io.Discard, silent()); err == nil {
+		t.Error("the output replaced what a phone recorded")
+	}
+	if after, _ := os.ReadFile(names[0]); !bytes.Equal(before, after) {
+		t.Error("the recording was changed")
+	}
+	// The movement is kept even if nobody can read the report, and only its
+	// owner may read it.
+	result := filepath.Join(dir, "movement.rgm")
+	if err := run(append([]string{"solve", "-stature", "1.6", "-o", result}, names...), fullDisk{}, silent()); err == nil {
+		t.Error("the lost report was not mentioned")
+	}
+	info, err := os.Stat(result)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Error(info, err)
 	}
 }
 
@@ -152,7 +185,7 @@ func TestServeSolvesWithoutKeepingAnything(t *testing.T) {
 
 func TestServeReadsEveryOption(t *testing.T) {
 	var got motion.Options
-	s := &service{slots: make(chan struct{}, 1), logger: silent(), solve: func(_ []*motion.Track, options motion.Options) (*motion.Motion, *motion.Report, error) {
+	s := &service{slots: make(chan struct{}, 1), room: make(chan struct{}, 2), logger: silent(), solve: func(_ context.Context, _ []*motion.Track, options motion.Options) (*motion.Motion, *motion.Report, error) {
 		got = options
 		return nil, nil, errors.New("only the options matter")
 	}}
@@ -165,7 +198,7 @@ func TestServeReadsEveryOption(t *testing.T) {
 
 func TestServeRefusesWhenBusyAndSurvivesFailures(t *testing.T) {
 	release, entered := make(chan struct{}), make(chan struct{})
-	s := &service{slots: make(chan struct{}, 1), logger: silent(), solve: func([]*motion.Track, motion.Options) (*motion.Motion, *motion.Report, error) {
+	s := &service{slots: make(chan struct{}, 1), room: make(chan struct{}, 2), logger: silent(), solve: func(context.Context, []*motion.Track, motion.Options) (*motion.Motion, *motion.Report, error) {
 		close(entered)
 		<-release
 		return nil, nil, errors.New("not today")
@@ -182,5 +215,47 @@ func TestServeRefusesWhenBusyAndSurvivesFailures(t *testing.T) {
 	close(release)
 	if status := <-first; status != 400 {
 		t.Error(status)
+	}
+}
+
+func TestServeRefusesFormsThatWereCutOff(t *testing.T) {
+	h, tracks := newService(1, silent()), recording(t)
+	body, kind := form(t, map[string]string{"stature": "1.6"}, tracks...)
+	whole, err := io.ReadAll(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without the third track the movement would be solved from two phones, and
+	// nobody would learn that one was missing.
+	cut := whole[:len(whole)-len(tracks[2])-200]
+	if status, out := post(t, h, bytes.NewReader(cut), kind); status != 400 {
+		t.Error("cut off:", status, out)
+	}
+	if status, out := post(t, h, bytes.NewReader(whole), strings.Replace(kind, "boundary=", "boundary=x", 1)); status != 400 {
+		t.Error("another boundary:", status, out)
+	}
+}
+
+func TestServeForgetsAbandonedRequestsAndLimitsWaitingOnes(t *testing.T) {
+	entered, tracks := make(chan struct{}), recording(t)
+	s := &service{slots: make(chan struct{}, 1), room: make(chan struct{}, 1), logger: silent(), solve: func(ctx context.Context, _ []*motion.Track, _ motion.Options) (*motion.Motion, *motion.Report, error) {
+		close(entered)
+		<-ctx.Done()
+		return nil, nil, ctx.Err()
+	}}
+	body, kind := form(t, nil, tracks...)
+	ctx, leave := context.WithCancel(context.Background())
+	r := httptest.NewRequest("POST", "/v1/solve", body).WithContext(ctx)
+	r.Header.Set("Content-Type", kind)
+	done := make(chan struct{})
+	go func() { defer close(done); s.answer(httptest.NewRecorder(), r) }()
+	<-entered
+	if status, out := post(t, http.HandlerFunc(s.answer), strings.NewReader("never read"), kind); status != 503 || string(out["error"]) != `"busy"` {
+		t.Error("the waiting room is full:", status, out)
+	}
+	leave()
+	<-done
+	if len(s.slots)+len(s.room) != 0 {
+		t.Error("the abandoned request keeps its place")
 	}
 }
