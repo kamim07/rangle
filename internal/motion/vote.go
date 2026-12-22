@@ -1,6 +1,7 @@
 package motion
 
 import (
+	"context"
 	"math"
 	"math/bits"
 	"sort"
@@ -63,8 +64,9 @@ func (v *view) within(s span, offset float64, visit func(k int)) {
 
 // settleSides chooses the sides of all views again and returns how many frames
 // changed. A state has one bit per view and body half, which is set when the
-// sides are not as the detector named them.
-func settleSides(views []*view, cameras []camera, body lengths) int {
+// sides are not as the detector named them. When ctx ends, the sides stay as
+// they are.
+func settleSides(ctx context.Context, views []*view, cameras []camera, body lengths) int {
 	before := remember(views)
 	for _, v := range views {
 		for half := range halves {
@@ -78,10 +80,14 @@ func settleSides(views []*view, cameras []camera, body lengths) int {
 	rows := spans(views, cameras)
 	bit := func(c, half int) int { return 2*c + half }
 	width := 2 * len(views)
-	best := make([]float64, 1<<width)
-	came := make([][]uint8, len(rows)*width) // per span and bit: the bit's value one span earlier
+	best, next := make([]float64, 1<<width), make([]float64, 1<<width)
+	turned := make([]bitset, len(rows)*width) // per span and bit: the states that came from the other value
 	var smooth []bool
 	for w, s := range rows {
+		if ctx.Err() != nil {
+			before.restore()
+			return 0
+		}
 		now, price := make([]bool, width), make([]float64, width)
 		for c, v := range views {
 			for half := range halves {
@@ -90,29 +96,23 @@ func settleSides(views []*view, cameras []camera, body lengths) int {
 		}
 		if w > 0 {
 			for b := range width {
-				turns := smooth[b] != now[b] // smooth movement wants the bit to change here
-				from, next := make([]uint8, len(best)), make([]float64, len(best))
+				staying, changing := 0.0, price[b]
+				if smooth[b] != now[b] { // smooth movement wants the bit to change here
+					staying, changing = price[b], 0
+				}
+				from := newBitset(len(best))
 				for state := range best {
-					value := state >> b & 1
-					keep, change := best[state], best[state^1<<b]
-					if turns {
-						keep += price[b]
-					} else {
-						change += price[b]
-					}
-					next[state], from[state] = keep, uint8(value)
-					if change < keep {
-						next[state], from[state] = change, uint8(1-value)
+					keep, change := best[state]+staying, best[state^1<<b]+changing
+					if next[state] = keep; change < keep {
+						next[state] = change
+						from.set(state)
 					}
 				}
-				best, came[w*width+b] = next, from
+				best, next, turned[w*width+b] = next, best, from
 			}
 		}
 		smooth = now
-		ballot := count(views, cameras, body, s)
-		for state := range best {
-			best[state] += ballot.cost(state)
-		}
+		count(views, cameras, body, s).add(best)
 	}
 	state := 0
 	for s := range best {
@@ -128,11 +128,10 @@ func settleSides(views []*view, cameras []camera, body lengths) int {
 				}
 			}
 		}
-		if w == 0 {
-			break
-		}
-		for b := width - 1; b >= 0; b-- {
-			state = state&^(1<<b) | int(came[w*width+b][state])<<b
+		for b := width - 1; b >= 0 && w > 0; b-- {
+			if turned[w*width+b].has(state) {
+				state ^= 1 << b
+			}
 		}
 	}
 	changed := 0
@@ -147,6 +146,12 @@ func settleSides(views []*view, cameras []camera, body lengths) int {
 	}
 	return changed
 }
+
+type bitset []uint64
+
+func newBitset(n int) bitset    { return make(bitset, (n+63)/64) }
+func (b bitset) set(i int)      { b[i/64] |= 1 << (i % 64) }
+func (b bitset) has(i int) bool { return b[i/64]>>(i%64)&1 == 1 }
 
 // preference says which sides smooth movement gives a span, and the price of
 // another choice than for the span before.
@@ -174,37 +179,36 @@ type ballot struct {
 	posture  posture
 }
 
-func (b *ballot) cost(state int) float64 {
-	total := voteNamed * float64(bits.OnesCount(uint(state)))
-	var sides [2]int
-	for c := range b.views {
-		arms, legs := state>>(2*c)&1, state>>(2*c+1)&1
-		sides[0] |= arms << c
-		sides[1] |= legs << c
-		if arms != legs {
-			total += sideTogether
-		}
-	}
+// add adds the cost of this span to that of every state.
+func (b *ballot) add(costs []float64) {
 	all := 1<<b.views - 1
-	var agrees [2]float64
-	for half, s := range sides {
-		pair := 0
-		for c := range b.views {
-			for d := range c {
-				total += b.apart[half][pair][(s>>c^s>>d)&1] / float64(b.views-1)
-				pair++
+	// What the pairs of views say depends on one half at a time.
+	var pairs, agrees [2][]float64
+	for half := range halves {
+		pairs[half], agrees[half] = make([]float64, all+1), make([]float64, all+1)
+		for sides := range pairs[half] {
+			pair := 0
+			for c := range b.views {
+				for d := range c {
+					pairs[half][sides] += b.apart[half][pair][(sides>>c^sides>>d)&1] / float64(b.views-1)
+					pair++
+				}
 			}
 		}
-		switch s {
-		case b.together[half]:
-			agrees[half] = 1
-		case b.together[half] ^ all:
-			agrees[half] = -1
-		}
+		agrees[half][b.together[half]], agrees[half][b.together[half]^all] = 1, -1
 	}
-	total -= voteFront * (b.posture.nose*agrees[0] + (b.posture.toes+b.posture.knees)*agrees[1])
-	total -= voteTwist * b.posture.twist * agrees[0] * agrees[1]
-	return total * b.frames
+	nose, legs, twist := voteFront*b.posture.nose, voteFront*(b.posture.toes+b.posture.knees), voteTwist*b.posture.twist
+	for state := range costs {
+		var sides [2]int
+		for c := range b.views {
+			sides[0] |= state >> (2 * c) & 1 << c
+			sides[1] |= state >> (2*c + 1) & 1 << c
+		}
+		cost := voteNamed*float64(bits.OnesCount(uint(state))) + sideTogether*float64(bits.OnesCount(uint(sides[0]^sides[1])))
+		cost += pairs[0][sides[0]] + pairs[1][sides[1]]
+		arms, feet := agrees[0][sides[0]], agrees[1][sides[1]]
+		costs[state] += (cost - nose*arms - legs*feet - twist*arms*feet) * b.frames
+	}
 }
 
 // count compares the phones during one span, with the sides as they were named.

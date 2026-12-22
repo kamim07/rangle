@@ -62,13 +62,13 @@ const (
 
 	// Detector errors repeat from frame to frame, so agreement between phones
 	// understates them. The factors were set by comparing predictions with the
-	// known truth of artificial athletes (go test -motion.trials) and with
-	// calibrated public footage (docs/motion-accuracy.md).
+	// known truth of artificial athletes (go test -motion.trials), with calibrated
+	// public footage and with 30 real dancers (docs/motion-accuracy.md).
 	detectorInflation  = 2.2 // shared between the phones that could contradict each other
 	placementInflation = 3.0
 	depthInflation     = 1.4
-	overallInflation   = 1.1
-	pairInflation      = 1.5 // two phones cannot contradict each other in depth
+	pairInflation      = 1.2 // two phones cannot contradict each other in depth
+	filledExcess       = 4.0 // a joint that was filled in is five times as far off as a measured one
 )
 
 // Solve turns joint tracks of one person into a motion. It fails with a
@@ -112,7 +112,7 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	}
 	// Keep a margin for the clock corrections still to be found.
 	margin := 0.0
-	for _, v := range views[1:] {
+	for _, v := range views {
 		margin = max(margin, clockSpan(v.clockSigma))
 	}
 	margin = min(margin, (to-from-minSeconds*0.8)/2)
@@ -158,7 +158,7 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 
 // placement finds the phones and repairs the views in which the detector had
 // exchanged left and right. It returns the views it used: a phone that followed
-// somebody else is left out when the others agree without it.
+// somebody else or was moved is left out when the others agree without it.
 func placement(ctx context.Context, views []*view, times []float64, stature float64) (*adjustment, []*view, error) {
 	p := &placer{ctx: ctx, views: views, busy: busiest(views, times), stature: stature}
 	named := remember(views)
@@ -179,6 +179,14 @@ func placement(ctx context.Context, views []*view, times []float64, stature floa
 		} else if settled.restore(); err == nil {
 			best, _ = p.settle(best, cost, false)
 		}
+	}
+	if err == nil && len(p.views) >= 3 && best.step() > movedStep {
+		a, rest := p.withoutMoved()
+		if a == nil {
+			return nil, nil, problem(CodeFit, "記録の途中で端末が動きました。固定してから、撮り直してください")
+		}
+		p.views = rest
+		best, _ = p.settle(a, a.cost(a.cameras, a.points), false)
 	}
 	return best, p.views, err
 }
@@ -225,7 +233,7 @@ func (p *placer) place() (*adjustment, float64, error) {
 func (p *placer) settle(best *adjustment, cost float64, again bool) (*adjustment, float64) {
 	best.look(best.cameras)
 	for range 3 {
-		if settleSides(p.views, best.cameras, best.body) == 0 && !again {
+		if settleSides(p.ctx, p.views, best.cameras, best.body) == 0 && !again {
 			break
 		}
 		again = false
@@ -693,7 +701,7 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 	}
 	poses := make([][Joints]vec3, len(times))
 	states := make([][Joints]State, len(times))
-	measured, wanted := 0, 0
+	measured, filled, wanted := 0, 0, 0
 	known := reported(views)
 	var errors []float64
 	for i := range times {
@@ -709,6 +717,7 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 				errors = append(errors, sigma*math.Sqrt(3)*1000)
 			case sigma < filledSpread:
 				states[i][j] = Estimated
+				filled++
 			default:
 				states[i][j] = Missing
 			}
@@ -724,9 +733,9 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 		// whole figure when that angle is small, which no residual reveals.
 		sin := math.Sin(r.parallax * math.Pi / 180)
 		depth := sigma * calibrated.pixelSize() * depthInflation / (sin * sin)
-		overall := overallInflation
+		overall := 1 + filledExcess*float64(filled)/float64(measured+filled)
 		if len(cameras) == 2 {
-			overall = pairInflation
+			overall *= pairInflation
 		}
 		report.ErrorMM = math.Round(overall * math.Hypot(math.Hypot(median(errors)*detectorInflation/math.Sqrt(float64(len(cameras)-1)), placement), depth))
 	}

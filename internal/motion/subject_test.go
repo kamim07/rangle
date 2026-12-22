@@ -46,3 +46,24 @@ func TestJumpToSomebodyElseIsDropped(t *testing.T) {
 		t.Errorf("%d frames were kept, want the 33 of the athlete", v.framesSeen())
 	}
 }
+
+func TestRaisedArmsAreNoOtherPerson(t *testing.T) {
+	// Upright 3 m from the phone, with two joints hidden in turn. The arms are up
+	// in every other frame.
+	v := passing(40, 15, func(int) float64 { return 0 })
+	for k := range v.times {
+		for j := range Joints {
+			height := [Joints / 2]float64{0, 100, 200, 300, 340, 300, 450, 590, 600, 600}[j/2]
+			if arm := j >= LeftElbow && j <= RightHand; arm && k%2 == 1 {
+				height = 200 - height
+			}
+			v.xy[k][j] = [2]float64{float64(j%2) * 60, height}
+			if (k+j)%10 == 0 {
+				v.conf[k][j] = 0
+			}
+		}
+	}
+	if v.oneSubject(); v.framesSeen() != 36 { // the head is hidden in every tenth frame
+		t.Errorf("%d frames were kept, want 36", v.framesSeen())
+	}
+}

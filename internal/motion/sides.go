@@ -353,54 +353,66 @@ func (v *view) certain() (restore func()) {
 }
 
 // oneSubject drops stretches in which the detector had jumped to another
-// person. A sprinter close to the phone also crosses a good part of the picture
-// between two frames, but arrives where the movement so far was leading.
+// person. Raised arms move some joints far between two frames, and somebody who
+// sprints past a phone all of them, but most of the body then arrives where its
+// movement so far was leading.
 func (v *view) oneSubject() {
 	n := len(v.times)
-	middle := make([][2]float64, n)
 	seen := make([]bool, n)
-	var xs, ys []float64
 	for k := range n {
-		xs, ys = xs[:0], ys[:0]
-		for j, c := range v.conf[k] {
+		joints := 0
+		for _, c := range v.conf[k] {
 			if c > 0 {
-				xs, ys = append(xs, v.xy[k][j][0]), append(ys, v.xy[k][j][1])
+				joints++
 			}
 		}
-		if seen[k] = len(xs) >= 6; seen[k] {
-			middle[k] = [2]float64{median(xs), median(ys)}
-		}
+		seen[k] = joints >= 6
 	}
-	type run struct{ from, to, size int } // first and last seen frame
-	var runs []run
-	// drift is the movement per second around frame k, looking to one side.
+	// moved is how far most of the body went between two frames. Joint by joint,
+	// because the middle of the visible joints also moves when others are seen.
+	var xs, ys []float64
+	moved := func(a, b int) (x, y float64, ok bool) {
+		xs, ys = xs[:0], ys[:0]
+		for j := range Joints {
+			if v.conf[a][j] > 0 && v.conf[b][j] > 0 {
+				xs, ys = append(xs, v.xy[b][j][0]-v.xy[a][j][0]), append(ys, v.xy[b][j][1]-v.xy[a][j][1])
+			}
+		}
+		if len(xs) < 4 {
+			return 0, 0, false
+		}
+		return median(xs), median(ys), true
+	}
+	// drift is the movement per second at frame k, looking to one side.
 	drift := func(k, step int) (x, y float64) {
 		o := k + step
 		if o < 0 || o >= n || !seen[o] || math.Abs(v.times[k]-v.times[o]) > maxFrameHole {
 			return 0, 0
 		}
+		x, y, _ = moved(o, k)
 		dt := v.times[k] - v.times[o]
-		x, y = (middle[k][0]-middle[o][0])/dt, (middle[k][1]-middle[o][1])/dt
-		if math.Hypot(x, y) > fastestSubject { // that was a jump itself
+		if math.Hypot(x, y) > fastestSubject*math.Abs(dt) { // that was a jump itself
 			return 0, 0
 		}
-		return x, y
+		return x / dt, y / dt
 	}
 	near := func(a, b int) bool {
+		x, y, ok := moved(a, b)
+		if !ok {
+			return true // nothing speaks against it
+		}
 		dt := v.times[b] - v.times[a]
 		allowed := imageUnit/8 + 1500*max(dt-1.0/15, 0)
-		reach := min(dt, maxFrameHole)
-		for _, from := range [3][2]int{{a, 0}, {a, -1}, {b, 1}} {
-			x, y := 0.0, 0.0
-			if from[1] != 0 {
-				x, y = drift(from[0], from[1])
-			}
-			if math.Hypot(middle[a][0]+x*reach-middle[b][0], middle[a][1]+y*reach-middle[b][1]) < allowed {
-				return true
-			}
+		if math.Hypot(x, y) < allowed {
+			return true
 		}
-		return false
+		reach := min(dt, maxFrameHole)
+		before, up := drift(a, -1)
+		after, down := drift(b, 1)
+		return math.Hypot(x-before*reach, y-up*reach) < allowed || math.Hypot(x-after*reach, y-down*reach) < allowed
 	}
+	type run struct{ from, to, size int } // first and last seen frame
+	var runs []run
 	for k := range n {
 		if !seen[k] {
 			continue

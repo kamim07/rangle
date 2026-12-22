@@ -220,20 +220,35 @@ func TestOnePhoneFilmsSomebodyElse(t *testing.T) {
 // Recordings that do not fit together take longest, so they must end when
 // nobody waits any more.
 func TestSolveStopsWhenAsked(t *testing.T) {
-	const seconds = 4.2
+	// Four people instead of one, and later six phones whose detector exchanges
+	// left and right every third frame.
 	phones := motiontest.Place([]float64{0, 80, 170, 260}, 4.6, 1)
-	tracks := make([]*motion.Track, len(phones))
-	for i := range tracks {
-		tracks[i] = motiontest.Film(motiontest.NewAthlete(motiontest.Moves[i], 1.7, uint64(i)), phones, seconds, motiontest.Typical, 1)[i]
+	strangers := make([]*motion.Track, len(phones))
+	for i := range strangers {
+		strangers[i] = motiontest.Film(motiontest.NewAthlete(motiontest.Moves[i], 1.7, uint64(i)), phones, 4.2, motiontest.Typical, 1)[i]
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	started := time.Now()
-	if _, _, err := motion.SolveContext(ctx, tracks, motion.Options{Stature: 1.7}); !errors.Is(err, context.DeadlineExceeded) {
-		t.Error(err)
+	flickering := motiontest.Film(motiontest.NewAthlete(motiontest.Run, 1.7, 1), motiontest.Place([]float64{0, 60, 120, 180, 240, 300}, 4.6, 1), 20, motiontest.Typical, 1)
+	for n, track := range flickering {
+		for i := range track.Frames {
+			for j := motion.LeftShoulder; j < motion.Joints && (i+n)/3%2 == 1; j += 2 {
+				p := &track.Frames[i].Points
+				p[j], p[j+1] = p[j+1], p[j]
+			}
+		}
 	}
-	if spent := time.Since(started); spent > 5*time.Second {
-		t.Errorf("stopped only after %v", spent)
+	for name, c := range map[string]struct {
+		tracks []*motion.Track
+		limit  time.Duration
+	}{"strangers": {strangers, 50 * time.Millisecond}, "flickering": {flickering, 50 * time.Millisecond}, "flickering, later": {flickering, 4 * time.Second}} {
+		ctx, cancel := context.WithTimeout(context.Background(), c.limit)
+		started := time.Now()
+		_, _, err := motion.SolveContext(ctx, c.tracks, motion.Options{Stature: 1.7})
+		cancel()
+		if spent := time.Since(started); spent > c.limit+3*time.Second {
+			t.Errorf("%s: stopped only after %v", name, spent)
+		} else if spent > c.limit && !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
