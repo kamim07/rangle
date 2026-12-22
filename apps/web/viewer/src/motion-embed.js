@@ -8,45 +8,83 @@ import { MotionPlayer } from './motion-player.js';
  * given, keeps no data and sends none. A page that protects its files can fetch
  * them itself and hand the bytes over: element.load(bytes).
  *
+ * The last request counts, whether it came through src or load, and the element
+ * never shows a movement that was not asked for last. It stays as it is when it is
+ * moved to another place in the page.
+ *
  * Attributes: src, paused, compact. Events: "ready", "time" and "joint" with the
  * details documented in MotionPlayer, and "error".
  */
 export class RangleMotionElement extends HTMLElement {
   static observedAttributes = ['src'];
+  /** Tests put something without a screen here. */
+  static Player = MotionPlayer;
+
   connectedCallback() {
     if (this.player) return;
-    this.player = new MotionPlayer(this, { compactControls: this.hasAttribute('compact') });
+    this.player = new RangleMotionElement.Player(this, { compactControls: this.hasAttribute('compact') });
     for (const type of ['time', 'joint']) this.player.addEventListener(type, event => this.dispatchEvent(new CustomEvent(type, { detail: event.detail, bubbles: true })));
-    if (this.waiting) this.load(this.waiting); else if (this.getAttribute('src')) void this.fetch(this.getAttribute('src'));
+    this.player.addEventListener('error', event => this.fail(event.detail));
+    if (this.held) this.show(); else if (this.excuse) this.player.clear(this.excuse); else void this.fetch(this.getAttribute('src'));
   }
   disconnectedCallback() {
-    this.abort?.abort();
-    this.player?.dispose();
-    this.player = null;
+    // An element that is only moved comes back within the same step.
+    queueMicrotask(() => {
+      if (this.isConnected || !this.player) return;
+      this.abort?.abort();
+      this.player.dispose();
+      this.player = null;
+    });
   }
-  attributeChangedCallback(name, before, now) { if (this.player && now && now !== before) void this.fetch(now); }
+  attributeChangedCallback(name, before, now) { if (now !== this.source) void this.fetch(now); }
 
-  async fetch(source) {
+  /** Forgets what was asked for before. */
+  begin(source = null) {
     this.abort?.abort();
+    this.source = source;
+    this.held = null;
+    this.excuse = '';
+  }
+  async fetch(source) {
+    this.begin(source);
+    if (!this.player) return;
+    this.player.clear(source ? '読み込んでいます' : '');
+    if (!source) return;
     const { signal } = this.abort = new AbortController();
     try {
       const response = await fetch(source, { signal, credentials: 'same-origin' });
       if (!response.ok) throw new Error(`the file answered ${response.status}`);
       if (Number(response.headers.get('Content-Length')) > MAX_COMPACT_BYTES) throw new Error('the file is too large');
-      this.load(new Uint8Array(await response.arrayBuffer()));
-    } catch (error) { if (!signal.aborted) this.fail(error); }
+      const bytes = await response.arrayBuffer();
+      if (!signal.aborted) this.take(new Uint8Array(bytes));
+    } catch (error) { if (!signal.aborted) this.fail(error, 'この動きを読み込めませんでした。'); }
   }
   /** Shows the bytes of a compact motion file; false when they are not one. */
   load(bytes) {
-    if (!this.player) { this.waiting = bytes; return true; }
-    try {
-      const motion = parseCompact(bytes);
-      this.player.show(motion, this.hasAttribute('paused') ? { autoplay: false } : {});
-      this.dispatchEvent(new CustomEvent('ready', { detail: { seconds: motion.duration, bytes: bytes.length, errorMm: motion.errorMm, standardBody: motion.standard }, bubbles: true }));
-      return true;
-    } catch (error) { this.fail(error); return false; }
+    this.begin();
+    return this.take(bytes);
   }
-  fail(error) { this.dispatchEvent(new CustomEvent('error', { detail: { message: error.message } })); }
+  take(bytes) {
+    try {
+      this.held = { motion: parseCompact(bytes), size: bytes.byteLength };
+    } catch (error) { this.fail(error, 'この動きのデータは再生できません。'); return false; }
+    if (this.player) this.show();
+    return true;
+  }
+  show() {
+    const { motion, size } = this.held;
+    if (!this.player.show(motion, this.hasAttribute('paused') ? { autoplay: false } : {})) return this.fail(new Error('WebGL2 is not available'));
+    this.dispatchEvent(new CustomEvent('ready', { detail: { seconds: motion.duration, bytes: size, errorMm: motion.errorMm, standardBody: motion.standard }, bubbles: true }));
+  }
+  /** After a failure there is only a sentence to see. Asking for the same src again tries again. */
+  fail({ message }, excuse) {
+    if (excuse) {
+      this.begin();
+      this.excuse = excuse;
+      this.player?.clear(excuse);
+    }
+    this.dispatchEvent(new CustomEvent('error', { detail: { message } }));
+  }
   play() { this.player?.play(); }
   pause() { this.player?.pause(); }
   seek(frame) { this.player?.seek(frame); }

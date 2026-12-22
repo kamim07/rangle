@@ -1,4 +1,5 @@
 import { MAX_COMPACT_BYTES, parseCompact } from './motion-codec.js';
+import { bytesOf, cleanText, dayOf, LinkWatch, readLink, usableUntil } from './motion-link.js';
 import { JOINT_LABELS, MotionPlayer } from './motion-player.js';
 
 /**
@@ -8,36 +9,62 @@ import { JOINT_LABELS, MotionPlayer } from './motion-player.js';
  *   motion.html#m=<data>   the movement itself is in the link; no server is asked
  *   motion.html            an artificial sample
  *
- * Both secrets are in the fragment, which browsers never send with a request.
+ * Both secrets are in the fragment, which browsers never send with a request. They
+ * do keep it in their history, and a page cannot take it out of there: replacing
+ * the address leaves the old entry. So the page says it, and the name of a take
+ * never becomes the title of the page, which the history would keep as well.
  */
 
 const $ = id => document.getElementById(id);
+const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 const ROLES = { athlete: '選手', guardian: '保護者', coach: '指導者', manager: '責任者', staff: '団体' };
-const fragment = new URLSearchParams(location.hash.slice(1));
-const token = fragment.get('v'), carried = fragment.get('m');
-let player, notes = [];
+const link = readLink(location.hash), notes = new Map();
+let player, motion, watch;
 
-class Refusal extends Error { constructor(title, text) { super(text); this.title = title; } }
+$('late').remove();
+// Another link pasted into the same tab changes only the fragment, and browsers do
+// not load the page again for that.
+addEventListener('hashchange', () => location.reload());
 
-async function ask(path, options = {}) {
+/** What went wrong, in words for the person who is looking. */
+class Refusal extends Error {
+  constructor(title, text, status = 0) { super(text); Object.assign(this, { title, status }); }
+}
+const offline = () => new Refusal('つながりませんでした', '通信を確認して、もう一度開いてください。');
+const later = status => new Refusal('読み込めませんでした', 'しばらく待ってから、もう一度開いてください。', status);
+const damaged = status => new Refusal('このリンクは開けません', '途中で切れているか、余分な文字が入っています。送られてきたリンクを最後までコピーして、もう一度開いてください。', status);
+const broken = () => new Refusal('このデータは再生できません', 'データが壊れているか、対応していない形式です。');
+
+/** Reads one answer to its end. If it stops on the way, the connection is to blame and not the data. */
+async function get(url, read, options) {
   let response;
   try {
-    response = await fetch(`/api/v1/motion/view${path}`, { cache: 'no-store', credentials: 'omit', redirect: 'error', ...options,
-      headers: { Authorization: `Bearer ${token}`, ...options.headers }, signal: AbortSignal.timeout(15000) });
-  } catch { throw new Refusal('つながりませんでした', '通信を確認して、もう一度開いてください。'); }
-  if (response.status === 404) throw new Refusal('このリンクは使えません', '期限が切れたか、共有が停止されました。必要な場合は、リンクを送った団体に連絡してください。');
-  if (!response.ok) throw new Refusal('読み込めませんでした', 'しばらく待ってから、もう一度開いてください。');
-  return response;
+    response = await fetch(url, { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout?.(15000), ...options });
+    if (response.ok) return await read(response);
+  } catch (error) { throw error instanceof Refusal ? error : error instanceof SyntaxError ? later() : offline(); }
+  throw later(response.status);
 }
-
-async function limited(response) {
+async function ask(path, read, options = {}) {
+  try {
+    return await get(`/api/v1/motion/view${path}`, read, { ...options, headers: { Authorization: `Bearer ${link.token}`, ...options.headers } });
+  } catch (error) {
+    if (error.status !== 404) throw error;
+    throw link.whole ? new Refusal('このリンクは使えません', '期限が切れたか、共有が停止されました。必要な場合は、リンクを送った団体に連絡してください。', 404) : damaged(404);
+  }
+}
+async function takeOf(response) {
+  const view = await response.json();
+  if (!view?.take || !view.notes) throw new SyntaxError('not a take');
+  return view;
+}
+async function fileOf(response) {
   const reader = response.body.getReader(), parts = [];
   let size = 0;
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > MAX_COMPACT_BYTES) { await reader.cancel(); throw new Error('too large'); }
+    if (size > MAX_COMPACT_BYTES) { await reader.cancel(); throw broken(); }
     parts.push(value);
   }
   const bytes = new Uint8Array(size);
@@ -46,86 +73,155 @@ async function limited(response) {
   return bytes;
 }
 
-export function decodeLink(text) {
-  if (!/^[A-Za-z0-9_-]+$/.test(text) || text.length > MAX_COMPACT_BYTES * 1.4) throw new Error('not link data');
-  return Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
-}
-
-const seconds = frame => `${(frame / player.motion.frameRate).toFixed(2)}秒`;
-const day = text => new Date(text).toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' });
+const seconds = frame => `${(frame / motion.frameRate).toFixed(2)}秒`;
 
 function facts(rows) {
   $('facts').replaceChildren(...rows.flatMap(([name, value]) => [Object.assign(document.createElement('dt'), { textContent: name }), Object.assign(document.createElement('dd'), { textContent: value })]));
 }
 
-function showNotes() {
-  notes.sort((a, b) => a.frame - b.frame);
-  $('empty').hidden = notes.length > 0;
-  $('list').replaceChildren(...notes.map(note => {
-    const button = Object.assign(document.createElement('button'), { type: 'button' }), who = document.createElement('b');
-    who.textContent = `${seconds(note.frame)}${note.joint >= 0 ? ` · ${JOINT_LABELS[note.joint]}` : ''} · ${note.author}（${ROLES[note.role] ?? ''}）`;
-    button.append(who, note.text);
-    button.addEventListener('click', () => { player.pause(); player.seek(note.frame); player.select(note.joint); });
-    const row = document.createElement('li');
-    row.append(button);
-    return row;
-  }));
-  player.setMarks(notes.map(note => note.frame));
+// ---- notes -----------------------------------------------------------------------
+
+function rowOf(note) {
+  const button = Object.assign(document.createElement('button'), { type: 'button' }), who = document.createElement('b'), name = document.createElement('bdi');
+  name.textContent = note.author;
+  who.append(`${seconds(note.frame)}${note.joint >= 0 ? ` · ${JOINT_LABELS[note.joint]}` : ''} · `, name, `（${ROLES[note.role] ?? ''}）`);
+  button.append(who, note.text);
+  button.addEventListener('click', () => {
+    player.pause();
+    player.seek(note.frame);
+    player.select(note.joint);
+    // An answer is about the same place unless somebody chooses another one.
+    $('joint').value = note.joint;
+  });
+  const row = document.createElement('li');
+  row.append(button);
+  return row;
 }
 
+/** On a narrow page the figure stays at the top and covers what scrolls under it. */
+const stays = () => getComputedStyle($('player')).position === 'sticky';
+
+/** Changes the list without moving what somebody is writing or reading. */
+function calmly(change) {
+  const side = $('side'), edge = stays() ? $('player').getBoundingClientRect().bottom : side.getBoundingClientRect().top;
+  const held = side.contains(document.activeElement) ? document.activeElement : [...$('list').children].find(row => row.getBoundingClientRect().bottom > edge);
+  const place = () => held?.getBoundingClientRect().top ?? 0, before = place();
+  change();
+  side.scrollTop += place() - before;
+  scrollBy(0, place() - before);
+}
+
+/** Adds the notes that are not there yet, in the order of the movement, and says how many there were. */
+function showNotes(list) {
+  const fresh = list.filter(note => !notes.has(note.id));
+  if (fresh.length) calmly(() => {
+    for (const note of fresh) notes.set(note.id, { note, row: rowOf(note) });
+    const sorted = [...notes.values()].sort((a, b) => a.note.frame - b.note.frame);
+    sorted.forEach(({ row }, i) => { if ($('list').children[i] !== row) $('list').insertBefore(row, $('list').children[i] ?? null); });
+    player.setMarks(sorted.map(({ note }) => note.frame));
+  });
+  $('empty').hidden = notes.size > 0;
+  return fresh.length;
+}
+
+const WHY = { 400: '使えない文字が入っているか、長すぎます。文章を直して、もう一度書き込んでください。', 409: '助言は1つの記録に100件までです。' };
+
 function prepareForm() {
-  const choice = $('joint');
-  choice.append(new Option('全身', '-1'), ...JOINT_LABELS.map((text, i) => new Option(text, String(i))));
+  const choice = $('joint'), text = $('text'), send = $('send');
+  // Where the figure stays at the top, the text goes right below it, so that both are above the keyboard.
+  const settle = () => { if (stays()) text.parentElement.scrollIntoView(); else $('form').scrollIntoView({ block: 'nearest' }); };
+  choice.append(new Option('全身', -1), ...JOINT_LABELS.map((name, i) => new Option(name, i)));
   choice.addEventListener('change', () => player.select(Number(choice.value)));
-  player.addEventListener('joint', event => { choice.value = String(event.detail.joint); });
-  player.addEventListener('time', event => { $('when').textContent = `時刻 ${seconds(event.detail.frame)} への助言`; });
-  $('text').addEventListener('focus', () => player.pause());
+  player.addEventListener('joint', event => { choice.value = event.detail.joint; });
+  player.addEventListener('time', event => say('when', `時刻 ${seconds(event.detail.frame)} への助言`));
+  text.addEventListener('focus', () => { player.pause(); settle(); });
+  addEventListener('resize', () => { if (document.activeElement === text) settle(); });
   $('form').addEventListener('submit', async event => {
     event.preventDefault();
-    const send = $('form').querySelector('button'), text = $('text').value.trim();
-    if (!text) return;
+    const words = cleanText(text.value);
+    if (!words || send.disabled) return;
+    player.pause();
     send.disabled = true;
+    say('sent', '');
     try {
-      const response = await ask('/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ frame: player.frame, joint: Number(choice.value), text }) });
-      notes.push((await response.json()).note);
-      $('text').value = '';
-      $('sent').textContent = '書き込みました。このデータを見られる人全員に表示されます。';
-      showNotes();
-    } catch (error) { $('sent').textContent = `書き込めませんでした。${error.message}`; } finally { send.disabled = false; }
+      // Once the server has said yes the note is kept, even if the rest of the answer gets lost.
+      const { note } = await ask('/notes', response => response.json().catch(() => ({})), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ frame: player.frame, joint: Number(choice.value), text: words }) });
+      if (cleanText(text.value) === words) text.value = '';
+      if (note) showNotes([note]); else void watch.look();
+      say('sent', '書き込みました。このデータを見られる人全員に表示されます。');
+    } catch (error) {
+      if (error.status === 404) refuse(error);
+      else say('sent', `書き込めませんでした。${WHY[error.status] ?? `${error.status ? 'しばらく待ってから' : '通信を確認して'}、もう一度書き込んでください。`}`);
+    } finally { send.disabled = false; }
   });
 }
 
-async function open() {
-  let bytes, view = null;
-  if (token) {
-    const [meta, file] = await Promise.all([ask(''), ask('/file')]);
-    view = await meta.json();
-    bytes = await limited(file);
-  } else if (carried) bytes = decodeLink(carried);
-  else bytes = await limited(await fetch('./motion-sample.rgm', { credentials: 'omit' }));
-  const motion = parseCompact(bytes);
-  $('main').hidden = false;
-  player = new MotionPlayer($('player'));
-  player.show(motion);
-  const about = view ? `${day(view.take.created_at)} · ${day(view.take.expires_at)}まで見られます` : carried ? 'リンクの中のデータを再生しています' : '人工の選手による見本です';
-  if (view) { $('title').textContent = view.take.label; document.title = `${view.take.label} — rangle`; } else if (!carried) $('title').textContent = '見本';
-  $('about').textContent = about;
-  facts([['長さ', `${motion.duration.toFixed(1)}秒`], ['大きさ', `${bytes.length.toLocaleString('ja-JP')}バイト（1秒あたり${Math.round(bytes.length / motion.duration).toLocaleString('ja-JP')}バイト）`],
-    ['撮影', `端末${motion.cameras}台`], ['位置のずれの目安', `約${Math.max(1, Math.round(motion.errorMm / 10))}cm`], ['2台以上で測れた割合', `${motion.measuredPercent}%`]]);
-  $('body').textContent = motion.standard ? '体格は標準の体に置き換えてあります。身長や手足の長さは入っていません。' : '手足の長さは本人のものです。';
-  if (view) {
-    notes = view.notes;
-    $('notes').hidden = $('form').hidden = false;
-    $('audience').textContent = `見られる人: ${view.audience.map(a => `${a.name}（${ROLES[a.role] ?? ''}）`).join('、')}と、記録した団体。助言は全員に表示されます。`;
-    prepareForm();
-    showNotes();
-  }
+// ---- the page --------------------------------------------------------------------
+
+/** Everything about a take that can change while the page is open. */
+function showTake({ take, viewer, audience, notes: list }) {
+  // The link may end before the take does.
+  const end = Date.parse(viewer?.expires_at ?? take.expires_at);
+  say('about', `${dayOf(take.created_at)} · ${usableUntil(end)}まで見られます`);
+  say('audience', `見られる人: ${audience.map(a => `${a.name}（${ROLES[a.role] ?? ''}）`).join('、')}と、記録した団体。助言は全員に表示されます。`);
+  return { end, fresh: showNotes(list) };
 }
 
-open().catch(error => {
+/** Takes away what the link gave access to and says why. */
+function refuse(error) {
+  if (!(error instanceof Refusal)) error = broken();
+  watch?.close();
+  player?.dispose();
+  document.body.classList.remove('open');
   $('main').hidden = true;
+  for (const id of ['list', 'audience', 'facts']) $(id).replaceChildren();
+  $('text').value = '';
+  say('title', '動きの再生');
+  say('about', '');
   $('problem').hidden = false;
-  $('about').textContent = '';
-  $('problem-title').textContent = error instanceof Refusal ? error.title : 'このデータは再生できません';
-  $('problem-text').textContent = error instanceof Refusal ? error.message : 'データが壊れているか、対応していない形式です。';
-});
+  say('problem-title', error.title);
+  say('problem-text', error.message);
+}
+
+/** On a narrow page the figure gives way to the notes while they are scrolled up to it. */
+function shrink() {
+  const { style } = $('main'), top = $('main').offsetTop;
+  style.setProperty('--head', `${top}px`);
+  style.setProperty('--gone', `${Math.max(0, scrollY - top)}px`);
+}
+
+async function open() {
+  if (!link) throw damaged();
+  let view = null, bytes;
+  if (link.token) [view, bytes] = await Promise.all([ask('', takeOf), ask('/file', fileOf)]);
+  else if (link.sample) bytes = await get('./motion-sample.rgm', fileOf, { cache: 'default' });
+  try { motion = parseCompact(bytes ??= bytesOf(link.carried)); } catch { throw link.carried ? damaged() : broken(); }
+  if (view) say('title', view.take.label); else if (link.sample) say('title', '見本');
+  document.body.classList.add('open');
+  $('main').hidden = false;
+  shrink();
+  new ResizeObserver(shrink).observe(document.querySelector('header'));
+  addEventListener('scroll', shrink, { passive: true });
+  player = new MotionPlayer($('player'), { captive: true });
+  player.show(motion);
+  facts([...(view ? [['記録', view.take.label]] : []), ['長さ', `${motion.duration.toFixed(1)}秒`], ['大きさ', `${bytes.length.toLocaleString('ja-JP')}バイト（1秒あたり${Math.round(bytes.length / motion.duration).toLocaleString('ja-JP')}バイト）`],
+    ['撮影', `端末${motion.cameras}台`], ['位置のずれの目安', `約${Math.max(1, Math.round(motion.errorMm / 10))}cm`], ['2台以上で測れた割合', `${motion.measuredPercent}%`],
+    ...(view?.take.report?.warnings ?? []).map(text => ['注意', text])]);
+  say('body', motion.standard ? '体格は標準の体に置き換えてあります。身長や手足の長さは入っていません。' : '手足の長さは本人のものです。');
+  $('kept').hidden = !!link.sample;
+  if (!view) return say('about', link.sample ? '人工の選手による見本です' : 'リンクの中のデータです。誰が作ったかは確認していません');
+  $('notes').hidden = false;
+  prepareForm();
+  let { end } = showTake(view);
+  watch = new LinkWatch({ end: () => end, looking: () => !document.hidden, check: async () => {
+    try {
+      const now = showTake(await ask('', takeOf));
+      end = now.end;
+      if (now.fresh) say('sent', '新しい助言が届きました。');
+    } catch (error) { if (error.status === 404) refuse(error); }
+  } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) watch.plan(); else void watch.look(); });
+  addEventListener('pageshow', event => { if (event.persisted) void watch.look(); });
+}
+
+open().catch(refuse);

@@ -1,4 +1,4 @@
-import { JOINT as J, standardLengths } from './motion-codec.js';
+import { JOINT as J, JOINTS, MEASURED, MISSING, standardLengths } from './motion-codec.js';
 
 /**
  * The figure shown to viewers. Its surface is not downloaded: it is computed on
@@ -19,6 +19,11 @@ export const middle = (a, b) => scale(add(a, b), 0.5);
 export const length = a => Math.hypot(a[0], a[1], a[2]);
 export const unit = (a, fallback = [0, 0, 1]) => { const n = length(a); return n > 1e-9 ? scale(a, 1 / n) : fallback; };
 const mix = (a, b, t) => add(scale(a, 1 - t), scale(b, t));
+/** Turns v by the shortest rotation that takes direction a to direction b. */
+export function swing(a, b, v) {
+  const both = add(a, b);
+  return add(sub(v, scale(both, dot(both, v) / Math.max(1 + dot(a, b), 1e-6))), scale(b, 2 * dot(a, v)));
+}
 const smooth = (t, from, to) => { const x = Math.min(Math.max((t - from) / (to - from), 0), 1); return x * x * (3 - 2 * x); };
 
 /** Rotation as three columns: the images of the x, y and z axes. */
@@ -42,11 +47,14 @@ function fromQuaternion([w, x, y, z]) {
     [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)],
     [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)]];
 }
-function halfway(a, b) {
-  const p = toQuaternion(a);
-  let q = toQuaternion(b);
-  if (p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3] < 0) q = q.map(v => -v);
-  const s = p.map((v, i) => v + q[i]), n = Math.hypot(...s) || 1;
+/**
+ * The rotation in the middle between two. Two half turns lead from one to the
+ * other; the one on the side of "near" is meant. An arm held overhead would
+ * otherwise turn its shoulder inside out.
+ */
+function halfway(a, b, near) {
+  const same = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3] < 0 ? q.map(v => -v) : q;
+  const p = toQuaternion(a), q = same(same(p, toQuaternion(near)), toQuaternion(b)), s = p.map((v, i) => v + q[i]), n = Math.hypot(...s) || 1;
   return fromQuaternion(s.map(v => v / n));
 }
 
@@ -85,19 +93,33 @@ const HELPERS = [['waist', 'pelvis', 'chest'], ['shoulderL', 'chest', 'upperArmL
   ['kneeL', 'thighL', 'shankL'], ['kneeR', 'thighR', 'shankR']].map(row => row.map(name => B[name]));
 
 /**
- * Which joints must be known for a bone to be drawn. The worst of them decides
- * whether the part is shown solid, hatched or not at all.
+ * The joints that set the place of a part, and those that only set its direction.
+ * A helper needs what the two parts beside it need.
  */
-export const BONE_JOINTS = (() => {
-  const both = [J.leftHip, J.rightHip], top = [J.leftShoulder, J.rightShoulder], rows = {};
-  rows.pelvis = both; rows.waist = [...both, ...top]; rows.chest = [...both, ...top]; rows.head = [...top, J.head];
+const NEEDS = (() => {
+  const top = [J.leftShoulder, J.rightShoulder], hips = [J.leftHip, J.rightHip];
+  const rows = { pelvis: [hips, top], chest: [top, hips], head: [[...top, J.head], [J.nose]] };
   for (const [s, k] of [['L', 0], ['R', 1]]) {
     const a = J.leftShoulder + k, e = J.leftElbow + k, w = J.leftWrist + k, h = J.leftHip + k, n = J.leftKnee + k, f = J.leftAnkle + k;
-    rows['shoulder' + s] = [a, e]; rows['upperArm' + s] = [a, e]; rows['elbow' + s] = [a, e, w]; rows['forearm' + s] = [e, w]; rows['hand' + s] = [e, w];
-    rows['hip' + s] = [h, n]; rows['thigh' + s] = [h, n]; rows['knee' + s] = [h, n, f]; rows['shank' + s] = [n, f]; rows['foot' + s] = [n, f];
+    rows['upperArm' + s] = [[a, e], []]; rows['forearm' + s] = [[e, w], []]; rows['hand' + s] = [[e, w], [J.leftHand + k]];
+    rows['thigh' + s] = [[h, n], []]; rows['shank' + s] = [[n, f], []]; rows['foot' + s] = [[n, f], [J.leftHeel + k, J.leftToe + k]];
   }
+  for (const [helper, a, b] of HELPERS) rows[BONES[helper]] = [0, 1].map(i => [...rows[BONES[a]][i], ...rows[BONES[b]][i]]);
   return BONES.map(name => rows[name]);
 })();
+/** Every joint that a part depends on. */
+export const BONE_JOINTS = NEEDS.map(row => [...new Set(row.flat())]);
+
+/**
+ * How each part may be drawn: 1 solid, only when all its joints were measured;
+ * 0.5 hatched; 0 not at all, because nobody knows where it is.
+ */
+export function supportOf(known, out = new Float32Array(BONES.length)) {
+  NEEDS.forEach(([place], i) => {
+    out[i] = BONE_JOINTS[i].every(j => known[j] === MEASURED) ? 1 : place.some(j => known[j] === MISSING) ? 0 : 0.5;
+  });
+  return out;
+}
 
 // ---- surface -------------------------------------------------------------------
 
@@ -308,45 +330,49 @@ export function bodyMesh(cell = 0.017) {
 
 // ---- posing ---------------------------------------------------------------------
 
-/** Turns joint positions into one rotation and origin per bone. */
+let rest;
+/**
+ * Turns joint positions into one rotation and origin per bone. Behind the joints
+ * p may carry four directions: the hinges of the left and right elbow and of the
+ * left and right knee. A straight limb does not show its own; without them it is
+ * swung there from the resting figure without turning about itself.
+ */
 function bonesOf(p) {
   const pelvis = middle(p[J.leftHip], p[J.rightHip]), chest = middle(p[J.leftShoulder], p[J.rightShoulder]), spine = sub(chest, pelvis);
   const rotation = new Array(BONES.length), origin = new Array(BONES.length), reach = new Float64Array(BONES.length).fill(1);
-  const set = (name, r, o, l) => { rotation[B[name]] = r; origin[B[name]] = o; if (l) reach[B[name]] = l; };
-  const pelvisFrame = frame(spine, sub(p[J.leftHip], p[J.rightHip])), chestFrame = frame(spine, sub(p[J.leftShoulder], p[J.rightShoulder]));
-  set('pelvis', pelvisFrame, pelvis);
-  set('chest', chestFrame, chest);
-  const face = unit(sub(p[J.nose], p[J.head]), chestFrame[0]), neck = unit(sub(p[J.head], chest), chestFrame[2]);
-  const crown = unit(sub(neck, scale(face, dot(neck, face))), chestFrame[2]);
-  set('head', [face, cross(crown, face), crown], p[J.head]);
-  // A hinge shows its axis only while it is bent; a straight limb borrows the
-  // direction of the part above it.
-  const hinged = (top, bend, end, parent, sign) => {
-    const a = unit(sub(bend, top)), b = unit(sub(end, bend)), axis = scale(cross(a, b), sign), bent = smooth(length(axis), 0.12, 0.45);
-    const inherited = parent[1], y = bent > 0 ? add(scale(unit(axis, inherited), bent), scale(inherited, 1 - bent)) : inherited;
-    return [frame(scale(a, -1), y), frame(scale(b, -1), y)];
-  };
+  const set = (bone, r, o, l) => { rotation[bone] = r; origin[bone] = o; if (l) reach[bone] = l; };
+  // The axes of a part if it had only moved along with the one before it.
+  const carried = (bone, before) => rest ? rest.rotation[bone].map(v => rest.rotation[before].reduce((sum, axis, k) => add(sum, scale(rotation[before][k], dot(v, axis))), [0, 0, 0])) : rotation[before];
+  set(B.pelvis, frame(spine, sub(p[J.leftHip], p[J.rightHip])), pelvis);
+  set(B.chest, frame(spine, sub(p[J.leftShoulder], p[J.rightShoulder])), chest);
+  const [ahead, , upwards] = rotation[B.chest], face = unit(sub(p[J.nose], p[J.head]), ahead), neck = unit(sub(p[J.head], chest), upwards);
+  const crown = unit(sub(neck, scale(face, dot(neck, face))), upwards);
+  set(B.head, [face, cross(crown, face), crown], p[J.head]);
   for (const [s, k] of [['L', 0], ['R', 1]]) {
-    const at = joint => p[joint + k];
-    const [upper, fore] = hinged(at(J.leftShoulder), at(J.leftElbow), at(J.leftWrist), chestFrame, -1);
-    set('upperArm' + s, upper, at(J.leftShoulder), length(sub(at(J.leftElbow), at(J.leftShoulder))));
-    set('forearm' + s, fore, at(J.leftElbow), length(sub(at(J.leftWrist), at(J.leftElbow))));
-    set('hand' + s, frame(sub(at(J.leftWrist), at(J.leftHand)), fore[1]), at(J.leftWrist));
-    const [thigh, shank] = hinged(at(J.leftHip), at(J.leftKnee), at(J.leftAnkle), pelvisFrame, 1);
-    set('thigh' + s, thigh, at(J.leftHip), length(sub(at(J.leftKnee), at(J.leftHip))));
-    set('shank' + s, shank, at(J.leftKnee), length(sub(at(J.leftAnkle), at(J.leftKnee))));
-    const toe = unit(sub(at(J.leftToe), at(J.leftHeel)), shank[0]);
-    const lift = unit(sub(shank[2], scale(toe, dot(shank[2], toe))), shank[2]);
-    set('foot' + s, [toe, cross(lift, toe), lift], at(J.leftAnkle));
+    const limb = (before, upper, lower, a, b, c, hinge) => {
+      const long = sub(a, b), along = unit(long), still = carried(B[upper + s], before), side = hinge ?? swing(still[2], along, still[1]), low = sub(b, c);
+      set(B[upper + s], frame(along, side), a, length(long));
+      set(B[lower + s], frame(low, side), b, length(low));
+      return rotation[B[lower + s]];
+    };
+    const wrist = p[J.leftWrist + k], ankle = p[J.leftAnkle + k];
+    const fore = limb(B.chest, 'upperArm', 'forearm', p[J.leftShoulder + k], p[J.leftElbow + k], wrist, p[JOINTS + k]), palm = unit(sub(wrist, p[J.leftHand + k]), fore[2]);
+    set(B['hand' + s], frame(palm, swing(fore[2], palm, fore[1])), wrist);
+    const shank = limb(B.pelvis, 'thigh', 'shank', p[J.leftHip + k], p[J.leftKnee + k], ankle, p[JOINTS + 2 + k]);
+    const toe = unit(sub(p[J.leftToe + k], p[J.leftHeel + k]), shank[0]), lift = unit(sub(shank[2], scale(toe, dot(shank[2], toe))), shank[2]);
+    set(B['foot' + s], [toe, cross(lift, toe), lift], ankle);
   }
-  for (const [helper, a, b] of HELPERS) {
-    rotation[helper] = halfway(rotation[a], rotation[b]);
-    origin[helper] = helper === B.waist ? middle(pelvis, chest) : origin[b];
-  }
+  for (const [helper, a, b] of HELPERS) set(helper, halfway(rotation[a], rotation[b], carried(b, a)), helper === B.waist ? middle(pelvis, chest) : origin[b]);
   return { rotation, origin, reach };
 }
 
-let rest;
+/** Where elbows and knees point in relaxed limbs: left and right elbow, left and right knee. */
+export function relaxedHinges(joints) {
+  rest ??= bonesOf(restingJoints());
+  const { rotation } = bonesOf(joints.slice(0, JOINTS));
+  return [B.upperArmL, B.upperArmR, B.thighL, B.thighR].map(bone => rotation[bone][1]);
+}
+
 /**
  * Fills out with one 3x4 matrix per bone (rows, 12 floats each) that carries the
  * resting surface to the given joints. joints[i] is [x, y, z].
@@ -368,4 +394,25 @@ export function poseBones(joints, out = new Float32Array(BONES.length * 12)) {
     }
   }
   return out;
+}
+
+// Joints that only turn a part: the joint they sit on and the part above it.
+const TURNING = [[J.nose, J.head, 'chest'], ...[['L', 0], ['R', 1]].flatMap(([s, k]) => [[J.leftHand + k, J.leftWrist + k, 'forearm' + s],
+  [J.leftHeel + k, J.leftAnkle + k, 'shank' + s], [J.leftToe + k, J.leftAnkle + k, 'shank' + s]])];
+
+/**
+ * Puts hands, feet and the nose where a relaxed body holds them when nobody saw
+ * them: the hand in line with the forearm, the foot square to the shank but not
+ * below the floor, the face ahead. Otherwise the part would fold or point at some
+ * place in the room.
+ */
+export function relax(joints, known) {
+  const missing = TURNING.filter(([j]) => known[j] === MISSING);
+  if (!missing.length) return;
+  const m = poseBones(joints), still = restingJoints();
+  for (const [j, on, part] of missing) {
+    const i = B[part] * 12, d = sub(still[j], still[on]), p = joints[on].map((v, row) => v + m[i + row * 4] * d[0] + m[i + row * 4 + 1] * d[1] + m[i + row * 4 + 2] * d[2]);
+    if (j >= J.leftHeel) p[2] = Math.max(p[2], Math.min(joints[on][2], still[j][2]));
+    joints[j] = p;
+  }
 }

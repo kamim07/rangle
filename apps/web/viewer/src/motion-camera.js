@@ -5,12 +5,15 @@ const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
 /**
  * Orbit around the figure: one finger or the mouse turns, two fingers or the
- * wheel zoom, two fingers or shift+drag move. azimuth 0 looks from +x.
+ * wheel zoom, two fingers or shift+drag move. azimuth 0 looks from +x. Unless the
+ * figure is captive, a plain wheel is left to the page around it, which scrolls;
+ * then zooming takes Ctrl or Cmd.
  */
 export class OrbitCamera {
-  constructor(element, onChange) {
+  constructor(element, onChange, captive = false) {
     this.element = element;
     this.onChange = onChange;
+    this.captive = captive;
     this.azimuth = 0.6;
     this.height = 0.22;
     /** 1 shows everything the movement reaches; smaller is closer. */
@@ -29,11 +32,18 @@ export class OrbitCamera {
     on('pointerdown', event => this.down(event));
     on('pointermove', event => this.move(event));
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) on(type, event => { this.pointers.delete(event.pointerId); });
-    on('wheel', event => { event.preventDefault(); this.zoom(Math.exp(clamp(event.deltaY, -120, 120) * 0.0016)); }, { passive: false });
+    on('wheel', event => {
+      if (!captive && !event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      // A pinch on a touchpad arrives as Ctrl and a wheel with small steps.
+      this.zoom(Math.exp(clamp(event.deltaY, -120, 120) * (event.ctrlKey && Math.abs(event.deltaY) < 30 ? 0.01 : 0.0016)));
+    }, { passive: false });
     on('contextmenu', event => event.preventDefault());
   }
   down(event) {
     this.element.setPointerCapture(event.pointerId);
+    // A finger that starts upwards or downwards may be about to scroll the page.
+    this.undecided = !this.captive && event.pointerType === 'touch' && !this.pointers.size;
     this.pointers.set(event.pointerId, [event.clientX, event.clientY]);
     this.glide = null;
   }
@@ -41,6 +51,8 @@ export class OrbitCamera {
     const before = this.pointers.get(event.pointerId);
     if (!before) return;
     const now = [event.clientX, event.clientY], size = Math.max(this.element.clientHeight, 200);
+    if (this.undecided && Math.abs(now[0] - before[0]) < 8) return;
+    this.undecided = false;
     if (this.pointers.size === 1) {
       const dx = (now[0] - before[0]) / size, dy = (now[1] - before[1]) / size;
       if (event.shiftKey || event.buttons === 2) this.slide(-dx, dy);

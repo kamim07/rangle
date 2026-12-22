@@ -31,6 +31,8 @@ void skin(out vec3 p, out vec3 n, out float support) {
 }
 `;
 
+// Parts that were not measured are hatched, never drawn like measured ones. The
+// support of a part comes from supportOf; it fades from one part to the next.
 const BODY = [`${COMMON}${SKIN}
 uniform mat4 view;
 out vec3 place; out vec3 facing; out vec2 look; out float support;
@@ -41,7 +43,6 @@ uniform vec3 eye; uniform vec3 left; uniform vec3 right; uniform vec3 base;
 out vec4 color;
 void main() {
   if (support < 0.25) discard;
-  // Parts filled in by estimation are hatched, never drawn like measured ones.
   bool guessed = support < 0.75;
   if (guessed && mod(gl_FragCoord.x + gl_FragCoord.y, 9.0) < 5.0) discard;
   vec3 n = normalize(facing), toEye = normalize(eye - place);
@@ -57,7 +58,8 @@ void main() {
 }`];
 
 // The shadow is the figure flattened onto the floor along the light, drawn into
-// a small picture whose value is the height of the part that casts it.
+// a small picture whose value is the height of the part that casts it. Parts high
+// above the floor cast a wider and paler shadow.
 const SHADOW = [`${COMMON}${SKIN}
 uniform vec3 area;
 out float high; out float support;
@@ -91,7 +93,6 @@ void main() {
   for (int x = -3; x <= 3; x++) for (int y = -3; y <= 3; y++) {
     vec2 o = vec2(x, y), s = textureLod(shadow, q + o * 0.0038, 1.0).rg;
     float w = exp(-dot(o, o) * 0.16);
-    // Parts high above the floor cast a wider and paler shadow.
     dark += w * s.r * mix(1.0, 0.45, s.g); total += w;
   }
   bool inside = all(greaterThan(q, vec2(0.01))) && all(lessThan(q, vec2(0.99)));
@@ -104,34 +105,68 @@ void main() {
 }`];
 
 const TRAIL = [`${COMMON}
-layout(location = 0) in vec3 from; layout(location = 1) in vec3 to; layout(location = 2) in vec2 corner; layout(location = 3) in float age;
+layout(location = 0) in vec3 from; layout(location = 1) in vec3 to; layout(location = 2) in vec2 corner; layout(location = 3) in vec2 mark;
 uniform mat4 view; uniform vec2 screen; uniform float wide;
-out float old; out float across;
+out float old; out float across; out float dash;
 void main() {
   vec4 a = view * vec4(from, 1.0), b = view * vec4(to, 1.0), p = corner.x < 0.5 ? a : b;
   vec2 d = (b.xy / b.w - a.xy / a.w) * screen, n = length(d) > 1e-4 ? normalize(vec2(-d.y, d.x)) : vec2(0.0, 1.0);
   p.xy += n * corner.y * wide / screen * p.w;
-  old = age; across = corner.y;
+  old = mark.x; dash = mark.y; across = corner.y;
   gl_Position = p;
 }`, `${COMMON}
-in float old; in float across;
+in float old; in float across; in float dash;
 uniform vec3 tint;
 out vec4 color;
-void main() { float a = (1.0 - old) * smoothstep(1.0, 0.55, abs(across)); color = vec4(tint * a, a); }`];
+void main() {
+  if (fract(dash) > 0.5) discard;
+  float a = (1.0 - old) * smoothstep(1.0, 0.55, abs(across));
+  color = vec4(tint * a, a);
+}`];
+/** Dashes and gaps of an estimated trail lie still in the room, each 4 cm long. */
+const DASHES = 1 / 0.08;
 
 const linear = hex => [1, 3, 5].map(i => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
 
+let able = false;
+/** Whether this browser can draw at all. The context it takes to find out is given back at once. */
+export function canDraw() {
+  if (able) return true;
+  const gl = document.createElement('canvas').getContext('webgl2');
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return able = !!gl;
+}
+
+/**
+ * Draws one figure. A graphics context costs memory and browsers allow only a few
+ * of them, so it is taken by open and given back by close; gl is null in between.
+ */
 export class FigureRenderer {
-  constructor(canvas) {
-    this.canvas = canvas;
-    const gl = this.gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'low-power', preserveDrawingBuffer: false });
+  /** onChange is called when the picture was lost and when it came back. */
+  constructor(onChange) {
+    this.onChange = onChange;
+    this.gl = null;
+    /** True while the browser has taken the context away. */
+    this.gone = false;
+    this.lost = event => { event.preventDefault(); this.gone = true; this.onChange(); };
+    this.back = () => { this.gone = false; this.build(); this.onChange(); };
+  }
+  /** Takes a canvas that never had a context; throws where there is none to be had. */
+  open(canvas) {
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'low-power', preserveDrawingBuffer: false });
     if (!gl) throw new Error('WebGL2 is not available');
+    Object.assign(this, { canvas, gl, gone: false });
     this.build();
     // Phones take the graphics memory away when the page is in the background.
-    this.lost = event => { event.preventDefault(); this.gone = true; };
-    this.back = () => { this.gone = false; this.build(); this.onRestored?.(); };
     canvas.addEventListener('webglcontextlost', this.lost);
     canvas.addEventListener('webglcontextrestored', this.back);
+  }
+  close() {
+    if (!this.gl) return;
+    this.canvas.removeEventListener('webglcontextlost', this.lost);
+    this.canvas.removeEventListener('webglcontextrestored', this.back);
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+    this.gl = null;
   }
 
   build() {
@@ -165,7 +200,7 @@ export class FigureRenderer {
     gl.bindVertexArray(this.ribbon);
     this.ribbonData = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.ribbonData);
-    [[0, 3, 0], [1, 3, 12], [2, 2, 24], [3, 1, 32]].forEach(([slot, size, offset]) => { gl.enableVertexAttribArray(slot); gl.vertexAttribPointer(slot, size, gl.FLOAT, false, 36, offset); });
+    [[0, 3, 0], [1, 3, 12], [2, 2, 24], [3, 2, 32]].forEach(([slot, size, offset]) => { gl.enableVertexAttribArray(slot); gl.vertexAttribPointer(slot, size, gl.FLOAT, false, 40, offset); });
     gl.bindVertexArray(null);
     this.shadowSize = 512;
     this.shadowMap = gl.createTexture();
@@ -208,10 +243,10 @@ export class FigureRenderer {
     return w / h;
   }
 
-  /** trails: [{ tint, points: [[x, y, z] | null, …] }], newest point last */
+  /** trails: [{ tint, points }] with the points of trailAt */
   draw({ camera, pose, known, centre, trails = [], colours }) {
     const gl = this.gl;
-    if (this.gone || gl.isContextLost()) return;
+    if (!gl || gl.isContextLost()) return;
     const aspect = this.resize(), { matrix, eye } = camera.matrices(aspect), area = [centre[0] - 0.25, centre[1] - 0.2, 2.1];
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -275,20 +310,15 @@ export class FigureRenderer {
       for (let i = 1; i < n; i++) {
         const a = points[i - 1], b = points[i];
         if (!a || !b) continue;
-        for (const [x, y] of [[0, -1], [0, 1], [1, -1], [1, -1], [0, 1], [1, 1]]) rows.push(...a, ...b, x, y, 1 - (i - 1 + x) / (n - 1));
+        const dashes = a[4] && b[4] ? 0 : DASHES;
+        for (const [x, y] of [[0, -1], [0, 1], [1, -1], [1, -1], [0, 1], [1, 1]]) rows.push(a[0], a[1], a[2], b[0], b[1], b[2], x, y, 1 - (i - 1 + x) / (n - 1), (x ? b : a)[3] * dashes);
       }
       if (!rows.length) continue;
       gl.uniform3fv(names.tint, [1, 3, 5].map(i => parseInt(tint.slice(i, i + 2), 16) / 255));
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(rows), gl.DYNAMIC_DRAW);
-      gl.drawArrays(gl.TRIANGLES, 0, rows.length / 9);
+      gl.drawArrays(gl.TRIANGLES, 0, rows.length / 10);
     }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-  }
-
-  dispose() {
-    this.canvas.removeEventListener('webglcontextlost', this.lost);
-    this.canvas.removeEventListener('webglcontextrestored', this.back);
-    this.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 }
