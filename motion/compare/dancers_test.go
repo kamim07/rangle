@@ -373,6 +373,33 @@ func straighten(side int, by float64) func(*motion.Pose, float64) {
 	}
 }
 
+// eachJoint alters every joint, given the middle of the hips.
+func eachJoint(alter func(p, hips vec, share float64) vec) func(*motion.Pose, float64) {
+	return func(p *motion.Pose, share float64) {
+		hips := vec(p[motion.LeftHip].Position).add(p[motion.RightHip].Position).mul(0.5)
+		for j := range p {
+			if p[j].State != motion.Missing {
+				p[j].Position = alter(p[j].Position, hips, share)
+			}
+		}
+	}
+}
+
+// sink takes the body down into the knees: the feet stay where they are.
+func sink(by float64) func(*motion.Pose, float64) {
+	return eachJoint(func(p, hips vec, share float64) vec {
+		return p.sub(vec{0, 0, by * share * min(max(p[2]-0.1, 0)/max(hips[2]-0.1, 0.1), 1)})
+	})
+}
+
+// twist turns the whole body to its left.
+func twist(degrees float64) func(*motion.Pose, float64) {
+	return eachJoint(func(p, hips vec, share float64) vec {
+		sin, cos := math.Sincos(degrees * share * math.Pi / 180)
+		return p.sub(hips).turned(sin, cos).add(hips)
+	})
+}
+
 // slowed plays a part of a movement slower.
 func slowed(m *motion.Motion, from, to, factor float64) *motion.Motion {
 	out := *m
@@ -481,10 +508,25 @@ func power(t *testing.T, kind string) {
 					}, straighten(side, by), func(d Difference) bool { return d.Measure == "bend" && d.Size < 0 || d.Measure == "place" })
 			}
 		}
+		there := func(p *pose) bool { return p.here() }
+		for _, by := range []float64{0.05, 0.1, 0.15, 0.2} {
+			try(fmt.Sprintf("body %2.0f cm lower", by*100), "body", motion.LeftHip, 1, func(p *pose) bool { return p.here() && p.hips[2] > 0.6 }, sink(by),
+				func(d Difference) bool { return d.Measure == "height" && d.Size < 0 })
+		}
+		for _, by := range []float64{15, 30, 45} {
+			try(fmt.Sprintf("body turned by %.0f degrees", by), "body", motion.LeftHip, 1, there, twist(by),
+				func(d Difference) bool { return d.Measure == "turn" && d.Size > 0 })
+		}
 		for _, lasting := range []float64{1, 2} {
 			for _, factor := range []float64{1.1, 1.2, 1.4} {
 				c := &tried(way{fmt.Sprintf("%.0f %% longer for a part of %.0f s", (factor-1)*100, lasting), k.way})[1]
-				from := 1 + random.Float64()*(k.y.Duration()-lasting-2)
+				// Within what both recordings have.
+				first, last := matched[0].time+1, matched[len(matched)-1].time-lasting-1
+				if last < first {
+					c.unseen++
+					continue
+				}
+				from := first + random.Float64()*(last-first)
 				r, err := Movements(k.x, slowed(k.y, from, from+lasting, factor))
 				if c.n++; err != nil {
 					continue
@@ -566,13 +608,19 @@ func TestDancersPace(t *testing.T) {
 // TestDancersSplice lets real learners leave something out or do something else:
 // a part of another performance of the same dancer, laid where this one stands.
 func TestDancersSplice(t *testing.T) {
+	for _, kind := range []string{"short", "mirror"} {
+		t.Run(kind, func(t *testing.T) { splice(t, kind) })
+	}
+}
+
+func splice(t *testing.T, kind string) {
 	type tally struct{ n, told, right, side, more, refused, same, note int }
-	all := takes(t, "short")
+	all := twins(t, kind)
 	const seconds = 2
 	count := map[string]*tally{}
 	for i := range all {
-		x, y := all[i].made["137"], all[i].made["248"]
-		if x == nil || y == nil || y.Duration() < 7 {
+		x, y := all[i].x, all[i].y
+		if kind == "short" && all[i].layouts != "137/248" || y.Duration() < 7 {
 			continue
 		}
 		base, err := Movements(x, y)
@@ -581,8 +629,9 @@ func TestDancersSplice(t *testing.T) {
 		}
 		var z *motion.Motion
 		for k := range all {
-			if o := &all[(i+k+1)%len(all)]; o.dancer == all[i].dancer && o.dance != all[i].dance && o.made["248"] != nil {
-				z = o.made["248"]
+			o := &all[(i+k+1)%len(all)]
+			if _, layout, _ := strings.Cut(all[i].layouts, "/"); o.dancer == all[i].dancer && o.dance != all[i].dance && (kind == "mirror" || o.made[layout] == o.y) {
+				z = o.y
 				break
 			}
 		}

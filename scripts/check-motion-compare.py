@@ -16,7 +16,7 @@ different performances differ as people do. There are four folders:
           has a picture rate of its own and counts from zero
 
   python3 scripts/check-motion-compare.py --work /tmp/motion-compare
-  go test ./motion/compare -run Dancers -v -timeout 2h -compare.dancers /tmp/motion-compare
+  go test ./motion/compare -run Dancers -v -timeout 6h -compare.dancers /tmp/motion-compare
 
 Movements that are already there are not computed again, so the script can be
 stopped and started. Needs Python with numpy, and Go. Nothing it writes belongs
