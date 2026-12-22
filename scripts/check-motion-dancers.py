@@ -418,6 +418,8 @@ def main():
         if max(misses.values()) > 10:
             return [{"name": name, "mode": "unusable"}]
         for layout, mode in itertools.product(sum(LAYOUTS.values(), []), ("alone", "clockless", "stated", "apart")):
+            if mode == "apart" and len(truth) < 9 * RATE:
+                continue  # too short for two recordings of 4 s after each other
             random, files = np.random.default_rng(sum(map(ord, name + layout))), []
             start, stop = alone(random, len(truth), len(layout), mode != "apart")
             clocks = np.random.default_rng(sum(map(ord, name + layout)) + 1)
