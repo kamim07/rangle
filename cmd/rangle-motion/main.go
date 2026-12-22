@@ -1,6 +1,7 @@
-// rangle-motion rebuilds a movement from joint tracks, inspects the two binary
-// formats, converts a movement for other tools, and offers the solver to other
-// applications over HTTP. It never connects to anything by itself.
+// rangle-motion rebuilds a movement from joint tracks, compares two movements,
+// inspects the two binary formats, converts a movement for other tools, and offers
+// the solver to other applications over HTTP. It never connects to anything by
+// itself.
 package main
 
 import (
@@ -22,6 +23,7 @@ const usage = `usage:
   rangle-motion solve [-stature metres] [-standard] [-partial] [-rate fps] -o movement.rgm track.rgk track.rgk [track.rgk ...]
   rangle-motion inspect file.rgm|file.rgk ...
   rangle-motion export -format csv|trc|bvh|vrma|glb|json movement.rgm > out
+  rangle-motion compare [-text] teacher.rgm learner.rgm
   rangle-motion serve [-listen 127.0.0.1:8095] [-parallel n]`
 
 func main() {
@@ -29,7 +31,7 @@ func main() {
 	if err := run(os.Args[1:], os.Stdout, logger); err != nil {
 		var refusal *motion.Problem
 		if errors.As(err, &refusal) {
-			logger.Error("movement could not be rebuilt", "code", refusal.Code, "message", refusal.Message)
+			logger.Error("the recordings cannot be used", "code", refusal.Code, "reason", refusal.Reason, "message", refusal.Message)
 		} else {
 			logger.Error("command failed", "error", err)
 		}
@@ -48,6 +50,8 @@ func run(args []string, out io.Writer, logger *slog.Logger) error {
 		return inspect(args[1:], out)
 	case "export":
 		return convert(args[1:], out)
+	case "compare":
+		return compareMovements(args[1:], out)
 	case "serve":
 		return serve(args[1:], logger)
 	}

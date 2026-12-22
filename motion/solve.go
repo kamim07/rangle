@@ -963,34 +963,23 @@ func build(poses [][Joints]vec3, states [][Joints]State, own lengths, options Op
 		for j := range Joints {
 			p[j] = place(poses[i][j])
 		}
+		if options.Standard {
+			m.Frames[i] = rebuilt(&p, &states[i], body, travel)
+			continue
+		}
 		q, known := figure(&p, &states[i], body)
 		if known[LeftHip] == Missing {
 			continue
 		}
-		shift := p[LeftHip].mid(p[RightHip]).mul(travel)
-		if options.Standard {
-			// Keep the height of the lower foot; hips follow the new leg length.
-			if z, ok := lowest(&p, &known); ok {
-				low, _ := lowest(&q, &known)
-				shift[2] = z*travel - low
-			}
-		} else {
-			// Spread the length corrections over all joints instead of the feet.
-			var sum vec3
-			n := 0.0
-			for j := range Joints {
-				if known[j] != Missing {
-					sum, n = sum.add(p[j].sub(q[j])), n+1
-				}
-			}
-			shift = sum.mul(1 / n)
-		}
-		shift[2] += soleHeight
+		// Spread the length corrections over all joints instead of the feet.
+		var sum vec3
+		n := 0.0
 		for j := range Joints {
 			if known[j] != Missing {
-				m.Frames[i][j] = Sample{Position: q[j].add(shift), State: known[j]}
+				sum, n = sum.add(p[j].sub(q[j])), n+1
 			}
 		}
+		m.Frames[i] = placed(&q, &known, sum.mul(1/n))
 	}
 	for c := range cameras {
 		back := cameras[c].r.transpose()
