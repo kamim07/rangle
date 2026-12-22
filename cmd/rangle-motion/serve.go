@@ -158,7 +158,8 @@ func invalid(message string) error {
 }
 
 // readRequest accepts multipart/form-data with two to six files named "track"
-// and the optional fields stature (metres), standard, partial and rate.
+// and the optional fields stature (metres), standard, partial, free_clocks and
+// rate.
 func readRequest(w http.ResponseWriter, r *http.Request) ([]*motion.Track, motion.Options, error) {
 	var options motion.Options
 	kind, parameters, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -216,6 +217,8 @@ func readRequest(w http.ResponseWriter, r *http.Request) ([]*motion.Track, motio
 			options.Standard, err = strconv.ParseBool(string(data))
 		case "partial":
 			options.Partial, err = strconv.ParseBool(string(data))
+		case "free_clocks":
+			options.FreeClocks, err = strconv.ParseBool(string(data))
 		default:
 			err = errors.New("unknown field")
 		}
