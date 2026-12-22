@@ -98,9 +98,10 @@ function checkLinks(motion) {
         sum += (from - to) * (from - to);
       }
       const length = Math.sqrt(sum), want = body[segment];
-      const bad = motion.standard ? Math.abs(length - want) > 0.003 :
-        length > want * 2.2 + 0.05 || (want * 0.3 - 0.03) > Math.max(length, 1e-6);
-      if (bad) fail('a segment length does not belong to a person');
+      // No distance between whole millimetres equals one of these limits, so
+      // every reader decides alike.
+      const likely = motion.standard ? Math.abs(length - want) <= 0.0031 : length <= want * 2.2 + 0.0501 && want * 0.3 - 0.0301 <= length;
+      if (!likely) fail('a segment length does not belong to a person');
     }
   }
 }
@@ -141,7 +142,10 @@ export function parseMotion(data) {
 }
 
 /** Half away from zero, like Go's math.Round. */
-const millimetres = metres => { const mm = metres * 1000; return Math.sign(mm) * Math.floor(Math.abs(mm) + 0.5); };
+const millimetres = metres => {
+  const size = Math.abs(metres * 1000), whole = Math.floor(size);
+  return Math.sign(metres) * (whole + (size - whole >= 0.5));
+};
 
 /** Writes the uncompressed file. */
 export function encodeMotion(motion) {
@@ -396,8 +400,8 @@ export function parseCompact(data) {
   }
   const decoder = new Decoder(bytes.subarray(at, end), CHANCES);
   decodeBody(decoder, motion, body, bytes[3] / 16000);
-  if (decoder.at > decoder.in.length + 4) fail('compact motion is cut short');
-  if (decoder.at < decoder.in.length) fail('compact motion has bytes left over');
+  // There is one proper ending, so nothing can be hidden behind the movement.
+  if (decoder.at !== decoder.in.length + 3 || decoder.code >= 0x1000000) fail('compact motion is cut short or has bytes left over');
   let present = false;
   for (let i = 0; i < motion.position.length; i++) if (!(Math.abs(millimetres(motion.position[i])) <= 32767)) fail('position is out of range');
   for (const s of motion.state) present ||= s !== MISSING;

@@ -2,7 +2,6 @@ package motion_test
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
@@ -352,17 +351,6 @@ func TestCompactRejectsBytesNobodyReads(t *testing.T) {
 		if _, err := motion.ParseCompact(reseal(longer)); !errors.Is(err, motion.ErrMotion) {
 			t.Errorf("accepted %d extra bytes: %v", len(extra), err)
 		}
-	}
-}
-
-func TestCompactJudgesPlacesInWholeMillimetres(t *testing.T) {
-	// The outermost joint decodes to 32.767203 m, which is 32767 mm and valid.
-	edge, err := base64.StdEncoding.DecodeString("tgAeHAIfA2HACmAJGgNQDzAPewLrBYAMMAcAEikIwgMAANAaAF8zUON7Caar62mLGps9W5ujENLe3JSKBeT7pDfbZovv2QQNiNqaaMhu1nMM6Ib7GKcriCHXLmnmvUBbJW4cUgy/O0y3iRwM1GOQhPmEHdzqyNvsAd9Ggh3Zo+FtiA==")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := motion.ParseCompact(edge); err != nil {
-		t.Error(err)
 	}
 }
 

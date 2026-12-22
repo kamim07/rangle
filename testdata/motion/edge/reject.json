@@ -1,0 +1,82 @@
+[
+  {
+    "file": "x-crc.rgm",
+    "breaks": "CRC-32"
+  },
+  {
+    "file": "x-end-4.rgm",
+    "breaks": "the decoder reads 4 bytes past the end"
+  },
+  {
+    "file": "x-end-2.rgm",
+    "breaks": "the decoder reads 2 bytes past the end"
+  },
+  {
+    "file": "x-tail.rgm",
+    "breaks": "three bytes behind the body, which change nothing in the movement"
+  },
+  {
+    "file": "x-last-byte.rgm",
+    "breaks": "another last byte with the same movement: code is not below 2^24"
+  },
+  {
+    "file": "x-varint-long.rgm",
+    "breaks": "frames = 30 written as 9E 00"
+  },
+  {
+    "file": "x-varint-5.rgm",
+    "breaks": "varint of 5 bytes"
+  },
+  {
+    "file": "x-flags.rgm",
+    "breaks": "unknown flag bit 1"
+  },
+  {
+    "file": "x-fps-0.rgm",
+    "breaks": "0 frames per second"
+  },
+  {
+    "file": "x-fps-241.rgm",
+    "breaks": "241 frames per second"
+  },
+  {
+    "file": "x-step-0.rgm",
+    "breaks": "step 0"
+  },
+  {
+    "file": "x-frames-1.rgm",
+    "breaks": "1 frame"
+  },
+  {
+    "file": "x-frames-1801.rgm",
+    "breaks": "1801 frames"
+  },
+  {
+    "file": "x-error.rgm",
+    "breaks": "claimed error 65536 mm"
+  },
+  {
+    "file": "x-percent.rgm",
+    "breaks": "101 percent"
+  },
+  {
+    "file": "x-length-0.rgm",
+    "breaks": "length of the face is zero"
+  },
+  {
+    "file": "x-forearm-long.rgm",
+    "breaks": "forearm of 0.6 m, limit 0.578 m"
+  },
+  {
+    "file": "x-forearm-short.rgm",
+    "breaks": "forearm of 0.04 m, limit 0.042 m"
+  },
+  {
+    "file": "x-no-joint.rgm",
+    "breaks": "no joint is present"
+  },
+  {
+    "file": "x-too-far.rgm",
+    "breaks": "x = 40 m"
+  }
+]

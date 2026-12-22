@@ -82,30 +82,19 @@ func (e *encoder) shift() {
 	e.low = e.low & 0x00ffffff << 8
 }
 
-// spareBytes is how far a decoder may read past the end, where it finds zeros.
-const spareBytes = 4
+// spareBytes is how far a decoder reads past the end, where it finds zeros.
+const spareBytes = 3
 
-// finish flushes only the bytes the decoder needs.
+// finish flushes only the bytes the decoder needs. Any value in [low, low+size)
+// decodes the same. Files end in one way only, so that no bytes can be hidden
+// there: with the one value whose last three bytes are zero and which lies less
+// than 2^24 above low. The three zeros are not written.
 func (e *encoder) finish() []byte {
-	// Any value in [low, low+size) decodes the same, so pick the one with the
-	// most trailing zero bytes.
-	for shift := 24; shift >= 0; shift -= 8 {
-		mask := uint64(1)<<shift - 1
-		if v := (e.low + mask) &^ mask; v < e.low+uint64(e.size) {
-			e.low = v
-			break
-		}
-	}
+	e.low = (e.low + 1<<24 - 1) &^ (1<<24 - 1)
 	for range 5 {
 		e.shift()
 	}
-	out := e.out
-	for range spareBytes {
-		if len(out) > 0 && out[len(out)-1] == 0 {
-			out = out[:len(out)-1]
-		}
-	}
-	return out
+	return e.out[:len(e.out)-spareBytes]
 }
 
 type decoder struct {
@@ -121,6 +110,9 @@ func newDecoder(in []byte) *decoder {
 	}
 	return d
 }
+
+// ended says whether nothing but the one proper ending follows.
+func (d *decoder) ended() bool { return d.at == len(d.in)+spareBytes && d.code < 1<<24 }
 
 func (d *decoder) next() byte {
 	if d.at < len(d.in) {

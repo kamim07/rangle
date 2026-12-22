@@ -11,13 +11,17 @@ Two binary formats, free to implement:
 
 Neither has a field for pictures, names, places or free text. That does **not** make the content anonymous: people can be recognised by how they move. Treat both as personal data.
 
-Reference implementations: Go (`internal/motion`) and JavaScript (`apps/web/viewer/src/motion-codec.js`). They must agree with the files in `testdata/motion`.
+Three readers exist: Go (`internal/motion`), JavaScript (`apps/web/viewer/src/motion-codec.js`) and Python (`clients/python/rgm.py`). The Python one was written from this text alone, without access to the other two. All must agree with the files in `testdata/motion` (section 7).
+
+This text specifies reading, because every valid file must mean the same to all readers. A writer runs the same steps with an encoder; section 4 says how it must end a file.
 
 ## 1. Conventions
 
-Integers and IEEE 754 floats are little-endian. `u8`, `u16`, `u32`, `i16` have their usual meaning. A `varint` is an unsigned LEB128 number: 7 bits per byte, least significant first, the high bit set on all bytes but the last, at most 4 bytes, and only the shortest spelling is valid. CRC-32 is the one of zip and PNG (polynomial `0xEDB88320` reflected, initial value and final xor `0xFFFFFFFF`).
+Integers and IEEE 754 floats are little-endian. `u8`, `u16`, `u32`, `i16` have their usual meaning. A `varint` is an unsigned LEB128 number: 7 bits per byte, least significant first, the high bit set on all bytes but the last; only the shortest spelling is valid. No permitted value needs more than 3 bytes. CRC-32 is the one of zip and PNG (polynomial `0xEDB88320` reflected, initial value and final xor `0xFFFFFFFF`).
 
-Space is measured in metres: right-handed, **z up, floor at z = 0**. The figure faces +x in the first frame; its left is +y. Left and right are always the person's own.
+Space is measured in metres: right-handed, **z up, floor at z = 0**. Left and right are always the person's own.
+
+A producer places the figure so that its feet stand at about z = 0 and so that in the first frame with both hips it faces +x, that is, its left hip lies in the direction of +y from its right hip. The origin on the floor is arbitrary but fixed within a file. Readers check none of this; joints may lie below the floor.
 
 ### Joints
 
@@ -29,7 +33,7 @@ Space is measured in metres: right-handed, **z up, floor at z = 0**. The figure 
 | 3 right shoulder | 8 left hand (base of the index finger) | 13 right knee | 18 left toe |
 | 4 left elbow | 9 right hand | 14 left ankle | 19 right toe |
 
-Every joint of every frame has a state: **missing** (no position), **estimated** (filled in from neighbouring frames) or **measured** (seen by two or more cameras). A viewer must not draw estimated joints like measured ones.
+Every joint of every frame has a state: **missing** (no position; a joint is *present* when it is not missing), **estimated** (filled in from neighbouring frames) or **measured** (seen by two or more cameras). A viewer must not draw estimated joints like measured ones.
 
 ### Segments and the standard body
 
@@ -62,21 +66,25 @@ For exchange between programs and for tests. Length is exactly `20 + 123 × fram
 | 8 | u16 | frames, 2–1800 |
 | 10 | u8 | joints per frame, always 20 |
 | 11 | u8 | flags; bit 0: standard body; other bits 0 |
-| 12 | f32 | frames per second, 1–240 |
-| 16 | u16 | typical position error the producer claims, millimetres |
+| 12 | f32 | frames per second (fps), 1–240; frame i is at i / fps seconds |
+| 16 | u16 | position error the producer expects for a typical measured joint, millimetres |
 | 18 | u8 | cameras used |
-| 19 | u8 | share of joints that were measured, percent, 0–100 |
+| 19 | u8 | share of measured joints among all joints of all frames, percent, 0–100, as stated by the producer; readers do not compare it with the bits |
 | 20 | i16 × 3 × 20 × frames | x, y, z in millimetres, frame by frame, joints in order |
 | 20 + 120 × frames | 3 bytes × frames | bit j (least significant first) set: joint j was measured; bits 20–23 zero |
 
-A missing joint is (−32768, −32768, −32768) with its bit clear. A joint with a position and a clear bit is estimated. Any other use of −32768 is an error. Rounding to millimetres is half away from zero.
+A missing joint is (−32768, −32768, −32768) with its bit clear. A joint with a position and a clear bit is estimated. Any other use of −32768 is an error.
+
+Metres become millimetres like this: `v = |x| × 1000` in double precision; round `v` to the nearest whole number, halves up; restore the sign.
 
 ### Checks every reader makes
 
-1. Header values and the total length are as above; at least one joint is present.
+1. Header values and the total length are as above; at least one joint in the whole file is present.
 2. For each frame and each row of the segment table (both sides where it says so) whose joints are all present, let `d` be the distance and `s` the standard length.
-   - standard body: `|d − s| ≤ 0.003`
-   - otherwise: `d ≤ 2.2 s + 0.05` and `0.3 s − 0.03 ≤ max(d, 0.000001)`
+   - standard body: `|d − s| ≤ 0.0031`
+   - otherwise: `0.3 s − 0.0301 ≤ d ≤ 2.2 s + 0.0501`
+
+   Coordinates are the whole millimetres of the file divided by 1000. No distance between whole millimetres equals one of these limits, so the last bit of a reader's arithmetic does not matter.
 
 A file that fails is rejected as a whole.
 
@@ -88,20 +96,20 @@ The form that is stored and sent. It starts with the byte `0xB6`.
 | --- | --- | --- |
 | 1 | u8 | `0xB6` |
 | 2 | u8 | flags as in the plain form |
-| 3 | u8 | frames per second, 1–240 |
+| 3 | u8 | frames per second, 1–240; a producer resamples to a whole number first |
 | 4 | u8 | step, in 1/16 mm, 1–255 |
 | 5 | varint | frames, 2–1800 |
 | 6 | varint | claimed error in millimetres, 0–65535 |
 | 7 | u8, u8 | cameras; measured percent, 0–100 |
-| 8 | u16 × 12 | segment lengths in 0.1 mm, not zero, in the order of the table; **only when the standard-body flag is clear** |
+| 8 | u16 × 12 | segment lengths in 0.1 mm, not zero, in the order of the table; the length in metres is `value / 10000` in double precision; **only when the standard-body flag is clear** |
 | 9 | bytes | body, range coded (section 4) |
 | last | u32 | CRC-32 of everything before it |
 
 A producer must decode its own output and must not release a file in which any joint has moved by more than the tolerance it promises. The reference encoder promises 2 mm for the decoded values; the rounding to whole millimetres that every reader applies afterwards can add up to 0.9 mm (half a millimetre per axis).
 
-The body is coded outwards from the hips (section 5), so a joint can only be stored when every joint between it and the hips is present in that frame. A producer drops a wrist whose elbow is missing, or fills in the elbow and marks it as estimated.
+The body is coded outwards from the hips (section 5), so a joint can only be placed when both hips and every joint between it and the hips are present in that frame; for head and arms these include both shoulders. A producer first fills in the joints between as estimated, or drops the ones that depend on them.
 
-A reader checks the CRC first, then decodes, then rounds the positions to millimetres and applies the checks of section 2. Rounded coordinates beyond ±32767 mm are an error. It also rejects a file whose decoder read more than 4 bytes past the end of the body, or left bytes of the body unread. A compact file has at least 14 bytes and should not be longer than 256 KiB.
+A reader checks the CRC first, then decodes, then rounds the positions to millimetres and applies the checks of section 2. After rounding, the coordinates of a present joint must lie within ±32767 mm; the computed places of missing joints are not checked. It rejects a file of more than 262,144 bytes, and one that does not end as section 4 says. No valid file has fewer than 14 bytes.
 
 ## 4. Range decoder
 
@@ -133,6 +141,10 @@ even():                                   an evenly likely bit, without a contex
     normalise
 ```
 
+**The end.** After the last decision `next()` must have been called exactly 3 times past the end of the body, and `code` must be below 2²⁴. Everything else is an error. For given decisions exactly one body fulfils this, so nothing can be hidden behind a movement.
+
+A writer keeps the interval `[low, low + size)` of a range coder. After the last decision it takes the smallest multiple of 2²⁴ that is not below `low` and writes it without its last three bytes, which are zero.
+
 ## 5. Body
 
 ### 5.1 States
@@ -153,6 +165,8 @@ for i = 2, 6, 10, … < frames:                visit(i, stride 2, level 2)
 for i = 1, 3, 5, … < frames:                 visit(i, stride 1, level 3)
 ```
 
+`visit` decodes one frame (section 5.5).
+
 ### 5.3 Prediction
 
 `predict(i, stride)` for a series of vectors whose earlier visited members are known. The sum is formed in the listed order, starting from zero. Offsets count strides.
@@ -172,13 +186,13 @@ for i = 1, 3, 5, … < frames:                 visit(i, stride 1, level 3)
 
 ### 5.4 Numbers
 
-Signed integers with an adaptive length. `size[level][group][expected][0…19]` and `top[0…20]` are contexts. Every number belongs to a slot with a memory `recent`, 0 at the start.
+Signed integers with an adaptive length. `longer[level][group][expected][0…19]` and `top[0…20]` are contexts, with levels 0–3, groups 0–4 and `expected` 0–9. Every number belongs to one of 60 slots with a memory `recent`, 0 at the start; the slots 3c + 2 of section 5.5 are not used.
 
 ```
 number(level, group, slot):
     expected = min(floor((recent[slot] + 4) / 8), 9)
     length = 0
-    while length < 20 and bit(size[level][group][expected][length]) = 1: length = length + 1
+    while length < 20 and bit(longer[level][group][expected][length]) = 1: length = length + 1
     recent[slot] = floor((2 × recent[slot] + 8 × length + 1) / 3)
     if length = 0: return 0
     value = 1
@@ -255,16 +269,25 @@ Length is exactly `40 + 104 × frames`.
 | 12 | u16 | frames, 15–1800 |
 | 14 | u8 | joints per frame, always 20 |
 | 15 | u8 | flags; bit 0: the up direction is known; other bits 0 |
-| 16 | f32 × 3 | up direction in camera axes (x right, y down, z forward), a unit vector; zeros exactly when the flag is clear |
-| 28 | f32 | uncertainty of the camera's clock, seconds, 0–1 |
-| 32 | f64 | time of the first frame in seconds, on a clock all cameras try to share, within ±10⁹. Seconds since 1970 are outside that range on purpose: a track must not say on which day somebody was recorded |
-| 40 | 104 bytes × frames | u32 microseconds since the first frame: 0 in the first, then rising by at least 1000, at most 30 s; then 20 × (u16 x, u16 y, u8 confidence) |
+| 16 | f32 × 3 | up direction in camera axes (x right, y down, z forward), length between 0.999 and 1.001; twelve zero bytes when the flag is clear |
+| 28 | f32 | standard deviation of the camera's clock error, seconds, 0–1 |
+| 32 | f64 | time of the first frame in seconds, on a clock all cameras try to share, within ±10⁹, may be negative. Seconds since 1970 are outside that range on purpose: a track must not say on which day somebody was recorded |
+| 40 | 104 bytes × frames | u32 microseconds since the first frame: 0 in the first, then rising by at least 1000 each time, never above 30,000,000; then 20 × (u16 x, u16 y, u8 confidence) |
 
-`x = u16 / 65535 × width`, `y = u16 / 65535 × height`, `confidence = u8 / 255`. A joint that was not seen has five zero bytes. The image must not be mirrored.
+`x = u16 / 65535 × width`, `y = u16 / 65535 × height`, `confidence = u8 / 255`; x runs to the right and y down from the top left corner, and 0 and 65535 are the outer edges of the image. The image must not be mirrored. A joint was not seen exactly when its confidence is 0; its x and y are then 0 as well.
+
+A reader rejects a file that breaks any rule of this section, including values that are not numbers.
 
 ## 7. Test files
 
-`testdata/motion/cases.json` lists compact files with the SHA-256 of the **plain form** that a correct reader produces from them. `track.json` and `track.rgk` are the same track as text and as RGK.
+All in `testdata/motion`.
+
+| Files | Use |
+| --- | --- |
+| `cases.json` and the `.rgm` files beside it | typical movements, with the SHA-256 of the **plain form** that a correct reader produces |
+| `edge/cases.json` | small files that each depend on one rule, with the same SHA-256 and a note on the rule |
+| `edge/reject.json` | files that every reader must reject, with the reason |
+| `track.rgk`, `track.json` | the same track as RGK and as text. `Time` is the start time plus microseconds / 10⁶; a joint that was not seen is all zeros |
 
 ## 8. Changes
 

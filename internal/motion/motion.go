@@ -31,8 +31,12 @@ const (
 
 	MaxMotionFrames = 1800
 	MaxMotionBytes  = motionHeaderBytes + MaxMotionFrames*motionFrameBytes
-	// standardTolerance covers rounding both ends of a link to a millimetre.
-	standardTolerance = 0.003
+	// Limits for the length of a link. The odd tenth of a millimetre keeps them
+	// away from every length that whole millimetres can form, so all readers
+	// decide alike whatever their last bit is.
+	standardTolerance = 0.0031 // rounding both ends to a millimetre
+	longestLink       = 0.0501
+	shortestLink      = 0.0301
 )
 
 var ErrMotion = errors.New("invalid motion file")
@@ -179,16 +183,15 @@ func ParseMotion(data []byte) (*Motion, error) {
 	if present == 0 {
 		return nil, motionError("no joint is present")
 	}
-	if worst, name := m.worstLink(); worst > 1 {
+	if name := m.unlikelyLink(); name != "" {
 		return nil, motionError("%s length does not belong to a person", name)
 	}
 	return m, nil
 }
 
-// worstLink compares every visible link with what is allowed; above 1 fails.
-func (m *Motion) worstLink() (float64, string) {
+// unlikelyLink names a visible link whose length no person has, if there is one.
+func (m *Motion) unlikelyLink() string {
 	body := bodyOf(StandardStature)
-	worst, name := 0.0, ""
 	for i := range m.Frames {
 		pose := &m.Frames[i]
 		for _, l := range links {
@@ -197,17 +200,15 @@ func (m *Motion) worstLink() (float64, string) {
 				continue
 			}
 			a, b := l.ends(func(j int) vec3 { return pose[j].Position })
-			d, want := a.distance(b), body[l.segment]
-			score := 0.0
+			d, usual := a.distance(b), body[l.segment]
+			likely := d <= 2.2*usual+longestLink && 0.3*usual-shortestLink <= d
 			if m.Standard {
-				score = math.Abs(d-want) / standardTolerance
-			} else {
-				score = max(d/(want*2.2+0.05), (want*0.3-0.03)/max(d, 1e-6))
+				likely = math.Abs(d-usual) <= standardTolerance
 			}
-			if score > worst {
-				worst, name = score, segments[l.segment].name
+			if !likely {
+				return segments[l.segment].name
 			}
 		}
 	}
-	return worst, name
+	return ""
 }

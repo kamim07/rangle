@@ -1,0 +1,154 @@
+[
+  {
+    "file": "frames-3.rgm",
+    "frames": 3,
+    "standard": true,
+    "raw_sha256": "6d2195fac0cc5f26210ec462d61ff19aa79bfc23a5e27303b5dd5e72cec39d48",
+    "bytes": 188,
+    "tests": "prediction with 3 to 8 frames, row 8 of the table"
+  },
+  {
+    "file": "frames-4.rgm",
+    "frames": 4,
+    "standard": true,
+    "raw_sha256": "7afca2ab6f91dbda3058560049ea6ea66b51d515f8a1fdb6f1ae3c95eb1d2b41",
+    "bytes": 237,
+    "tests": "prediction with 3 to 8 frames, row 8 of the table"
+  },
+  {
+    "file": "frames-5.rgm",
+    "frames": 5,
+    "standard": true,
+    "raw_sha256": "c37a9d6a71e8a227c31111eb890ffddcc0e033262f73281ea4c21ef92138b6f7",
+    "bytes": 292,
+    "tests": "prediction with 3 to 8 frames, row 8 of the table"
+  },
+  {
+    "file": "frames-6.rgm",
+    "frames": 6,
+    "standard": true,
+    "raw_sha256": "13bdfa0cbf9a9b5d6061c1774d3bf419be9807880ee7fd44cbeb09bc1824ac2f",
+    "bytes": 345,
+    "tests": "prediction with 3 to 8 frames, row 8 of the table"
+  },
+  {
+    "file": "frames-7.rgm",
+    "frames": 7,
+    "standard": true,
+    "raw_sha256": "27c09ed8b88454a407bd5b65f5916b6986cf11416c161537ceabdca4e6d13db4",
+    "bytes": 404,
+    "tests": "prediction with 3 to 8 frames, row 8 of the table"
+  },
+  {
+    "file": "frames-8.rgm",
+    "frames": 8,
+    "standard": true,
+    "raw_sha256": "dc0dcdf406045628a4ef3f05b80b19232678c2e0e7d7fc3aa7b1a837a7fa17bc",
+    "bytes": 447,
+    "tests": "prediction with 3 to 8 frames, row 8 of the table"
+  },
+  {
+    "file": "holes.rgm",
+    "frames": 41,
+    "standard": false,
+    "raw_sha256": "629169d9c135ef44339ebafddcd1c3d65d77162d83320e765ac05fba6850d8b4",
+    "bytes": 1207,
+    "tests": "every joint missing or estimated at random: missing parents, one hip or shoulder missing, estimated after missing, estimated in frame 0"
+  },
+  {
+    "file": "far-always.rgm",
+    "frames": 20,
+    "standard": true,
+    "raw_sha256": "4cf497e2d0a43bb53076cc7873e53ebb7a5efbedf264c35854187075b44ea356",
+    "bytes": 1134,
+    "tests": "axis codes 6 and 7, probability limit 200"
+  },
+  {
+    "file": "long-numbers.rgm",
+    "frames": 20,
+    "standard": true,
+    "raw_sha256": "fd68c2be82f9d0a34a5e34a6b0f10abf1b2d167809a0ad85696d802ac074f21d",
+    "bytes": 1911,
+    "tests": "numbers of 9 to 20 binary digits, expected = 9"
+  },
+  {
+    "file": "many-frames.rgm",
+    "frames": 1800,
+    "standard": true,
+    "raw_sha256": "aa3bcd2d95ef0948b2228cb4d9106e31347828dca3f59f8d96f2fc8b300d03db",
+    "bytes": 130,
+    "tests": "varints of 2 and 3 bytes"
+  },
+  {
+    "file": "frames-200.rgm",
+    "frames": 200,
+    "standard": false,
+    "raw_sha256": "ae0b16e46ef9b88678c0d0b891dd748dd7a2a176704a2d502a34ee1a22845c0f",
+    "bytes": 6807,
+    "tests": "varints of 2 bytes"
+  },
+  {
+    "file": "opposite.rgm",
+    "frames": 9,
+    "standard": true,
+    "raw_sha256": "7071cab5b12e2d361a7f5725dddfc2117ca752b3af675a17078a31570c420cfa",
+    "bytes": 71,
+    "tests": "mean of two opposite directions is zero: unit() falls back to (0, 0, 1)"
+  },
+  {
+    "file": "negative-half.rgm",
+    "frames": 2,
+    "standard": false,
+    "raw_sha256": "76338272d53de0d76758356217a064137182ef891c6e7080e64adac46efbb745",
+    "bytes": 58,
+    "tests": "-0.5 mm becomes -1 mm"
+  },
+  {
+    "file": "edge.rgm",
+    "frames": 2,
+    "standard": false,
+    "raw_sha256": "b1842d5a1e6d7d10af80870075a151cd3d6cbab75f7b7181e7b56ac11dde86d0",
+    "bytes": 62,
+    "tests": "x = 32.7671875 m: 32767 mm after rounding, but beyond 32.767 m before"
+  },
+  {
+    "file": "missing-too-far.rgm",
+    "frames": 2,
+    "standard": false,
+    "raw_sha256": "40a9857fe28d1b4c1c74116a0e514325077da4635843587da2859f6db2bb4599",
+    "bytes": 49,
+    "tests": "missing wrists are computed at z > 32.767 m, all present joints lie below; forearm length 6 m is never checked"
+  },
+  {
+    "file": "end-zero.rgm",
+    "frames": 30,
+    "standard": true,
+    "raw_sha256": "4401723cc106fc412f03f5da1f7b4446aab52b42ea1381e6e5d9349a5d60fd03",
+    "bytes": 29,
+    "tests": "the decoder reads 3 bytes past the end and the last byte of the body is 0"
+  },
+  {
+    "file": "length-last-bit.rgm",
+    "frames": 2,
+    "standard": false,
+    "raw_sha256": "619f292e41eab50c4d91992723d73a01caa5e5d658c9f6a5c5f8d227bba3f2a3",
+    "bytes": 57,
+    "tests": "length u16 / 10000; u16 * 0.0001 gives another heel"
+  },
+  {
+    "file": "divide-by-length.rgm",
+    "frames": 2,
+    "standard": false,
+    "raw_sha256": "05dec9d61755c3e809d7a91ba3c0375e934cf6442a626a12e88472d949bcd75d",
+    "bytes": 68,
+    "tests": "unit(): v / n; v * (1 / n) gives another joint"
+  },
+  {
+    "file": "order-of-sum.rgm",
+    "frames": 2,
+    "standard": false,
+    "raw_sha256": "bfaac5b56986e69632702ea20aafe4629d779a6f03bfdf1a0bba552946e1e8fe",
+    "bytes": 66,
+    "tests": "v . w: (v0 w0 + v1 w1) + v2 w2; another order gives another knee"
+  }
+]

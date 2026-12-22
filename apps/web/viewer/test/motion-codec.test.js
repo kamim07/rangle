@@ -24,6 +24,18 @@ test('decodes every shared file to the same millimetres as Go', async () => {
   }
 });
 
+test('keeps every rule that a single file depends on', async () => {
+  const list = async name => JSON.parse(await readFile(new URL(`edge/${name}`, folder), 'utf8'));
+  for (const row of await list('cases.json')) {
+    const raw = encodeMotion(parseCompact(await read(`edge/${row.file}`)));
+    assert.equal(createHash('sha256').update(raw).digest('hex'), row.raw_sha256, `${row.file}: ${row.tests}`);
+  }
+  for (const row of await list('reject.json')) {
+    const bytes = await read(`edge/${row.file}`);
+    assert.throws(() => parseCompact(bytes), MotionError, `${row.file}: ${row.breaks}`);
+  }
+});
+
 test('refuses damaged, shortened and resealed files without hanging', async () => {
   const compact = await read(cases[0].file);
   for (let i = 0; i < compact.length; i += 7) {
@@ -55,12 +67,6 @@ test('refuses damaged, shortened and resealed files without hanging', async () =
   const wordy = new Uint8Array([...compact.subarray(0, 4), compact[4] | 0x80, 0, ...compact.subarray(5)]);
   new DataView(wordy.buffer).setUint32(wordy.length - 4, crc32(wordy.subarray(0, -4)), true);
   assert.throws(() => parseCompact(wordy), /out of range/);
-});
-
-test('judges the outermost place in whole millimetres, as Go does', () => {
-  // The outermost joint decodes to 32.767203 m, which is 32767 mm and valid.
-  const edge = new Uint8Array(Buffer.from('tgAeHAIfA2HACmAJGgNQDzAPewLrBYAMMAcAEikIwgMAANAaAF8zUON7Caar62mLGps9W5ujENLe3JSKBeT7pDfbZovv2QQNiNqaaMhu1nMM6Ib7GKcriCHXLmnmvUBbJW4cUgy/O0y3iRwM1GOQhPmEHdzqyNvsAd9Ggh3Zo+FtiA==', 'base64'));
-  assert.ok(Math.max(...parseCompact(edge).position.map(Math.abs)) > 32.767);
 });
 
 test('an uncompressed file has no room for anything else', async () => {

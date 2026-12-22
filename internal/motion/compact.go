@@ -544,11 +544,8 @@ func ParseCompact(data []byte) (*Motion, error) {
 	}
 	d := newDecoder(rest)
 	m.Frames = transcode(reading{d}, int(frames), &body, float64(units)/16000, nil)
-	if d.at > len(rest)+spareBytes {
-		return nil, motionError("compact motion is cut short")
-	}
-	if d.at < len(rest) {
-		return nil, motionError("compact motion has bytes left over")
+	if !d.ended() {
+		return nil, motionError("compact motion is cut short or has bytes left over")
 	}
 	for i := range m.Frames {
 		for j := range Joints {

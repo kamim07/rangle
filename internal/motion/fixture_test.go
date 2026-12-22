@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -69,9 +70,65 @@ func TestSharedFixtures(t *testing.T) {
 	}
 }
 
+// TestRulesOneByOne reads files that each depend on one rule of the text. They
+// were made with a writer built from the text alone.
+func TestRulesOneByOne(t *testing.T) {
+	folder := filepath.Join(fixtures, "edge")
+	load := func(name string, rows any) {
+		data, err := os.ReadFile(filepath.Join(folder, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) []byte {
+		data, err := os.ReadFile(filepath.Join(folder, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	var good []struct {
+		fixture
+		Tests string `json:"tests"`
+	}
+	load("cases.json", &good)
+	for _, c := range good {
+		m, err := motion.ParseCompact(read(c.File))
+		if err != nil {
+			t.Errorf("%s (%s): %v", c.File, c.Tests, err)
+			continue
+		}
+		if raw, err := m.AppendBinary(nil); err != nil || sum(raw) != c.RawSHA256 {
+			t.Errorf("%s reads differently (%s): %v", c.File, c.Tests, err)
+		}
+	}
+	var bad []struct{ File, Breaks string }
+	load("reject.json", &bad)
+	for _, c := range bad {
+		if _, err := motion.ParseCompact(read(c.File)); !errors.Is(err, motion.ErrMotion) {
+			t.Errorf("%s was accepted (%s): %v", c.File, c.Breaks, err)
+		}
+	}
+	if len(good) < 15 || len(bad) < 15 {
+		t.Error("files are missing")
+	}
+}
+
 func writeFixtures(t *testing.T, index string) {
 	var rows []fixture
 	add := func(name string, m *motion.Motion, tolerance float64) {
+		measured := 0
+		for i := range m.Frames {
+			for _, s := range m.Frames[i] {
+				if s.State == motion.Measured {
+					measured++
+				}
+			}
+		}
+		m.MeasuredPercent = measured * 100 / (len(m.Frames) * motion.Joints)
 		compact, err := m.Compact(tolerance)
 		if err != nil {
 			t.Fatal(name, err)
