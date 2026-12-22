@@ -161,30 +161,27 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 // somebody else is left out when the others agree without it.
 func placement(ctx context.Context, views []*view, times []float64, stature float64) (*adjustment, []*view, error) {
 	p := &placer{ctx: ctx, views: views, busy: busiest(views, times), stature: stature}
-	labels := remember(views)
+	named := remember(views)
 	best, cost, err := p.place()
 	odd := -1
 	if err == nil {
 		odd = best.oddOne()
 	}
 	if len(views) >= 3 && (err != nil || odd >= 0 || p.poor(cost)) {
-		// Whatever is wrong with one phone, the others fit without it.
-		labels.restore()
+		// Perhaps something is wrong with one phone, and the others fit without
+		// it. If not, every picture may simply be of poor quality, and the final
+		// judgement is about the error that remains.
+		settled := remember(views)
+		named.restore()
 		if a, rest := p.withoutOne(odd); a != nil {
-			p.views, best, err = rest, a, nil
-			best, cost = p.settle(a, a.cost(a.cameras, a.points), false)
+			p.views, err = rest, nil
+			best, _ = p.settle(a, a.cost(a.cameras, a.points), false)
+		} else if settled.restore(); err == nil {
+			best, _ = p.settle(best, cost, false)
 		}
 	}
-	switch {
-	case err != nil:
-		return nil, nil, err
-	case p.poor(cost):
-		return nil, nil, problem(CodeFit, disagreeing)
-	}
-	return best, p.views, nil
+	return best, p.views, err
 }
-
-const disagreeing = "カメラ同士の見え方が一致しません。途中で端末が動いたか、別の人を追っています"
 
 // placer compares placements that differ in which sides are exchanged.
 type placer struct {
@@ -940,7 +937,7 @@ const soleHeight = 0.02
 func accept(r *Report, fits [][]float64, covered int) error {
 	for c := range r.Cameras {
 		if len(fits[c]) == 0 || !(r.Cameras[c].FitPixels <= maxFit) {
-			return problem(CodeFit, disagreeing)
+			return problem(CodeFit, "カメラ同士の見え方が一致しません。途中で端末が動いたか、別の人を追っています")
 		}
 	}
 	if covered < minMeasured {
