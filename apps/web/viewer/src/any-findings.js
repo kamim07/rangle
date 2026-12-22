@@ -29,11 +29,25 @@ export function tempoWords(speech, { percent, wait }) {
   return speech.say(percent > 0 ? 'tempo.faster' : 'tempo.slower', { percent: speech.percent(Math.abs(percent)) });
 }
 
+/** One sentence for the pace that the learner keeps all along. */
+export const paceWords = (speech, { percent }) => speech.say(percent > 0 ? 'tempo.allFaster' : 'tempo.allSlower', { percent: speech.percent(Math.abs(percent)) });
+
+/** One sentence for something that only one of the two does. rates are the frames per second of the example and of the learner. */
+export const onlyWords = (speech, { example, frames }, rates) => speech.say(example ? 'pair.onlyExample' : 'pair.onlyAttempt', { seconds: speech.seconds(frames / rates[example ? 0 : 1]) });
+
 /** When it happens, in the time of the learner. rate is the frames per second of that movement. */
 export function timeWords(speech, { from, to }, matched, rate) {
   const [first, last] = [from, to].map(step => speech.seconds(matched[step][1] / rate));
   return first === last ? speech.say('time.at', { from: first }) : speech.say('time.span', { from: first, to: last });
 }
 
-/** Names of the joints of which not even half could be compared. */
-export const unseenJoints = (speech, limits) => limits.filter(({ percent }) => percent < 50).map(({ joint }) => speech.joint(jointNumber(joint)));
+/**
+ * The joints that were compared for less than half of the time, in two lists.
+ * hardly has those of arms and legs with their share of the time: whoever looks
+ * for a difference there has to know that silence means nothing. ends are head,
+ * hands and feet, which many detectors never report.
+ */
+export function unseenJoints(speech, limits) {
+  const low = limits.filter(({ percent }) => percent < 50), isEnd = ({ joint }) => /head|nose|hand|heel|toe/.test(joint), name = ({ joint }) => speech.joint(jointNumber(joint));
+  return { hardly: low.filter(one => !isEnd(one)).map(one => `${name(one)} (${speech.percent(one.percent)})`), ends: low.filter(isEnd).map(name) };
+}

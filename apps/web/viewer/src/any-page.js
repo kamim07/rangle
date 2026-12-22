@@ -1,6 +1,6 @@
 import { BODIES, drawMirror, drawPhones, sign, thumbnail } from './any-draw.js';
 import { AnyEngine } from './any-engine.js';
-import { differenceWords, tempoWords, timeWords, unseenJoints } from './any-findings.js';
+import { differenceWords, onlyWords, paceWords, tempoWords, timeWords, unseenJoints } from './any-findings.js';
 import { Marks } from './any-marks.js';
 import { parseMovement, readFile, readText } from './any-pack.js';
 import { nextMinute, Recorder } from './any-record.js';
@@ -568,25 +568,34 @@ const row = (about, time, ...lines) => {
 function sendWords() { say($('pair-send-text'), t(shown.marks.length ? 'mark.send' : 'view.send')); }
 
 function drawPair() {
-  const [first, second] = shown.movements, { refused, matched, turns, findings = [], tempo = [], limits = [], notes = [] } = shown.comparison, rate = second.motion.frameRate, before = player?.finding;
-  for (const id of ['pair-player', 'pair-marks', 'pair-found', 'pair-tempo', 'pair-send', 'pair-save']) $(id).hidden = !!refused;
+  const [first, second] = shown.movements, { refused, matched, turns, findings = [], pace, tempo = [], only = [], limits = [], notes = [] } = shown.comparison, rate = second.motion.frameRate, before = player?.finding;
+  for (const id of ['pair-player', 'pair-marks', 'pair-found', 'pair-only', 'pair-tempo', 'pair-send', 'pair-save']) $(id).hidden = !!refused;
   $('pair-refused').hidden = !refused;
   for (const node of document.querySelectorAll('.one-history')) node.hidden = location.hash.length < 2;
   if (refused) {
     $('pair-notes').replaceChildren();
-    say($('pair-unseen'), '');
+    for (const id of ['pair-hardly', 'pair-unseen']) $(id).hidden = true;
     return say($('pair-why'), speech.sorry(refused));
   }
   looked = [];
   $('pair-list').replaceChildren(...findings.map(finding => row(finding, timeWords(speech, finding, matched, rate), ...finding.differences.map(one => differenceWords(speech, one)).flatMap(({ text, limit }) => [make('b', { textContent: text }), make('small', { textContent: limit })]))));
   $('tempo-list').replaceChildren(...tempo.map(part => row(part, timeWords(speech, part, matched, rate), make('b', { textContent: tempoWords(speech, part) }))));
+  $('only-list').replaceChildren(...only.map(part => row(part, timeWords(speech, part, matched, rate), make('b', { textContent: onlyWords(speech, part, [first.motion.frameRate, rate]) }))));
   $('pair-none').hidden = findings.length > 0;
-  $('pair-judge').hidden = !findings.length && !tempo.length;
-  $('pair-tempo').hidden = !tempo.length;
-  $('pair-notes').replaceChildren(...notes.filter(note => note === 'part_only').map(note => `reason.${note}`).filter(key => speech.has(key)).map(key => make('li', { className: 'card', textContent: t(key) })));
-  const unseen = unseenJoints(speech, limits);
-  $('pair-unseen').hidden = !unseen.length;
-  say($('pair-unseen'), unseen.length ? t('pair.unseen', { joints: speech.list(unseen) }) : '');
+  // To have found nothing says little when little was compared.
+  say($('pair-none'), t(notes.includes('little_compared') ? 'reason.little_compared' : only.length || notes.includes('part_only') ? 'pair.noneBoth' : 'pair.none'));
+  $('pair-judge').hidden = !findings.length && !tempo.length && !only.length && !pace;
+  $('pair-only').hidden = !only.length;
+  $('pair-tempo').hidden = !tempo.length && !pace;
+  $('pair-pace').hidden = !pace;
+  say($('pair-pace'), pace ? paceWords(speech, pace) : '');
+  $('pair-parts').hidden = !pace || !tempo.length;
+  $('pair-notes').replaceChildren(...notes.filter(note => ['part_only', 'body_unseen'].includes(note)).map(note => `reason.${note}`).filter(key => speech.has(key)).map(key => make('li', { className: 'card', textContent: t(key) })));
+  const { hardly, ends } = unseenJoints(speech, limits);
+  for (const [id, key, joints] of [['pair-hardly', 'pair.hardly', hardly], ['pair-unseen', 'pair.unseen', ends]]) {
+    $(id).hidden = !joints.length;
+    say($(id), joints.length ? t(key, { joints: speech.list(joints) }) : '');
+  }
   if (!player) {
     player = new PairPlayer($('pair-player'), { words: speech.player(true) });
     watch('pair');

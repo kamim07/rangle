@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { AnyEngine, comparisonOf, jointNumber } from '../src/any-engine.js';
-import { differenceKey, differenceWords, tempoWords, timeWords, unseenJoints } from '../src/any-findings.js';
+import { differenceKey, differenceWords, onlyWords, paceWords, tempoWords, timeWords, unseenJoints } from '../src/any-findings.js';
 import { Speech } from '../src/any-words.js';
 import { EngineError } from '../src/engine.js';
 
@@ -49,7 +49,28 @@ test('every direction of every measure has its own words', () => {
     // The size is never negative: the words say which way.
     assert.doesNotMatch(differenceWords(en, { limit: 50, ...difference }).text, /-\d/);
   }
-  assert.deepEqual(unseenJoints(en, [{ joint: 'left_hand', percent: 20 }, { joint: 'head', percent: 90 }]), ['Left hand']);
+});
+
+test('what is silent is named: arms and legs with their share of the time, hands and feet apart', () => {
+  const limits = [{ joint: 'left_hand', percent: 0 }, { joint: 'head', percent: 90 }, { joint: 'left_elbow', percent: 23 }, { joint: 'right_elbow', percent: 50 }, { joint: 'right_toe', percent: 0 }];
+  const { hardly, ends } = unseenJoints(en, limits);
+  assert.deepEqual([hardly.map(text => text.replace(/\s/g, ' ')), ends], [['Left elbow (23%)'], ['Left hand', 'Right toes']]);
+  assert.deepEqual(unseenJoints(ja, []), { hardly: [], ends: [] });
+});
+
+test('what only one of the two does is found among the steps, and so is the pace', () => {
+  // The learner leaves out ten frames after the third, and does ten of its own at the end.
+  const matches = [...Array.from({ length: 13 }, (_, i) => [i, Math.min(i, 2)]), ...Array.from({ length: 13 }, (_, i) => [Math.min(13 + i, 15), 3 + i])];
+  const { only, pace } = comparisonOf({ matches, turns: matches.map(() => 0), findings: [], tempo: [], limits: [], notes: [], pace: { percent: -60, limit: 5 },
+    only: [{ teacher: [2, 12], learner: [2, 2] }, { teacher: [15, 15], learner: [5, 15] }] });
+  assert.deepEqual(only, [{ from: 2, to: 12, example: true, frames: 10 }, { from: 15, to: 25, example: false, frames: 10 }]);
+  assert.deepEqual(only.map(part => onlyWords(en, part, [10, 20]).replace(/\s/g, ' ')), ['Only in the example, for 1.0 s', 'Only in the movement to compare, for 0.5 s']);
+  assert.equal(timeWords(en, only[0], matches, 20).replace(/\s/g, ' '), 'At 0.1 s');
+  assert.equal(paceWords(en, pace).replace(/\s/g, ' '), 'All of it is 60% slower');
+  assert.equal(paceWords(ja, { percent: 25 }), '全体に25%速い');
+  // A solver of an older version tells neither.
+  const { only: none, pace: unknown } = comparisonOf({ matches: [[0, 0]], turns: [0], findings: [], tempo: [], limits: [], notes: [] });
+  assert.deepEqual([none, unknown], [[], null]);
 });
 
 test('the solver is asked for the standard body, and for a mirror or free clocks', async () => {

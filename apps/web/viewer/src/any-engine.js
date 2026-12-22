@@ -51,16 +51,18 @@ export class AnyEngine {
  * A comparison as PairPlayer needs it. That counts in steps, one for each matched
  * pair of frames, and the solver in frames of either movement.
  */
-export function comparisonOf({ matches, turns, findings, tempo, limits, notes }) {
+export function comparisonOf({ matches, turns, findings, pace = null, tempo, only = [], limits, notes }) {
   const step = ([example, attempt], last = false) => {
     const fits = matches.map(([a, b]) => Math.abs(a - example) + Math.abs(b - attempt)), least = Math.min(...fits);
     return last ? fits.lastIndexOf(least) : fits.indexOf(least);
   };
   const stretch = ({ teacher, learner }) => ({ from: step([teacher[0], learner[0]]), to: step([teacher[1], learner[1]], true) });
   return {
-    matched: matches, turns, limits, notes,
+    matched: matches, turns, pace, limits, notes,
     // The first difference of a finding is the clearest one.
     findings: findings.map(finding => ({ ...stretch(finding), at: step(finding.at), limb: finding.limb, joint: jointNumber(finding.differences[0].joint), differences: finding.differences })),
     tempo: tempo.map(part => ({ ...stretch(part), percent: part.percent, limit: part.limit, wait: part.wait ?? 0 })),
+    // Whoever does not do it stays at one frame meanwhile.
+    only: only.map(part => { const example = part.teacher[1] > part.teacher[0], [from, to] = example ? part.teacher : part.learner; return { ...stretch(part), example, frames: to - from }; }),
   };
 }

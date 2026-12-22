@@ -13,6 +13,8 @@ import { placesAt, prepare, sampleAt } from './motion-pose.js';
 
 /** Steps on either side that times are averaged over, and seconds for the way over the floor and for the turn. */
 const TIMES = 3, PLACES = 0.08, TURNS = 0.25;
+/** Seconds from which on the teacher does something alone, while the learner stands still in the list. */
+const ALONE = 0.5;
 /** The middle of both hips, which has no number of its own in the files. */
 export const HIPS = JOINTS;
 
@@ -62,8 +64,14 @@ export class Match {
     this.times = [this.teacher, this.learner].map(({ motion }, k) => steadied(matched.map(pair => pair[k] / motion.frameRate), TIMES));
     const [there, here] = this.times;
     let at = 0;
-    // The clock is the learner's. Should the learner stand still in the list, the teacher goes on a little faster.
-    this.at = here.map((t, i) => at += i ? Math.max(t - here[i - 1], (there[i] - there[i - 1]) / 5) : 0);
+    // The clock is the learner's. Should the learner stand still in the list, the teacher goes on a little
+    // faster, but at its own speed when that lasts: it is something to look at that only the teacher does.
+    const alone = matched.map(() => false);
+    for (let from = 0, to; from < matched.length; from = to) {
+      for (to = from + 1; to < matched.length && matched[to][1] === matched[from][1];) to++;
+      if (matched[to - 1][0] - matched[from][0] > ALONE * teacher.frameRate) alone.fill(true, from + 1, to);
+    }
+    this.at = here.map((t, i) => at += i ? Math.max(t - here[i - 1], (there[i] - there[i - 1]) / (alone[i] ? 1 : 5)) : 0);
     this.duration = at;
     this.lay(turns);
     this.room = this.both();
