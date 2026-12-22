@@ -22,6 +22,7 @@ import (
 	"syscall/js"
 
 	"github.com/Hosi121/rangle/motion"
+	"github.com/Hosi121/rangle/motion/compare"
 	"github.com/Hosi121/rangle/motion/export"
 )
 
@@ -30,6 +31,7 @@ func main() {
 		"solve":   offer(solve),
 		"export":  offer(convert),
 		"inspect": offer(inspect),
+		"compare": offer(contrast),
 	}))
 	select {}
 }
@@ -134,6 +136,23 @@ func inspect(files [][]byte, _ string) ([]byte, any, error) {
 	}
 	summary, err := motion.Inspect(files[0])
 	return nil, summary, err
+}
+
+// contrast takes the movement of a teacher and the one of a learner.
+func contrast(files [][]byte, _ string) ([]byte, any, error) {
+	teacher, err := movement(files, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	learner, err := movement(files, 1)
+	if err != nil {
+		return nil, nil, err
+	}
+	result, err := compare.Movements(teacher, learner)
+	if err != nil {
+		return nil, nil, err // a nil pointer would become the JSON "null"
+	}
+	return nil, result, nil
 }
 
 func movement(files [][]byte, i int) (*motion.Motion, error) {

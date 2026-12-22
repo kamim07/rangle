@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Hosi121/rangle/motion"
+	"github.com/Hosi121/rangle/motion/compare"
 	"github.com/Hosi121/rangle/motion/export"
 	"github.com/Hosi121/rangle/motion/motiontest"
 )
@@ -183,6 +184,8 @@ func TestEngineAnswersLikeTheNativeSolver(t *testing.T) {
 	for _, format := range export.Formats {
 		calls = append(calls, call{"export", [][]byte{file}, format})
 	}
+	compared := len(calls)
+	calls = append(calls, call{"compare", [][]byte{file, file}, ""}, call{"compare", [][]byte{file}, ""})
 	// Without files the program runs into a panic, and that is its end.
 	calls = append(calls, call{"solve", nil, text}, call{"solve", files, text})
 	answers := ask(t, calls)
@@ -219,6 +222,13 @@ func TestEngineAnswersLikeTheNativeSolver(t *testing.T) {
 		if got := answers[11+i].File; runtime.GOARCH == "amd64" && !bytes.Equal(got, want.Bytes()) || len(got) == 0 {
 			t.Errorf("%s: %d bytes, want %d", format, len(got), want.Len())
 		}
+	}
+	var result compare.Result
+	if err := json.Unmarshal([]byte(answers[compared].JSON), &result); err != nil || len(result.Matches) == 0 || len(result.Findings) != 0 {
+		t.Errorf("a movement against itself: %v %+v", err, answers[compared])
+	}
+	if code, _, message := answers[compared+1].failure(t); code != "invalid_request" || !strings.Contains(message, "missing") {
+		t.Error("one movement alone", code, message)
 	}
 	if n := len(answers); !answers[n-2].Stopped || !answers[n-1].Stopped {
 		t.Errorf("after a panic: %+v", answers[n-2:])

@@ -26,7 +26,7 @@ func compareMovements(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if both[i], err = parse(data); err != nil {
+		if both[i], err = motion.Parse(data); err != nil {
 			return err
 		}
 	}
