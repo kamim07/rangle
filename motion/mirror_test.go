@@ -353,11 +353,15 @@ func TestMirrorNeedsTwoTracksOfOnePhone(t *testing.T) {
 }
 
 // A reflection that somebody flipped already, with left and right named anew or
-// not, fits somehow now and then. It is never believed.
+// not, often fits somehow when little moves: these were 94 to 250 mm off at
+// claims of 43 to 64.
 func TestMirrorWantsTheReflectionAsItAppears(t *testing.T) {
 	for _, renamed := range []bool{false, true} {
-		for seed := uint64(1); seed <= 2; seed++ {
-			a, tracks := usualMirror(motiontest.Throw, seed).film()
+		for _, seed := range []uint64{1, 3, 5} {
+			b := usualMirror(motiontest.Stand, seed)
+			b.Distance, b.apart, b.aside = 0.4, 3.5, 3.5
+			b.conditions.Bias, b.conditions.Jitter = 1.5, 1.5
+			a, tracks := b.film()
 			for i := range tracks[1].Frames {
 				seen := tracks[1].Frames[i].Points
 				for j := range seen {
@@ -374,6 +378,8 @@ func TestMirrorWantsTheReflectionAsItAppears(t *testing.T) {
 			}
 			if o := solveMirror(a, tracks); o.err == nil {
 				t.Errorf("seed %d, sides named anew %v: got a movement off by %.0f mm at a claim of %.0f mm", seed, renamed, o.mean, o.report.ErrorMM)
+			} else if !errors.Is(o.err, motion.ErrTrack) {
+				t.Log(seed, renamed, o.err)
 			}
 		}
 	}
