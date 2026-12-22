@@ -83,7 +83,7 @@ func mirrorOf(cameras []camera) (normal vec3, distance float64) {
 // mirrorRigs finds the ways the mirror may face. The lines from every joint to
 // its reflection all run along the normal of the mirror, and that is level, so
 // a single angle has to be searched.
-func mirrorRigs(views []*view, times []float64) ([]*rig, error) {
+func mirrorRigs(views []*view, times []float64, focal float64) ([]*rig, error) {
 	level := levelled(views[0].up)
 	var rows [][2]vec3
 	var first, second sighting
@@ -92,8 +92,8 @@ func mirrorRigs(views []*view, times []float64) ([]*rig, error) {
 		views[1].at(time, &second)
 		for j := range Joints {
 			if first.conf[j]*second.conf[j] > 0.16 {
-				x := vec3{first.xy[j][0] / focalPrior, first.xy[j][1] / focalPrior, 1}
-				y := vec3{-second.xy[j][0] / focalPrior, second.xy[j][1] / focalPrior, 1}
+				x := vec3{first.xy[j][0] / focal, first.xy[j][1] / focal, 1}
+				y := vec3{-second.xy[j][0] / focal, second.xy[j][1] / focal, 1}
 				rows = append(rows, [2]vec3{level.apply(x).unit(vec3{}), level.apply(y).unit(vec3{})})
 			}
 		}
@@ -137,6 +137,7 @@ func mirrorRigs(views []*view, times []float64) ([]*rig, error) {
 		for _, side := range [2]vec3{normal, normal.mul(-1)} {
 			cameras := make([]camera, 2)
 			place(&cameras[0], level, vec3{}, 0)
+			cameras[0].focal = focal
 			cameras[1] = behind(cameras[0], side, 1)
 			r, front := assemble(views, cameras, everyone(2), times)
 			if r == nil || front < 0.85 {

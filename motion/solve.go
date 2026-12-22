@@ -285,6 +285,7 @@ type placer struct {
 	suspects []*view // views whose detector changed its mind too often
 	busy     []float64
 	stature  float64
+	focal    float64 // of a phone at a mirror, once it is known
 
 	pairs           map[[3]int]pair // by two views and whether their sides differ
 	best, other     *adjustment
@@ -327,7 +328,7 @@ func (p *placer) settle(best *adjustment, cost float64, again bool) (*adjustment
 		if settleSides(p.ctx, p.views, best.cameras, best.body) == 0 && !again {
 			break
 		}
-		again = false
+		again, p.focal = false, 0
 		if a, c, err := p.try(p.views); err == nil {
 			best, cost = a, c
 		} else {
@@ -342,17 +343,36 @@ func (p *placer) try(views []*view) (*adjustment, float64, error) {
 }
 
 func (p *placer) start(views []*view, search func(a, b int, find func() pair) pair) (*adjustment, float64, error) {
-	var starts []*rig
-	var err error
 	if mirrored(views) {
-		starts, err = mirrorRigs(views, thin(p.busy, calibrationFrames))
-	} else {
-		starts, err = firstRigs(p.ctx, views, thin(p.busy, searchFrames), search)
+		return p.atMirror(views)
 	}
+	starts, err := firstRigs(p.ctx, views, thin(p.busy, searchFrames), search)
 	if err != nil {
 		return nil, math.Inf(1), err
 	}
-	return bestPlacement(p.ctx, views, starts, thin(p.busy, calibrationFrames), p.stature)
+	times := thin(p.busy, calibrationFrames)
+	a, cost, err := bestPlacement(p.ctx, views, starts, times, p.stature)
+	if err == nil && len(p.views) == 2 {
+		a, cost = lens(p.ctx, views, a, cost, times, p.stature)
+	}
+	return a, cost, err
+}
+
+func (p *placer) atMirror(views []*view) (*adjustment, float64, error) {
+	times, focal := thin(p.busy, calibrationFrames), p.focal
+	if focal == 0 {
+		focal = focalPrior
+	}
+	starts, err := mirrorRigs(views, times, focal)
+	if err != nil {
+		return nil, math.Inf(1), err
+	}
+	a, cost, err := bestPlacement(p.ctx, views, starts, times, p.stature)
+	if err == nil && p.focal == 0 {
+		a, cost = lens(p.ctx, views, a, cost, times, p.stature)
+		p.focal = a.cameras[0].focal
+	}
+	return a, cost, err
 }
 
 // poor tells that the pictures do not fit together, whatever the reason.

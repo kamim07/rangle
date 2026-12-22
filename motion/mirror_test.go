@@ -23,6 +23,8 @@ const mirrorSeconds = 3.6
 type besides struct {
 	motiontest.Mirror
 	apart, aside float64
+	focal        float64 // share of the long side of the picture, or 0 for a usual one
+	seconds      float64
 	upright      bool
 	move         motiontest.Move
 	conditions   motiontest.Conditions
@@ -30,12 +32,16 @@ type besides struct {
 }
 
 func usualMirror(move motiontest.Move, seed uint64) besides {
-	return besides{Mirror: motiontest.Mirror{Bearing: 90, Distance: 1.5, Tilt: 1.5}, apart: 3, aside: 3, move: move, conditions: motiontest.Typical, seed: seed}
+	return besides{Mirror: motiontest.Mirror{Bearing: 90, Distance: 1.5, Tilt: 1.5}, apart: 3, aside: 3, seconds: mirrorSeconds, move: move, conditions: motiontest.Typical, seed: seed}
 }
 
 func (b besides) film() (*motiontest.Athlete, []*motion.Track) {
 	a := motiontest.NewAthlete(b.move, 1.35+0.05*float64(b.seed%10), b.seed)
-	person, reflection := motiontest.FilmMirror(a, b.Mirror, motiontest.PlaceAtMirror(b.Mirror, b.apart, b.aside, b.upright, b.seed), mirrorSeconds, b.conditions, b.seed)
+	phone := motiontest.PlaceAtMirror(b.Mirror, b.apart, b.aside, b.upright, b.seed)
+	if b.focal != 0 {
+		phone.Focal = b.focal * 1280
+	}
+	person, reflection := motiontest.FilmMirror(a, b.Mirror, phone, b.seconds, b.conditions, b.seed)
 	return a, []*motion.Track{person, reflection}
 }
 
@@ -44,7 +50,7 @@ func solveMirror(a *motiontest.Athlete, tracks []*motion.Track) outcome {
 	if err != nil {
 		return outcome{report: report, err: err}
 	}
-	mean, p95 := compare(m, a, startOf(m, a, mirrorSeconds))
+	mean, p95 := compare(m, a, startOf(m, a, tracks[0].Frames[len(tracks[0].Frames)-1].Time))
 	return outcome{mean: mean, p95: p95, report: report, motion: m}
 }
 
@@ -164,6 +170,32 @@ func TestMirrorSaysWhatToChange(t *testing.T) {
 			}
 			if !slices.Contains(c.reason, p.Reason) {
 				t.Errorf("refused with %q", p.Reason)
+			}
+		})
+	}
+}
+
+// The adjustment used to leave the focal length where it began, at that of a
+// usual phone. With a wide camera the way of somebody who runs 4 m was then
+// stretched far beyond the error that was claimed.
+func TestMirrorFindsTheLens(t *testing.T) {
+	for _, c := range []struct {
+		focal float64
+		seed  uint64
+	}{{0.58, 4}, {0.58, 8}, {0.65, 8}, {0.78, 3}} {
+		t.Run(fmt.Sprint(c.focal, c.seed), func(t *testing.T) {
+			t.Parallel()
+			b := usualMirror(motiontest.Jump, c.seed)
+			b.focal, b.seconds = c.focal, 4
+			o := solveMirror(b.film())
+			if o.err != nil {
+				t.Fatal(o.err)
+			}
+			if o.mean > 1.5*o.report.ErrorMM {
+				t.Errorf("mean error %.0f mm, claimed %.0f mm", o.mean, o.report.ErrorMM)
+			}
+			if view, want := o.report.Cameras[0].FieldOfViewDeg, 2*math.Atan(0.5/c.focal)*180/math.Pi; math.Abs(view-want) > 8 {
+				t.Errorf("sees %.0f degrees, not %.0f", view, want)
 			}
 		})
 	}
