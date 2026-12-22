@@ -39,8 +39,16 @@ func alone(a *motiontest.Athlete, phones []motiontest.Phone, windows [][2]float6
 	return tracks, zero
 }
 
-// clockError is how far the clocks found are from the true ones, in seconds.
+// clockError is how far the clocks found are from the true ones, in seconds. The
+// report does not say which phone was left out, so the best answer counts.
 func clockError(report *motion.Report, zero []float64) float64 {
+	if len(zero) > len(report.Cameras) {
+		least := math.Inf(1)
+		for k := range zero {
+			least = min(least, clockError(report, slices.Delete(slices.Clone(zero), k, k+1)))
+		}
+		return least
+	}
 	worst := 0.0
 	for i, c := range report.Cameras {
 		worst = max(worst, math.Abs((c.ClockShiftMS-report.Cameras[0].ClockShiftMS)/1000-(zero[i]-zero[0])))
@@ -148,7 +156,7 @@ func TestPhonesThatMissedEachOther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if off := clockError(report, zero[1:]); len(report.Cameras) != 2 || !slices.Contains(report.Notes, "one_left_out") || off > 0.03 {
+	if off := clockError(report, zero); len(report.Cameras) != 2 || !slices.Contains(report.Notes, "one_left_out") || off > 0.03 {
 		t.Errorf("%d phones, notes %q, %.0f ms off", len(report.Cameras), report.Notes, off*1000)
 	}
 }
@@ -200,10 +208,10 @@ func TestClockTable(t *testing.T) {
 					switch {
 					case err != nil:
 						reasons[reason(err)]++
-					case len(report.Cameras) < len(zero):
-						reasons["one left out"]++
 					case clockError(report, zero) > 0.03:
 						reasons[fmt.Sprintf("WRONG by %.0f ms", clockError(report, zero)*1000)]++
+					case len(report.Cameras) < len(zero):
+						reasons["right without one"]++
 					default:
 						worst = max(worst, clockError(report, zero))
 						reasons["right"]++

@@ -129,10 +129,11 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 		}
 	}
 	if options.FreeClocks {
-		var err error
-		if views, err = shareClock(ctx, views); err != nil {
-			return nil, nil, err
+		shared, err := shareClock(ctx, views)
+		if err != nil {
+			return nil, nil, explain(err, views)
 		}
+		views = shared
 	}
 	from, to := math.Inf(-1), math.Inf(1)
 	for _, v := range views {
@@ -201,12 +202,12 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	return m, report, nil
 }
 
-// explain names the likely reason when the phones could not be placed well and
-// none of them knew how it stands: one that does is easier to get than another
-// place for a phone.
+// explain names the likely reason when the phones or their clocks could not be
+// placed well and none of them knew how it stands: one that does is easier to
+// get than another place for a phone.
 func explain(err error, views []*view) error {
 	var p *Problem
-	if !errors.As(err, &p) || p.Code != CodeGeometry && p.Code != CodeParallax && p.Code != CodeError || slices.ContainsFunc(views, func(v *view) bool { return v.level }) {
+	if !errors.As(err, &p) || p.Code != CodeGeometry && p.Code != CodeParallax && p.Code != CodeError && p.Reason != "not_together" || slices.ContainsFunc(views, func(v *view) bool { return v.level }) {
 		return err
 	}
 	unlevel := problem("no_level")
