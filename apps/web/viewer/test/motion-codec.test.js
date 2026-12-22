@@ -52,6 +52,9 @@ test('refuses damaged, shortened and resealed files without hanging', async () =
   longer.set(compact.subarray(0, -4));
   new DataView(longer.buffer).setUint32(longer.length - 4, crc32(longer.subarray(0, -4)), true);
   assert.throws(() => parseCompact(longer), /left over/);
+  const wordy = new Uint8Array([...compact.subarray(0, 4), compact[4] | 0x80, 0, ...compact.subarray(5)]);
+  new DataView(wordy.buffer).setUint32(wordy.length - 4, crc32(wordy.subarray(0, -4)), true);
+  assert.throws(() => parseCompact(wordy), /out of range/);
 });
 
 test('an uncompressed file has no room for anything else', async () => {

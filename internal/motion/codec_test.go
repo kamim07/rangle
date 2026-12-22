@@ -291,6 +291,17 @@ func FuzzParse(f *testing.F) {
 	})
 }
 
+func TestCompactRejectsLongSpellingsOfNumbers(t *testing.T) {
+	data, err := exact(motiontest.Throw, 60, 4).Compact(motion.DefaultTolerance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	longer := append(append(bytes.Clone(data[:4]), 0x80|60, 0), data[5:]...)
+	if _, err := motion.ParseCompact(reseal(longer)); !errors.Is(err, motion.ErrMotion) {
+		t.Errorf("accepted: %v", err)
+	}
+}
+
 func TestCompactRejectsBytesNobodyReads(t *testing.T) {
 	data, err := exact(motiontest.Throw, 60, 4).Compact(motion.DefaultTolerance)
 	if err != nil {

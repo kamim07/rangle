@@ -85,8 +85,9 @@ export class Motion {
   }
 }
 
+/** Lengths are judged in whole millimetres, as in the uncompressed file. */
 function checkLinks(motion) {
-  const body = standardLengths(), p = motion.position;
+  const body = standardLengths(), p = motion.position.map(v => millimetres(v) / 1000);
   for (let f = 0; f < motion.frames; f++) {
     const base = f * JOINTS;
     for (const [a, b, c, d, segment] of LINKS) {
@@ -139,7 +140,10 @@ export function parseMotion(data) {
   return motion;
 }
 
-/** Writes the uncompressed file. Rounding matches Go's math.Round. */
+/** Half away from zero, like Go's math.Round. */
+const millimetres = metres => { const mm = metres * 1000; return Math.sign(mm) * Math.floor(Math.abs(mm) + 0.5); };
+
+/** Writes the uncompressed file. */
 export function encodeMotion(motion) {
   const bytes = new Uint8Array(20 + motion.frames * 123), view = new DataView(bytes.buffer);
   bytes.set([...'RANGLEM1'].map(c => c.charCodeAt(0)));
@@ -156,8 +160,7 @@ export function encodeMotion(motion) {
       const i = f * JOINTS + j;
       if (motion.state[i] === MEASURED) bits |= 1 << j;
       for (let k = 0; k < 3; k++) {
-        const mm = motion.position[i * 3 + k] * 1000;
-        view.setInt16(20 + i * 6 + k * 2, motion.state[i] === MISSING ? ABSENT : Math.sign(mm) * Math.floor(Math.abs(mm) + 0.5), true);
+        view.setInt16(20 + i * 6 + k * 2, motion.state[i] === MISSING ? ABSENT : millimetres(motion.position[i * 3 + k]), true);
       }
     }
     const at = 20 + motion.frames * JOINTS * 6 + 3 * f;
@@ -371,7 +374,8 @@ export function parseCompact(data) {
       const b = bytes[at++];
       value += (b & 127) * scale;
       scale *= 128;
-      if (b < 128) return value <= limit ? value : fail('header value is out of range');
+      // Only the shortest spelling of a number is valid.
+      if (b < 128) return value <= limit && (b || !k) ? value : fail('header value is out of range');
     }
     return fail('header is cut short');
   };

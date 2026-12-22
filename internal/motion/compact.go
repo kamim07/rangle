@@ -457,6 +457,15 @@ func (m *Motion) Compact(tolerance float64) ([]byte, error) {
 	return nil, motionError("this motion cannot be kept within %.1f mm", tolerance*1000)
 }
 
+// shortest reads a number and refuses any spelling but the shortest one.
+func shortest(data []byte) (uint64, int) {
+	v, n := binary.Uvarint(data[:min(len(data), 4)])
+	if n > 1 && data[n-1] == 0 {
+		return 0, 0
+	}
+	return v, n
+}
+
 // deviation is the largest distance between corresponding visible joints.
 func (m *Motion) deviation(other []Pose) float64 {
 	worst := 0.0
@@ -509,12 +518,12 @@ func ParseCompact(data []byte) (*Motion, error) {
 	}
 	m := &Motion{Standard: data[1] == 1, FrameRate: float64(data[2])}
 	units, rest := data[3], data[4:end]
-	frames, n := binary.Uvarint(rest)
+	frames, n := shortest(rest)
 	if n <= 0 || frames < 2 || frames > MaxMotionFrames || units == 0 {
 		return nil, motionError("frame count or step is out of range")
 	}
 	rest = rest[n:]
-	mistake, n := binary.Uvarint(rest)
+	mistake, n := shortest(rest)
 	if n <= 0 || mistake > 65535 || len(rest) < n+2 {
 		return nil, motionError("summary is out of range")
 	}
