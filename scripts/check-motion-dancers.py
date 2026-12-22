@@ -13,12 +13,19 @@ The height of a dancer is not published; it is estimated from the reference.
 
   python3 scripts/check-motion-dancers.py --work /tmp/motion-dancers
 
+With --free-clocks nobody knows what time it is: every phone starts and stops at
+a random moment, up to 8 s apart and with at least 3 s in common, has its own
+picture rate and counts from zero. Dances follow a beat and repeat their steps,
+so a wrong shift often looks almost right; that is what this is about.
+
 Needs Python with numpy, and Go. Reads about 1.6 MB per recording from the
 published archives. Nothing it downloads belongs in Git.
 """
 import argparse
 import io
+import itertools
 import json
+import os
 import pickle
 import struct
 import subprocess
@@ -190,6 +197,45 @@ def bends(p, q):
     return np.concatenate(out)
 
 
+def skew(camera, seen, truth):
+    """How many frames the pictures of a camera are ahead of the reference, and how well they then fit, in pixels.
+
+    A few of the published cameras are up to two seconds off."""
+    at = rotation(camera["rotation"]) @ (truth * 100 @ np.array([[1.0, 0, 0], [0, 0, -1], [0, 1, 0]])).reshape(-1, 3).T + np.array(camera["translation"], float).reshape(3, 1)
+    at = np.array(camera["matrix"]) @ at
+    at = (at[:2] / at[2]).T.reshape(truth.shape[0], -1, 2)
+
+    def misses(ahead):
+        kept = np.arange(max(0, -int(np.floor(ahead))), min(len(truth), len(truth) - int(np.floor(ahead)) - 1), 5)
+        first, share = kept + int(np.floor(ahead)), ahead % 1
+        return np.nanmedian(np.linalg.norm(at[first] * (1 - share) + at[first + 1] * share - seen[kept, :, :2], axis=2))
+
+    near = min(np.arange(-150, 151, 3), key=misses)
+    best = min(np.arange(near - 3, near + 3.1, 0.5), key=misses)
+    return best, misses(best)
+
+
+def alone(random, frames, count, together=True):
+    """First and last frame of phones that are started and stopped by hand, or of one that missed what the others saw."""
+    while True:
+        start = random.uniform(0, min(8, frames / RATE - 3.2), count)
+        stop = np.minimum(start + random.uniform(3.2, 25, count), frames / RATE - 0.1)
+        if not together:
+            start[0], stop[0] = (0, start[1:].min()) if random.random() < 0.5 else (stop[1:].max(), frames / RATE - 0.1)
+            stop[0] = min(stop[0], start[0] + 25)
+        if (stop - start).min() >= 3.1 and (not together or stop.min() - start.max() >= 3.1):
+            return (start * RATE).astype(int), (stop * RATE).astype(int)
+
+
+def solve(command):
+    """The exit code, both outputs and the processor time of a run."""
+    run = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    out, errors = run.stdout.read(), run.stderr.read()
+    _, status, usage = os.wait4(run.pid, 0)
+    run.returncode = os.waitstatus_to_exitcode(status)
+    return run.returncode, out, errors, usage.ru_utime + usage.ru_stime
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--work", type=Path, required=True, help="folder for results; complete archives placed there are used instead of the network")
@@ -197,6 +243,7 @@ def main():
     parser.add_argument("--seconds", type=float, default=6, help="length of a take")
     parser.add_argument("--every", type=int, default=4, help="use every n-th picture of 60 a second")
     parser.add_argument("--wrong-phone", action="store_true", help="let the second phone of three or four film another dancer all the time")
+    parser.add_argument("--free-clocks", action="store_true", help="phones that never compared their clocks")
     parser.add_argument("--parallel", type=int, default=4)
     options = parser.parse_args()
     options.work.mkdir(parents=True, exist_ok=True)
@@ -238,9 +285,50 @@ def main():
             rows.append(row)
         return rows
 
+    def take_alone(name):
+        seen, truth, cameras = recordings.get(name)
+        height, rows = stature(truth), []
+        ahead, misses = {}, {}
+        for c in "12345678":
+            ahead[c], misses[c] = skew(cameras[c], seen[int(c) - 1], truth)
+        if max(misses.values()) > 10:
+            return [{"name": name, "mode": "unusable"}]
+        for layout, mode in itertools.product(sum(LAYOUTS.values(), []), ("alone", "stated", "apart")):
+            random, files = np.random.default_rng(sum(map(ord, name + layout))), []
+            start, stop = alone(random, len(truth), len(layout), mode != "apart")
+            stem = options.work / f"{name}-{layout}-{mode}"
+            for c, first, last in zip(layout, start, stop):
+                kept = np.arange(first, last, random.choice([1, 2, 4]))
+                up = rotation(cameras[c]["rotation"]) @ np.array([0, 1.0, 0]) + random.normal(size=3) * 0.017
+                zero = first / RATE + random.uniform(-0.05, 0.05) if mode == "stated" else 0
+                files.append(stem.with_name(f"{stem.name}-{c}.rgk"))
+                files[-1].write_bytes(track(seen[int(c) - 1, kept], *cameras[c]["size"], (kept - first) / RATE + zero, up / np.linalg.norm(up)))
+            result = stem.with_name(stem.name + ".rgm")
+            code, out, errors, spent = solve([solver, "solve", "-partial", "-stature", f"{height:.4f}", *(["-free-clocks"] if mode != "stated" else []), "-o", result, *files])
+            row = {"name": name, "layout": layout, "mode": mode, "refused": "", "stature": height, "processor": spent}
+            rows.append(row)
+            if code:
+                said = json.loads(errors.splitlines()[-1])
+                row["refused"], row["reason"] = said.get("code") or "failed", said.get("reason")
+                continue
+            report = json.loads(out)
+            row["claimed"], row["used"] = report["error_mm"], len(report["cameras"])
+            if mode != "stated":
+                right = np.array([-1000 * (first + ahead[c]) / RATE for c, first in zip(layout, start)])
+                if mode == "apart":
+                    right[0] = np.inf  # whoever uses this phone is wrong
+                found = np.array([c["clock_shift_ms"] for c in report["cameras"]])
+                # The report does not say which phone was left out.
+                off = [np.abs(found - found[-1] - part + part[-1]).max() for part in (right[list(kept)] for kept in itertools.combinations(range(len(right)), len(found)))]
+                row["off"] = min(off)
+            if mode != "apart":
+                motion = json.loads(subprocess.run([solver, "export", "-format", "json", result], capture_output=True, text=True, check=True).stdout)
+                row["error"], row["p95"], _ = compare(motion, truth, int(max(first + ahead[c] for c, first in zip(layout, start))))
+        return rows
+
     with ThreadPoolExecutor(options.parallel) as pool:
-        rows = sum(pool.map(take, chosen), [])
-    (options.work / ("results-wrong.json" if options.wrong_phone else "results.json")).write_text(json.dumps(rows, indent=1))
+        rows = sum(pool.map(take_alone if options.free_clocks else take, chosen), [])
+    (options.work / ("results-wrong.json" if options.wrong_phone else "results-clocks.json" if options.free_clocks else "results.json")).write_text(json.dumps(rows, indent=1))
 
     def line(label, part):
         good = [r for r in part if not r["refused"]]
@@ -250,8 +338,28 @@ def main():
         error, claim = np.array([r["error"] for r in good]), np.array([r["claimed"] for r in good])
         print(f"| {label} | {len(part)} | {len(part) - len(good)} | {np.median(error):.0f} | {np.percentile(error, 90):.0f} | {error.max():.0f} | {np.median(claim):.0f} | {(error > 1.5 * claim).sum()} |")
 
+    heading = "| takes | n | refused | median mm | 90 % below | worst | claimed | above 1.5 x claim |\n| --- | --- | --- | --- | --- | --- | --- | --- |"
+    if options.free_clocks:
+        unusable = [r["name"] for r in rows if r["mode"] == "unusable"]
+        rows = [r for r in rows if r["mode"] != "unusable"]
+        print(f"{len(chosen) - len(unusable)} recordings of {len({r['name'].split('_')[3] for r in rows})} dancers. Left out because the published reference misses the pictures of a camera by more than 10 pixels: {', '.join(unusable) or 'none'}\n")
+        print("| phones | n | within 30 ms | 30 to 100 ms | wrong | clocks refused | refused later | one missed it all | accepted with that one |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        for count, layouts in LAYOUTS.items():
+            part, apart = ([r for r in rows if r["layout"] in layouts and (r["mode"] == mode)] for mode in ("alone", "apart"))
+            off = np.array([r["off"] for r in part if not r["refused"]])
+            clocks = sum(r.get("reason") in ("same_again", "not_together") for r in part)
+            print(f"| {count} | {len(part)} | {(off <= 30).sum()} | {((off > 30) & (off <= 100)).sum()} | {(off > 100).sum()} | {clocks} | {len(part) - len(off) - clocks} | {len(apart)} | {sum(not r['refused'] and r['off'] > 100 for r in apart)} |")
+        print("\n" + heading)
+        for (count, layouts), (mode, label) in itertools.product(LAYOUTS.items(), (("alone", "found by the movement"), ("stated", "known to 50 ms"))):
+            line(f"{count} cameras, clocks {label}", [r for r in rows if r["layout"] in layouts and r["mode"] == mode])
+        for count, layouts in LAYOUTS.items():
+            alone_, stated = (np.array([r["processor"] for r in rows if r["layout"] in layouts and r["mode"] == mode]) for mode in ("alone", "stated"))
+            print(f"\n{count} cameras, processor seconds: median {np.median(alone_):.1f}, longest {alone_.max():.1f}; with known clocks {np.median(stated):.1f} and {stated.max():.1f}")
+        for mode, label in (("alone", "found by the movement"), ("stated", "known to 50 ms")):
+            print(f"\nrefusals, clocks {label}:", dict(Counter(r.get("reason") or r["refused"] for r in rows if r["refused"] and r["mode"] == mode)))
+        return
     print(f"{len(chosen)} recordings of {len({n.split('_')[3] for n in chosen})} dancers, {options.seconds:g} s each, {RATE // options.every} pictures a second\n")
-    print("| takes | n | refused | median mm | 90 % below | worst | claimed | above 1.5 x claim |\n| --- | --- | --- | --- | --- | --- | --- | --- |")
+    print(heading)
     for count, layouts in LAYOUTS.items():
         if part := [r for r in rows if r["layout"] in layouts]:
             line(f"{count} cameras", part)
