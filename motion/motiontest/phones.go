@@ -81,20 +81,27 @@ func towards(p, aim vec) mat {
 // Film returns what each phone would send for a take of the given length.
 func Film(a *Athlete, phones []Phone, seconds float64, c Conditions, seed uint64) []*motion.Track {
 	out := make([]*motion.Track, len(phones))
+	everything := func(now float64) ([motion.Joints]vec, [motion.Joints]bool) { return a.At(now), [motion.Joints]bool{} }
 	for i := range phones {
-		out[i] = phones[i].film(a, seconds, c, rand.New(rand.NewPCG(seed, 73+uint64(i))))
+		r := rand.New(rand.NewPCG(seed, 73+uint64(i)))
+		out[i] = phones[i].film(everything, seconds, c, r, r)
 	}
 	return out
 }
 
-func (p *Phone) film(a *Athlete, seconds float64, c Conditions, r *rand.Rand) *motion.Track {
+// scene is what there is to see at one instant, and what is hidden of it.
+type scene func(now float64) (joints [motion.Joints]vec, hidden [motion.Joints]bool)
+
+// film draws from own what belongs to the phone, its sensor and its clock, and
+// from r what the detector does.
+func (p *Phone) film(look scene, seconds float64, c Conditions, r, own *rand.Rand) *motion.Track {
 	t := &motion.Track{Width: p.Width, Height: p.Height, ClockSigma: c.ClockStep}
 	if !c.NoGravity {
-		up := apply(p.rotation, vec{r.NormFloat64() * c.Tilt, r.NormFloat64() * c.Tilt, 1})
+		up := apply(p.rotation, vec{own.NormFloat64() * c.Tilt, own.NormFloat64() * c.Tilt, 1})
 		n := math.Sqrt(up[0]*up[0] + up[1]*up[1] + up[2]*up[2])
 		t.Up = scale(up, 1/n)
 	}
-	residual := r.NormFloat64() * c.ClockStep
+	residual := own.NormFloat64() * c.ClockStep
 	var bias, drift [motion.Joints][2]float64
 	var hidden [motion.Joints]int
 	for j := range motion.Joints {
@@ -104,8 +111,8 @@ func (p *Phone) film(a *Athlete, seconds float64, c Conditions, r *rand.Rand) *m
 	}
 	step := 1 / c.FrameRate
 	var mixed [2]int // frames left with exchanged arms and legs
-	for now := p.phase * step; now < seconds; now += step * (1 + 0.04*(r.Float64()-0.5)) {
-		joints := a.At(now)
+	for now := p.phase * step; now < seconds; now += step * (1 + 0.04*(own.Float64()-0.5)) {
+		joints, covered := look(now)
 		f := motion.TrackFrame{Time: now + residual}
 		for j, at := range joints {
 			q := apply(p.rotation, vec{at[0] - p.Position[0], at[1] - p.Position[1], at[2] - p.Position[2]})
@@ -125,7 +132,7 @@ func (p *Phone) film(a *Athlete, seconds float64, c Conditions, r *rand.Rand) *m
 			if r.Float64() < c.Outliers {
 				x, y = x+r.NormFloat64()*70, y+r.NormFloat64()*70
 			}
-			if x <= 0 || y <= 0 || x >= float64(p.Width) || y >= float64(p.Height) || q[2] < 0.3 {
+			if x <= 0 || y <= 0 || x >= float64(p.Width) || y >= float64(p.Height) || q[2] < 0.3 || covered[j] {
 				continue
 			}
 			f.Points[j] = motion.Point{X: x, Y: y, Confidence: min(max(0.82+0.1*r.NormFloat64(), 0.35), 1)}

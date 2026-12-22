@@ -28,6 +28,39 @@
     "ja": "カメラは6台までです",
     "en": "No more than six cameras can be used."
   },
+  "mirror_along": {
+    "code": "cameras_too_close",
+    "ja": "カメラが鏡の面に沿いすぎていて、像が本人とほぼ同じ向きに見えます。端末を鏡から離し、鏡を斜めに見る位置へ置いてください。目安は鏡から3m、本人の横へ3mです",
+    "en": "The phone looks along the mirror, so the reflection shows almost the same side of the person. Move the phone away from the mirror wall, to where it looks at the mirror at an angle: about 3 m from the mirror and 3 m to the side of the person."
+  },
+  "mirror_angle": {
+    "ja": "鏡を見る角度が浅すぎるか正面に近すぎるため、奥行きの精度が下がっています",
+    "en": "The phone looks along the mirror or straight at it, so depth is less accurate."
+  },
+  "mirror_exchanged": {
+    "ja": "本人と鏡の像が逆の順で届いたため、入れ替えて計算しました",
+    "en": "The person and the reflection came in the wrong order and were exchanged."
+  },
+  "mirror_order": {
+    "code": "geometry_not_found",
+    "ja": "鏡に近すぎて、本人と鏡の像の区別がつきません。鏡から1歩以上離れて撮ってください",
+    "en": "The person is too close to the mirror to be told apart from the reflection. Stand at least one step away from it."
+  },
+  "mirror_sides": {
+    "code": "geometry_not_found",
+    "ja": "左右の見分けがつきません。別の人が映らないようにして鏡から1歩以上離れ、本人か鏡の像の全身が正面か背中から映る位置へ端末を動かしてください",
+    "en": "Left and right cannot be told apart. Let nobody else be in the picture, stand at least one step away from the mirror, and move the phone to where it sees the person or the reflection from the front or the back."
+  },
+  "mirror_straight": {
+    "code": "cameras_too_close",
+    "ja": "カメラが鏡の正面を向きすぎていて、奥行きが測れません。端末を横へ動かし、鏡を斜めに見る位置へ置いてください。目安は鏡から3m、本人の横へ3mです",
+    "en": "The phone looks straight at the mirror, so depth cannot be measured. Move it to the side, to where it looks at the mirror at an angle: about 3 m from the mirror and 3 m to the side of the person."
+  },
+  "mirror_unfit": {
+    "code": "views_disagree",
+    "ja": "鏡の像が本人と合いません。平らな鏡か、端末が途中で動いていないか、別の人が映っていないか確かめてください",
+    "en": "The reflection does not fit the person. Check that the mirror is flat, that the phone did not move and that nobody else is in the picture."
+  },
   "narrow_angle": {
     "ja": "カメラ同士の角度が小さく、奥行きの精度が下がっています",
     "en": "The cameras stand close together, so depth is less accurate."
@@ -61,6 +94,11 @@
     "ja": "1台の見え方が合わず、残りの端末だけでは足りません。途中で動いたか、別の人を追った可能性があります",
     "en": "One phone does not fit, and the others are not enough. It may have been moved or have followed somebody else."
   },
+  "person_cut": {
+    "code": "body_not_covered",
+    "ja": "本人の全身が映っている時間が足りません。足元まで入る位置まで端末を離してください",
+    "en": "The whole person was not seen for long enough. Move the phone back until the feet are in the picture."
+  },
   "phone_moved": {
     "code": "views_disagree",
     "ja": "記録の途中で端末が動きました。固定してから、撮り直してください",
@@ -70,6 +108,16 @@
     "code": "body_not_covered",
     "ja": "全身が2台以上に映っている時間が足りません",
     "en": "At least two cameras have to see the whole body for longer."
+  },
+  "reflection_cut": {
+    "code": "body_not_covered",
+    "ja": "鏡に映った全身が見えている時間が足りません。膝より下から映る鏡を使い、本人は鏡の、端末から遠い側の端の前に立ってください",
+    "en": "The whole reflection was not seen for long enough. Use a mirror that begins below the knee, and stand in front of its end that is farther from the phone."
+  },
+  "reflection_small": {
+    "code": "error_too_large",
+    "ja": "鏡に映った体が小さすぎます。端末と本人が鏡に近づくか、画質を上げてください",
+    "en": "The reflection is too small. Bring the phone and the person closer to the mirror, or record larger pictures."
   },
   "same_view": {
     "code": "cameras_too_close",

@@ -67,6 +67,24 @@ var Reasons = map[string]Words{
 	"no_level": {CodeError, "どの端末も傾きを測れていません。1台以上で「モーションと画面の向き」の利用を許可して、撮り直してください",
 		"No phone could measure how it is tilted. Allow access to motion and orientation on at least one and record again."},
 
+	// The same for one phone and a mirror.
+	"mirror_along": {CodeParallax, "カメラが鏡の面に沿いすぎていて、像が本人とほぼ同じ向きに見えます。端末を鏡から離し、鏡を斜めに見る位置へ置いてください。目安は鏡から3m、本人の横へ3mです",
+		"The phone looks along the mirror, so the reflection shows almost the same side of the person. Move the phone away from the mirror wall, to where it looks at the mirror at an angle: about 3 m from the mirror and 3 m to the side of the person."},
+	"mirror_straight": {CodeParallax, "カメラが鏡の正面を向きすぎていて、奥行きが測れません。端末を横へ動かし、鏡を斜めに見る位置へ置いてください。目安は鏡から3m、本人の横へ3mです",
+		"The phone looks straight at the mirror, so depth cannot be measured. Move it to the side, to where it looks at the mirror at an angle: about 3 m from the mirror and 3 m to the side of the person."},
+	"mirror_order": {CodeGeometry, "鏡に近すぎて、本人と鏡の像の区別がつきません。鏡から1歩以上離れて撮ってください",
+		"The person is too close to the mirror to be told apart from the reflection. Stand at least one step away from it."},
+	"mirror_sides": {CodeGeometry, "左右の見分けがつきません。別の人が映らないようにして鏡から1歩以上離れ、本人か鏡の像の全身が正面か背中から映る位置へ端末を動かしてください",
+		"Left and right cannot be told apart. Let nobody else be in the picture, stand at least one step away from the mirror, and move the phone to where it sees the person or the reflection from the front or the back."},
+	"mirror_unfit": {CodeFit, "鏡の像が本人と合いません。平らな鏡か、端末が途中で動いていないか、別の人が映っていないか確かめてください",
+		"The reflection does not fit the person. Check that the mirror is flat, that the phone did not move and that nobody else is in the picture."},
+	"person_cut": {CodeCoverage, "本人の全身が映っている時間が足りません。足元まで入る位置まで端末を離してください",
+		"The whole person was not seen for long enough. Move the phone back until the feet are in the picture."},
+	"reflection_cut": {CodeCoverage, "鏡に映った全身が見えている時間が足りません。膝より下から映る鏡を使い、本人は鏡の、端末から遠い側の端の前に立ってください",
+		"The whole reflection was not seen for long enough. Use a mirror that begins below the knee, and stand in front of its end that is farther from the phone."},
+	"reflection_small": {CodeError, "鏡に映った体が小さすぎます。端末と本人が鏡に近づくか、画質を上げてください",
+		"The reflection is too small. Bring the phone and the person closer to the mirror, or record larger pictures."},
+
 	// Notes on takes that can be used.
 	"leveled_by_body": {"", "どの端末も傾きを測れていません。上下は体の姿勢から推定したため、全体が少し傾いていることがあります",
 		"No phone could measure how it is tilted. Up was guessed from the body, so everything may lean a little."},
@@ -74,6 +92,10 @@ var Reasons = map[string]Words{
 		"One phone did not fit the others and was not used. It may have been moved or have followed somebody else."},
 	"narrow_angle": {"", "カメラ同士の角度が小さく、奥行きの精度が下がっています",
 		"The cameras stand close together, so depth is less accurate."},
+	"mirror_exchanged": {"", "本人と鏡の像が逆の順で届いたため、入れ替えて計算しました",
+		"The person and the reflection came in the wrong order and were exchanged."},
+	"mirror_angle": {"", "鏡を見る角度が浅すぎるか正面に近すぎるため、奥行きの精度が下がっています",
+		"The phone looks along the mirror or straight at it, so depth is less accurate."},
 	"size_unknown": {"", "身長が未入力のため、大きさは目安です",
 		"The height was not given, so the size is only a guess."},
 }

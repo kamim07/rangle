@@ -27,6 +27,7 @@ type view struct {
 	level      bool
 	clockSigma float64
 	size       [2]float64 // half width and half height in image units
+	reflection bool       // seen by the phone of the view before this one, in a mirror
 
 	stretches [2][]stretch // per body half, see sides.go
 	exchanged [2][]bool    // per body half and frame: sides are not as they came
