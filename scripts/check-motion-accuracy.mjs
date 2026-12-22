@@ -42,7 +42,10 @@ try {
         worker.addEventListener('error', event => reject(new Error(event.message)), { once: true });
         worker.postMessage({ id: mine, type, images, ...more }, images);
       });
-      await ask('open', [], { model });
+      // As on the page: it loads the two large files and hands them over.
+      const load = async name => (await fetch(`/viewer/pose/${name}`)).blob(), runtime = await load('vision_wasm_module_internal.wasm');
+      await ask('check');
+      await ask('open', [], { files: { model: await load(`pose_landmarker_${model}.task`), runtime: await WebAssembly.compile(await runtime.arrayBuffer()) } });
       const rows = [];
       let size, spent = 0;
       for (const name of names) {
