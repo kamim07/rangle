@@ -3,6 +3,7 @@
 //	csv  spreadsheets and statistics; metres, z up
 //	trc  biomechanics (OpenSim and others); millimetres, y up
 //	bvh  character animation; centimetres, y up, a skeleton with joint turns
+//	vrma VRM figures; metres, y up, the turns of a humanoid's bones
 //	glb  any 3D viewer; metres, y up, an animated figure made of simple shapes
 //
 // The files hold what the motion holds: joint positions, and whether a joint
@@ -22,7 +23,7 @@ import (
 )
 
 // Formats lists the accepted names.
-var Formats = []string{"csv", "trc", "bvh", "glb"}
+var Formats = []string{"csv", "trc", "bvh", "vrma", "glb"}
 
 // Write converts m. The result is the same for the same motion.
 func Write(w io.Writer, m *motion.Motion, format string) error {
@@ -36,6 +37,8 @@ func Write(w io.Writer, m *motion.Motion, format string) error {
 		return writeTRC(w, m)
 	case "bvh":
 		return writeBVH(w, m)
+	case "vrma":
+		return writeVRMA(w, m)
 	case "glb":
 		return writeGLB(w, m)
 	}

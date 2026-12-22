@@ -21,7 +21,7 @@ import (
 const usage = `usage:
   rangle-motion solve [-stature metres] [-standard] [-rate fps] -o movement.rgm track.rgk track.rgk [track.rgk ...]
   rangle-motion inspect file.rgm|file.rgk ...
-  rangle-motion export -format csv|trc|bvh|glb|json movement.rgm > out
+  rangle-motion export -format csv|trc|bvh|vrma|glb|json movement.rgm > out
   rangle-motion serve [-listen 127.0.0.1:8095] [-parallel n]`
 
 func main() {

@@ -58,17 +58,20 @@ type gltf struct {
 		Nodes []int `json:"nodes"`
 	} `json:"scenes"`
 	Nodes       []gltfNode       `json:"nodes"`
-	Meshes      []gltfMesh       `json:"meshes"`
-	Materials   []gltfMaterial   `json:"materials"`
+	Meshes      []gltfMesh       `json:"meshes,omitempty"`
+	Materials   []gltfMaterial   `json:"materials,omitempty"`
 	Animations  []gltfAnimation  `json:"animations"`
 	Accessors   []gltfAccessor   `json:"accessors"`
 	BufferViews []gltfBufferView `json:"bufferViews"`
 	Buffers     []gltfBuffer     `json:"buffers"`
+	Used        []string         `json:"extensionsUsed,omitempty"`
+	Extensions  map[string]any   `json:"extensions,omitempty"`
 }
 type gltfNode struct {
-	Name     string `json:"name"`
-	Mesh     *int   `json:"mesh,omitempty"`
-	Children []int  `json:"children,omitempty"`
+	Name        string      `json:"name"`
+	Mesh        *int        `json:"mesh,omitempty"`
+	Children    []int       `json:"children,omitempty"`
+	Translation *[3]float64 `json:"translation,omitempty"`
 }
 type gltfMesh struct {
 	Name       string          `json:"name"`
@@ -234,11 +237,8 @@ func between(a, b vec) quaternion {
 
 func writeGLB(w io.Writer, m *motion.Motion) error {
 	points, shown := filled(m)
-	doc := &gltf{}
-	doc.Asset.Version, doc.Asset.Generator = "2.0", "rangle-motion"
-	doc.Scenes = append(doc.Scenes, struct {
-		Nodes []int `json:"nodes"`
-	}{[]int{0}})
+	p := newPacker()
+	doc := p.doc
 	doc.Nodes = append(doc.Nodes, gltfNode{Name: "figure"})
 	for _, paint := range []struct {
 		name string
@@ -249,12 +249,7 @@ func writeGLB(w io.Writer, m *motion.Motion) error {
 		material.PBR.Roughness = 0.7
 		doc.Materials = append(doc.Materials, material)
 	}
-	p := &packer{doc: doc}
-	times := make([]float32, len(points))
-	for i := range times {
-		times[i] = float32(float64(i) / m.FrameRate)
-	}
-	clock := p.floats(times, 1, 0, true)
+	clock := p.clock(len(points), m.FrameRate)
 	animation := gltfAnimation{Name: "motion"}
 	for _, l := range limbs {
 		length := span(points, shown, l.from, l.to)
@@ -290,18 +285,44 @@ func writeGLB(w io.Writer, m *motion.Motion) error {
 			places = append(places, float32(at[0]), float32(at[1]), float32(at[2]))
 			sizes = append(sizes, size, size, size)
 		}
-		channel := func(path, interpolation string, output int) {
-			animation.Samplers = append(animation.Samplers, gltfSampler{Input: clock, Output: output, Interpolation: interpolation})
-			c := gltfChannel{Sampler: len(animation.Samplers) - 1}
-			c.Target.Node, c.Target.Path = node, path
-			animation.Channels = append(animation.Channels, c)
-		}
-		channel("translation", "LINEAR", p.floats(places, 3, 0, false))
-		channel("rotation", "LINEAR", p.floats(turns, 4, 0, false))
+		animation.channel(node, "translation", "LINEAR", clock, p.floats(places, 3, 0, false))
+		animation.channel(node, "rotation", "LINEAR", clock, p.floats(turns, 4, 0, false))
 		if hidden {
-			channel("scale", "STEP", p.floats(sizes, 3, 0, false))
+			animation.channel(node, "scale", "STEP", clock, p.floats(sizes, 3, 0, false))
 		}
 	}
+	return p.finish(w, animation)
+}
+
+// channel animates one property of one node.
+func (a *gltfAnimation) channel(node int, path, interpolation string, input, output int) {
+	a.Samplers = append(a.Samplers, gltfSampler{Input: input, Output: output, Interpolation: interpolation})
+	c := gltfChannel{Sampler: len(a.Samplers) - 1}
+	c.Target.Node, c.Target.Path = node, path
+	a.Channels = append(a.Channels, c)
+}
+
+func newPacker() *packer {
+	p := &packer{doc: &gltf{}}
+	p.doc.Asset.Version, p.doc.Asset.Generator = "2.0", "rangle-motion"
+	p.doc.Scenes = append(p.doc.Scenes, struct {
+		Nodes []int `json:"nodes"`
+	}{[]int{0}})
+	return p
+}
+
+// clock stores the times of all frames, which every channel shares.
+func (p *packer) clock(frames int, rate float64) int {
+	times := make([]float32, frames)
+	for i := range times {
+		times[i] = float32(float64(i) / rate)
+	}
+	return p.floats(times, 1, 0, true)
+}
+
+// finish writes the binary container.
+func (p *packer) finish(w io.Writer, animation gltfAnimation) error {
+	doc := p.doc
 	doc.Animations = []gltfAnimation{animation}
 	doc.Buffers = []gltfBuffer{{Length: len(p.data)}}
 

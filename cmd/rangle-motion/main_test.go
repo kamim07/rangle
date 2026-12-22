@@ -59,7 +59,7 @@ func TestSolveInspectExport(t *testing.T) {
 	if text := out.String(); !strings.Contains(text, `"standard_body":true`) || !strings.Contains(text, `"kind":"track"`) {
 		t.Error(text)
 	}
-	for format, start := range map[string]string{"csv": "time_s,head_x_m", "trc": "PathFileType", "bvh": "HIERARCHY", "glb": "glTF", "json": `{"FrameRate":30`} {
+	for format, start := range map[string]string{"csv": "time_s,head_x_m", "trc": "PathFileType", "bvh": "HIERARCHY", "vrma": "glTF", "glb": "glTF", "json": `{"FrameRate":30`} {
 		out.Reset()
 		if err := run([]string{"export", "-format", format, args[5]}, &out, silent()); err != nil || !strings.HasPrefix(out.String(), start) {
 			t.Errorf("%s: %v, %.40q", format, err, out.String())

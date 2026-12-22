@@ -1,6 +1,8 @@
 # 動きのファイル形式（RGM・RGK）
 
-1人の動きだけを運ぶ2つの形式。誰でも実装してよい。ビット単位の規定は[英語の仕様書](motion-format.en.md)が正で、この文書は目的と使い方を説明する。
+1人の動きだけを運ぶ2つの形式。撮影・保存・再生の間で使う。誰でも実装してよい。ビット単位の規定は[英語の仕様書](motion-format.en.md)が正で、この文書は目的と使い方を説明する。
+
+ほかのソフトへ渡すときは、下の書き出しで既存の形式を使う。独自形式を業界標準として広めることは狙わない。人型の動きには、完成済みの[VRM Animation](https://github.com/vrm-c/vrm-specification/tree/master/specification/VRMC_vrm_animation-1.0)などが既にある。独自にしたのは、「測れた・補った・不明」を区別し、誤差の上限を守ったまま小さくする必要があったため。
 
 | 形式 | 中身 | 大きさ |
 | --- | --- | --- |
@@ -29,6 +31,7 @@ go run ./cmd/rangle-motion inspect 動き.rgm
 go run ./cmd/rangle-motion export -format csv 動き.rgm > 動き.csv   # 表計算・統計
 go run ./cmd/rangle-motion export -format trc 動き.rgm > 動き.trc   # OpenSimなど生体力学
 go run ./cmd/rangle-motion export -format bvh 動き.rgm > 動き.bvh   # 3DCGの骨格アニメーション
+go run ./cmd/rangle-motion export -format vrma 動き.rgm > 動き.vrma # VRMの人型モデル
 go run ./cmd/rangle-motion export -format glb 動き.rgm > 動き.glb   # 一般の3Dビューア
 ```
 

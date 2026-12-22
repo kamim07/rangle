@@ -198,35 +198,114 @@ func TestSkeletonAnimationKeepsEveryJoint(t *testing.T) {
 	}
 }
 
+// binaryParts splits a glTF container and returns a reader for float rows.
+func binaryParts(t *testing.T, data []byte) (gltf, func(accessor, i, n int) []float64) {
+	t.Helper()
+	le := binary.LittleEndian
+	if le.Uint32(data) != glbMagic || le.Uint32(data[4:]) != 2 || int(le.Uint32(data[8:])) != len(data) {
+		t.Fatal("container", len(data))
+	}
+	size := int(le.Uint32(data[12:]))
+	var doc gltf
+	if err := json.Unmarshal(data[20:20+size], &doc); err != nil {
+		t.Fatal(err)
+	}
+	bin := data[28+size:]
+	if len(bin) != doc.Buffers[0].Length || int(le.Uint32(data[20+size:])) != len(bin) {
+		t.Fatal("binary part has the wrong length")
+	}
+	return doc, func(accessor, i, n int) []float64 {
+		a := doc.Accessors[accessor]
+		v := doc.BufferViews[a.View]
+		if a.Kind != gltfFloat || v.Offset%4 != 0 || a.Count*n*4 != v.Length || i >= a.Count {
+			t.Fatalf("accessor %d is inconsistent", accessor)
+		}
+		out := make([]float64, n)
+		for k := range out {
+			out[k] = float64(math.Float32frombits(le.Uint32(bin[v.Offset+4*(i*n+k):])))
+		}
+		return out
+	}
+}
+
+// rotated applies a unit quaternion x, y, z, w.
+func rotated(q []float64, v vec) vec {
+	u := vec{q[0], q[1], q[2]}
+	return v.add(u.cross(v).mul(2 * q[3])).add(u.cross(u.cross(v)).mul(2))
+}
+
+func TestHumanoidAnimationKeepsEveryJoint(t *testing.T) {
+	m := load(t, "throw-standard.rgm")
+	doc, row := binaryParts(t, written(t, m, "vrma"))
+	extension, _ := doc.Extensions["VRMC_vrm_animation"].(map[string]any)
+	if len(doc.Used) != 1 || extension["specVersion"] != "1.0" || len(doc.Meshes) != 0 {
+		t.Fatal(doc.Used, extension)
+	}
+	humans := extension["humanoid"].(map[string]any)["humanBones"].(map[string]any)
+	for _, required := range []string{"hips", "spine", "head", "leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg", "rightFoot",
+		"leftUpperArm", "leftLowerArm", "leftHand", "rightUpperArm", "rightLowerArm", "rightHand"} {
+		if humans[required] == nil {
+			t.Errorf("%s is missing", required)
+		}
+	}
+	if rest := doc.Nodes[0].Translation[1]; rest < 0.8 || rest > 0.95 {
+		t.Errorf("hips rest at %.2f m on a body of 1.60 m", rest)
+	}
+	turnsAt, path := map[int]int{}, -1
+	for _, c := range doc.Animations[0].Channels {
+		output := doc.Animations[0].Samplers[c.Sampler].Output
+		switch {
+		case c.Target.Path == "rotation":
+			turnsAt[c.Target.Node] = output
+		case c.Target.Path == "translation" && c.Target.Node == 0:
+			path = output
+		default:
+			t.Fatalf("%s of node %d is not allowed", c.Target.Path, c.Target.Node)
+		}
+	}
+	joints := map[string]int{"head": motion.Head, "leftUpperArm": motion.LeftShoulder, "leftLowerArm": motion.LeftElbow, "leftHand": motion.LeftWrist,
+		"rightUpperArm": motion.RightShoulder, "rightLowerArm": motion.RightElbow, "rightHand": motion.RightWrist,
+		"leftUpperLeg": motion.LeftHip, "leftLowerLeg": motion.LeftKnee, "leftFoot": motion.LeftAnkle,
+		"rightUpperLeg": motion.RightHip, "rightLowerLeg": motion.RightKnee, "rightFoot": motion.RightAnkle}
+	parent := make([]int, len(doc.Nodes))
+	for i, n := range doc.Nodes {
+		for _, c := range n.Children {
+			parent[c] = i
+		}
+	}
+	for i := range m.Frames {
+		var place func(node int) vec
+		turned := func(node int, v vec) vec {
+			for ; ; node = parent[node] {
+				v = rotated(row(turnsAt[node], i, 4), v)
+				if node == 0 {
+					return v
+				}
+			}
+		}
+		place = func(node int) vec {
+			if node == 0 {
+				return vec(row(path, i, 3))
+			}
+			return place(parent[node]).add(turned(parent[node], vec(*doc.Nodes[node].Translation)))
+		}
+		for name, j := range joints {
+			node := int(humans[name].(map[string]any)["node"].(float64))
+			if got, want := place(node), upright(m.Frames[i][j].Position); !near(got, want, 0.0005) {
+				t.Fatalf("frame %d: %s is at %.3f, want %.3f", i, name, got, want)
+			}
+		}
+	}
+}
+
 func TestViewerFileIsWellFormed(t *testing.T) {
 	for _, name := range []string{"throw-standard.rgm", "throw-gaps.rgm"} {
 		m := load(t, name)
 		data := written(t, m, "glb")
-		le := binary.LittleEndian
-		if le.Uint32(data) != glbMagic || le.Uint32(data[4:]) != 2 || int(le.Uint32(data[8:])) != len(data) || len(data) > 400_000 {
-			t.Fatal(name, "container", len(data))
+		if len(data) > 400_000 {
+			t.Error(name, "takes", len(data), "bytes")
 		}
-		size := int(le.Uint32(data[12:]))
-		var doc gltf
-		if err := json.Unmarshal(data[20:20+size], &doc); err != nil {
-			t.Fatal(err)
-		}
-		bin := data[28+size:]
-		if len(bin) != doc.Buffers[0].Length || int(le.Uint32(data[20+size:])) != len(bin) {
-			t.Fatal("binary part has the wrong length")
-		}
-		row := func(accessor, i, n int) []float64 {
-			a := doc.Accessors[accessor]
-			v := doc.BufferViews[a.View]
-			if a.Kind != gltfFloat || v.Offset%4 != 0 || a.Count*n*4 != v.Length || i >= a.Count {
-				t.Fatalf("accessor %d is inconsistent", accessor)
-			}
-			out := make([]float64, n)
-			for k := range out {
-				out[k] = float64(math.Float32frombits(le.Uint32(bin[v.Offset+4*(i*n+k):])))
-			}
-			return out
-		}
+		doc, row := binaryParts(t, data)
 		animation := doc.Animations[0]
 		hidden := 0
 		for index, l := range limbs {
@@ -258,9 +337,7 @@ func TestViewerFileIsWellFormed(t *testing.T) {
 					t.Fatalf("%s frame %d: %s starts at %v, want %v", name, i, l.name, at, from)
 				}
 				// The y axis of the piece must point along the limb.
-				u := vec{q[0], q[1], q[2]}
-				y := vec{0, 1, 0}
-				pointing := y.add(u.cross(y).mul(2 * q[3])).add(u.cross(u.cross(y)).mul(2))
+				pointing := rotated(q, vec{0, 1, 0})
 				if along := to.sub(from); along.norm() > 0.01 && !near(pointing, along.unit(vec{}), 1e-3) {
 					t.Fatalf("%s frame %d: %s points to %v", name, i, l.name, pointing)
 				}
