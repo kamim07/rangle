@@ -161,7 +161,7 @@ function cheapest(frames, direction) {
  * order of time; person and reflection have one entry or null per frame. sure is
  * the share of the pictures in which there was no doubt who is who. Where one of
  * them is seen alone and could be either, it is left out: that picture could not
- * be used anyway.
+ * be used anyway. Where nobody can say where the mirror is, nothing is sure.
  */
 export function followTwo(frames) {
   const rows = frames.map(({ time, people }) => ({ time,
@@ -176,11 +176,12 @@ export function followTwo(frames) {
     // Where both are seen apart, their places say more than the way they came.
     pairs = cheapest(rows, direction).map(([a, b]) => a && b && aside(direction, a.middles, b.middles)?.along < -LINE * (a.box.size + b.box.size) / 2 ? [b, a] : [a, b]);
   }
-  // Seen over the whole recording, the size is certain.
+  // Without it the sizes have to tell, seen over the whole recording.
   else if (usualSize(pairs, 1) > usualSize(pairs, 0)) pairs = pairs.map(([a, b]) => [b, a]);
   const doubtful = doubts(rows, pairs, direction), there = pairs.filter(pair => pair.some(Boolean)).length;
+  const sure = !there ? 1 : both().length && !direction ? 0 : 1 - doubtful.filter(Boolean).length / there;
   const kept = pairs.map((pair, i) => doubtful[i] && !(pair[0] && pair[1]) ? [null, null] : pair);
-  return { person: kept.map(([a]) => a?.person ?? null), reflection: kept.map(([, b]) => b?.person ?? null), sure: there ? 1 - doubtful.filter(Boolean).length / there : 1 };
+  return { person: kept.map(([a]) => a?.person ?? null), reflection: kept.map(([, b]) => b?.person ?? null), sure };
 }
 
 /**
