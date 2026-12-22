@@ -313,17 +313,17 @@ def main():
                 continue
             report = json.loads(out)
             row["claimed"], row["used"] = report["error_mm"], len(report["cameras"])
+            # The report does not say which phone was left out, so the best answer counts.
+            began = np.array([first + ahead[c] for c, first in zip(layout, start)])
+            groups = [began[list(kept)] for kept in itertools.combinations(range(len(layout)), row["used"])]
             if mode != "stated":
-                right = np.array([-1000 * (first + ahead[c]) / RATE for c, first in zip(layout, start)])
-                if mode == "apart":
-                    right[0] = np.inf  # whoever uses this phone is wrong
+                if mode == "apart":  # whoever uses the first phone is wrong
+                    groups = [np.where(group == began[0], np.inf, group) for group in groups]
                 found = np.array([c["clock_shift_ms"] for c in report["cameras"]])
-                # The report does not say which phone was left out.
-                off = [np.abs(found - found[-1] - part + part[-1]).max() for part in (right[list(kept)] for kept in itertools.combinations(range(len(right)), len(found)))]
-                row["off"] = min(off)
+                row["off"] = float(min(np.abs(found - found[-1] + (group - group[-1]) * 1000 / RATE).max() for group in groups))
             if mode != "apart":
                 motion = json.loads(subprocess.run([solver, "export", "-format", "json", result], capture_output=True, text=True, check=True).stdout)
-                row["error"], row["p95"], _ = compare(motion, truth, int(max(first + ahead[c] for c, first in zip(layout, start))))
+                row["error"], row["p95"], _ = min((compare(motion, truth, int(group.max())) for group in groups), key=lambda known: known[0])
         return rows
 
     with ThreadPoolExecutor(options.parallel) as pool:
