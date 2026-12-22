@@ -11,6 +11,9 @@ async function start() {
   if (!response.ok) throw new Error(`engine.wasm answered ${response.status}`);
   await import('./engine/wasm_exec.js');
   const go = new globalThis.Go();
+  // The memory of WebAssembly never shrinks, so Go collects earlier than on a server. Recordings
+  // that do not fit together took 780 MB without this, and 300 MB with it.
+  go.env = { GOGC: '40' };
   // Some file servers do not know what .wasm is, and browsers compile while loading only what is named correctly.
   const known = /^application\/wasm\b/.test(response.headers.get('Content-Type'));
   const { instance } = known ? await WebAssembly.instantiateStreaming(response, go.importObject) : await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);

@@ -118,7 +118,11 @@ const pose = page => page.evaluate(async () => {
   globalThis.poser?.terminate();
   const worker = globalThis.poser = new Worker(new URL('./viewer/capture-worker.js', location.href), { type: 'module' });
   globalThis.look = message => new Promise(resolve => { worker.onmessage = ({ data }) => resolve(data); worker.onerror = event => resolve({ failure: { code: event.message } }); worker.postMessage(message, message.images ?? []); });
-  return (await look({ id: 1, type: 'open', model: 'full' })).failure?.code ?? 'open';
+  const failed = (await look({ id: 0, type: 'check' })).failure;
+  if (failed) return failed.code;
+  const load = async name => (await fetch(`viewer/pose/${name}`)).blob(), runtime = await load('vision_wasm_module_internal.wasm');
+  const files = { model: await load('pose_landmarker_full.task'), runtime: await WebAssembly.compile(await runtime.arrayBuffer()) };
+  return (await look({ id: 1, type: 'open', files })).failure?.code ?? 'open';
 });
 
 try {

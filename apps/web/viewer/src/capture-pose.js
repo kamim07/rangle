@@ -59,7 +59,7 @@ export class Pose {
   /** kind is "module_" in a module worker and "" on a page; files come from PoseFiles. */
   static async open(kind, { model, runtime }) {
     await proveConfined();
-    const [{ PoseLandmarker }, data] = await Promise.all([import('./pose/vision_bundle.mjs'), model.arrayBuffer()]);
+    const [{ PoseLandmarker }, data] = await Promise.all([import('./pose/vision_bundle.js'), model.arrayBuffer()]);
     const pose = new Pose(), canvas = kind ? new OffscreenCanvas(1, 1) : document.createElement('canvas');
     // Both chips receive the picture through a graphics context, and phones take
     // that away in the background. Afterwards the model sees nothing at all.

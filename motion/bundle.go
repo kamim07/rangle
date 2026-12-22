@@ -414,7 +414,7 @@ func (a *adjustment) apply(step []float64, cameras []camera, points [][Joints]ve
 			cam := &cameras[c]
 			cam.r = rotation(turn).times(cam.r)
 			cam.t = cam.t.add(vec3{s[3], s[4], s[5]})
-			cam.focal *= math.Exp(min(max(s[6], -0.2), 0.2))
+			cam.focal *= portableExp(min(max(s[6], -0.2), 0.2))
 			cam.offset += min(max(s[7], -0.05), 0.05)
 		}
 	}
@@ -474,7 +474,7 @@ func (a *adjustment) measureBody() {
 		mean /= share
 	}
 	for s := range segments {
-		a.body[s] = segments[s].usual * a.stature * math.Exp(ratio[s]-mean)
+		a.body[s] = segments[s].usual * a.stature * portableExp(ratio[s]-mean)
 	}
 }
 

@@ -44,5 +44,6 @@ const pose = new URL('../web/viewer/pose/', import.meta.url);
 await mkdir(pose, { recursive: true });
 for (const name of ['LICENSE', 'NOTICE', 'vision_bundle.mjs', 'wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm',
   'wasm/vision_wasm_module_internal.js', 'wasm/vision_wasm_module_internal.wasm']) {
-  await copyFile(new URL(`node_modules/@mediapipe/tasks-vision/${name}`, import.meta.url), new URL(name.split('/').at(-1), pose));
+  // Many file servers do not know .mjs, and browsers refuse a module without the right type.
+  await copyFile(new URL(`node_modules/@mediapipe/tasks-vision/${name}`, import.meta.url), new URL(name.split('/').at(-1).replace('.mjs', '.js'), pose));
 }

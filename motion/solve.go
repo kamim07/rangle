@@ -650,7 +650,7 @@ func setScale(r *rig, stature float64) {
 	if len(logs) == 0 {
 		return
 	}
-	s := math.Exp(median(logs))
+	s := portableExp(median(logs))
 	for i := range r.points {
 		for j := range r.points[i] {
 			r.points[i][j] = r.points[i][j].mul(s)

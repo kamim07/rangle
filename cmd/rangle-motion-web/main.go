@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"syscall/js"
 
 	"github.com/Hosi121/rangle/motion"
@@ -80,6 +81,10 @@ func text(value any) string {
 	return string(data)
 }
 
+func unusable(message string) error {
+	return &failure{Code: "invalid_request", Reason: "invalid_options", Message: message}
+}
+
 func explain(err error) *failure {
 	var known *failure
 	var problem *motion.Problem
@@ -100,7 +105,14 @@ func solve(files [][]byte, text string) ([]byte, any, error) {
 	decoder := json.NewDecoder(bytes.NewReader([]byte(text)))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&options); err != nil {
-		return nil, nil, fmt.Errorf("options: %w", err)
+		return nil, nil, unusable("options: " + err.Error())
+	}
+	// Said before the work begins, and not as if the recording were at fault.
+	if h := options.Stature; h != 0 && !(h >= 0.7 && h <= 2.5) {
+		return nil, nil, unusable(fmt.Sprintf("a height of %v m is out of range", h))
+	}
+	if rate := options.FrameRate; rate != 0 && !(rate >= 10 && rate <= 120 && rate == math.Trunc(rate)) {
+		return nil, nil, unusable(fmt.Sprintf("a rate of %v is not a whole number from 10 to 120", rate))
 	}
 	tracks := make([]*motion.Track, len(files))
 	for i, data := range files {

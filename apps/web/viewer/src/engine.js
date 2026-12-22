@@ -6,7 +6,8 @@
  *   const file = await engine.export(motion, 'bvh');
  *
  * Files go in and come out as Uint8Array and are never changed. The first call
- * loads about 1.2 MB; nothing leaves the device. One job runs at a time, the
+ * loads 1.3 MB, or 4.5 MB from a server that does not compress .wasm; nothing
+ * leaves the device. One job runs at a time, the
  * others wait. A signal gives up a job at once, also in the middle of it, and
  * the promise then fails with the reason of the signal. Recordings that do not
  * fit together take longest, so a page should offer a way out.
@@ -24,6 +25,8 @@ export const ENGINE_REASONS = Object.freeze({
     en: 'The calculation stopped half way. Close other apps or tabs and try again.' },
   engine_stopped: { ja: '計算を止めました', en: 'The calculation was stopped.' },
   invalid_request: { ja: '記録のファイルを読み取れませんでした', en: 'The recording could not be read.' },
+  invalid_options: { ja: '身長を確かめてください。70〜250cmの範囲で、メートルで渡します',
+    en: 'Check the height: 0.7 to 2.5 metres.' },
   not_available: { ja: 'この機能はまだ使えません', en: 'This is not available yet.' },
 });
 

@@ -180,7 +180,9 @@ func TestEngineAnswersLikeTheNativeSolver(t *testing.T) {
 		{"inspect", [][]byte{[]byte("a picture")}, ""},
 		{"export", [][]byte{file}, "fbx"},
 		{"export", [][]byte{}, "csv"},
+		{"solve", files, `{"stature":1.75,"frameRate":29.97}`},
 	}
+	formats := len(calls)
 	for _, format := range export.Formats {
 		calls = append(calls, call{"export", [][]byte{file}, format})
 	}
@@ -199,8 +201,12 @@ func TestEngineAnswersLikeTheNativeSolver(t *testing.T) {
 	if code, reason, message := answers[1].failure(t); code != problem.Code || reason != problem.Reason || message != problem.Message {
 		t.Error("refusal", code, reason, message)
 	}
-	for i, want := range map[int]string{3: "unheardOf", 4: "track 2", 5: "out of range", 8: "", 9: "fbx", 10: "missing"} {
-		if code, reason, message := answers[i].failure(t); code != "invalid_request" || reason != code || !strings.Contains(message, want) {
+	for i, want := range map[int]string{3: "unheardOf", 4: "track 2", 5: "out of range", 8: "", 9: "fbx", 10: "missing", 11: "29.97"} {
+		cause := "invalid_request"
+		if i == 3 || i == 5 || i == 11 {
+			cause = "invalid_options"
+		}
+		if code, reason, message := answers[i].failure(t); code != "invalid_request" || reason != cause || !strings.Contains(message, want) {
 			t.Error(i, code, reason, message)
 		}
 	}
@@ -219,7 +225,7 @@ func TestEngineAnswersLikeTheNativeSolver(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Others than amd64 may fuse a multiplication and an addition, which rounds once less.
-		if got := answers[11+i].File; runtime.GOARCH == "amd64" && !bytes.Equal(got, want.Bytes()) || len(got) == 0 {
+		if got := answers[formats+i].File; runtime.GOARCH == "amd64" && !bytes.Equal(got, want.Bytes()) || len(got) == 0 {
 			t.Errorf("%s: %d bytes, want %d", format, len(got), want.Len())
 		}
 	}

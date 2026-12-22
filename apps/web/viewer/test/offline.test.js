@@ -28,14 +28,14 @@ async function worker(files, caches, server) {
   const heard = {}, claimed = [], pages = [];
   const self = { location: { href: `${ROOT}motion-offline.js` }, addEventListener: (type, act) => { heard[type] = act; },
     clients: { claim: async () => { claimed.push(1); }, matchAll: async () => pages }, skipWaiting: async () => { self.skipped = true; } };
-  const scope = { self, caches, crypto, URL, Response, Uint8Array, AbortSignal, Promise, Object, fetch: async (request, options) => {
+  const scope = { self, caches, crypto, URL, Response, Uint8Array, AbortSignal, AbortController, Promise, Object, clearTimeout, fetch: async (request, options) => {
     const { pathname, search } = new URL(request.url ?? request), name = pathname.slice(new URL(ROOT).pathname.length);
     server.asked.push(name + search);
     const text = server.files[name];
     if (text === undefined) return new Response('', { status: 404 });
     const from = Number(/^bytes=(\d+)-$/.exec(options?.headers.Range)?.[1] ?? 0);
     return new Response(text.slice(from, server.cut === name ? -1 : undefined), { status: from ? 206 : 200, headers: { 'Content-Type': 'text/plain', 'X-Server': '1' } });
-  }, setTimeout: act => setTimeout(act) };
+  }, setTimeout: (act, ms) => ms >= 20000 ? 0 : setTimeout(act) };
   vm.runInNewContext(await offlineWorker(list), scope);
   const run = async (type, more = {}) => { let work; heard[type]({ waitUntil: promise => { work = promise; }, respondWith: promise => { work = promise; }, ...more }); return work; };
   return { list, self, pages, claimed, install: () => run('install'), activate: () => run('activate'),
@@ -70,7 +70,8 @@ test('adds the policy also to a worker that comes from the server, and leaves ev
   const script = await it.get('viewer/a-worker.js');
   assert.match(script.headers.get('Content-Security-Policy'), POLICY);
   assert.equal(await script.text(), 'worker 1');
-  assert.equal((await it.get('big.task')).headers.get('X-Server'), '1');
+  assert.equal((await it.get('big.task')).headers.get('Content-Type'), 'application/octet-stream');
+  assert.equal((await it.get('viewer/same.js')).headers.get('Content-Type'), 'text/javascript; charset=utf-8', 'the server said text/plain');
   for (const [url, method] of [['api/v1/motion/view'], ['other.html'], ['constructor'], ['https://example.org/some/'], ['https://example.com/some/place/page.html'], ['page.html', 'POST'], ['page.html?store']]) {
     assert.equal(await it.get(url, method), undefined, url);
   }
@@ -161,21 +162,72 @@ test('an interrupted file goes on where it stopped, also when the server can onl
   t.after(() => Object.assign(globalThis, { fetch, setTimeout: wait }));
   const text = 'abcdefghij', file = entry('pose', bytes(text));
   /** Sends as many letters as the plan says; the connection breaks after them. */
-  const fetchBy = async (plan, ranges) => {
+  const fetchBy = async (plan, ranges, visits = 1) => {
     const caches = storage(), asked = [], seen = [];
-    Object.assign(globalThis, { caches, setTimeout: act => wait(act), fetch: async (url, { headers }) => {
+    Object.assign(globalThis, { caches, setTimeout: (act, ms) => ms >= 20000 ? 0 : wait(act), fetch: async (url, { headers }) => {
       const from = ranges ? Number(headers.Range?.slice(6, -1) ?? 0) : 0, letters = plan[asked.length] ?? 0;
       asked.push(headers.Range ?? 'all');
       if (letters < 0) throw new TypeError('no way');
       return new Response(text.slice(from, from + letters), { status: from ? 206 : 200 });
     } });
-    const store = new Store(new URL(ROOT)), end = await store.fetch('model', file, { told: n => seen.push(n) }).then(() => 'stored', error => error.code);
-    return { end, asked, sum: seen.reduce((a, b) => a + b, 0), there: !!await store.get(file[2]) };
+    // Every visit begins with what the one before has left on the device.
+    const store = new Store(new URL(ROOT)), ends = [];
+    for (let visit = 0; visit < visits; visit++) {
+      seen.length = 0;
+      ends.push(await store.fetch('model', file, { told: n => seen.push(n) }).then(() => 'stored', error => error.code));
+    }
+    const left = [...caches.all.values()].flatMap(cache => [...cache.keys()]).filter(key => /-\d+$/.test(key)).length;
+    return { end: ends.join(), asked, sum: seen.reduce((a, b) => a + b, 0), there: !!await store.get(file[2]), left };
   };
-  assert.deepEqual(await fetchBy([4, -1, 2, 9], true), { end: 'stored', asked: ['all', 'bytes=4-', 'bytes=4-', 'bytes=6-'], sum: 10, there: true });
-  assert.deepEqual(await fetchBy([4, 10], false), { end: 'stored', asked: ['all', 'bytes=4-'], sum: 10, there: true });
-  assert.deepEqual(await fetchBy([-1], true), { end: 'no_network', asked: ['all'], sum: 0, there: false }, 'without a network it says so at once');
-  assert.deepEqual(await fetchBy([4], true), { end: 'no_network', asked: ['all', 'bytes=4-', 'bytes=4-', 'bytes=4-'], sum: 4, there: false });
+  assert.deepEqual(await fetchBy([4, -1, 2, 9], true), { end: 'stored', asked: ['all', 'bytes=4-', 'bytes=4-', 'bytes=6-'], sum: 10, there: true, left: 0 });
+  assert.deepEqual(await fetchBy([4, 10], false), { end: 'stored', asked: ['all', 'bytes=4-'], sum: 10, there: true, left: 0 });
+  assert.deepEqual(await fetchBy([-1], true), { end: 'no_network', asked: ['all'], sum: 0, there: false, left: 0 }, 'without a network it says so at once');
+  assert.deepEqual(await fetchBy([4], true), { end: 'no_network', asked: ['all', 'bytes=4-', 'bytes=4-', 'bytes=4-'], sum: 4, there: false, left: 1 });
+  assert.deepEqual(await fetchBy([4, -1, -1, -1, 6], true, 2), { end: 'no_network,stored', asked: ['all', 'bytes=4-', 'bytes=4-', 'bytes=4-', 'bytes=4-'], sum: 10, there: true, left: 0 }, 'on the next visit, too');
+});
+
+test('a connection that delivers nothing more is given up', async t => {
+  const { fetch } = globalThis;
+  t.after(() => { globalThis.fetch = fetch; });
+  let asked = 0;
+  Object.assign(globalThis, { caches: storage(), fetch: async (url, { signal }) => {
+    if (asked++) return new Response('cd', { status: 206 });
+    return new Response(new ReadableStream({ start(stream) { stream.enqueue(bytes('ab')); signal.addEventListener('abort', () => stream.error(signal.reason)); } }));
+  } });
+  await new Store(new URL(ROOT)).fetch('model', entry('pose', bytes('abcd')), { quiet: 30 });
+  assert.equal(asked, 2);
+});
+
+test('half of a group is not mixed with files from the server', async () => {
+  const files = version(1, { 'more.task': ['pose', 'more'] }), caches = storage(), server = { files: serve(files), asked: [] }, it = await worker(files, caches, server);
+  await it.install();
+  Object.assign(globalThis, { caches });
+  const store = new Store(new URL(ROOT));
+  await (await store.open()).put(store.key(it.list['big.task'][2]), new Response('a large model'));
+  server.files['big.task'] = 'the next model';
+  assert.equal(await (await it.get('big.task')).text(), 'the next model');
+  await store.want(['pose']);
+  assert.equal(await (await it.get('big.task')).text(), 'a large model');
+});
+
+test('when another tab deletes everything meanwhile, nothing stays and nobody is told otherwise', async t => {
+  const { fetch } = globalThis, caches = storage(), list = { p: entry('pages', bytes('page')), a: entry('engine', bytes('aa')), b: entry('engine', bytes('bbb')) };
+  t.after(() => { globalThis.fetch = fetch; });
+  const store = new Store(new URL(ROOT)), it = new Offline({ unregister: async () => {} }, list, store);
+  Object.assign(globalThis, { caches, fetch: async url => { const name = new URL(url).pathname.at(-1); if (name === 'b') await caches.delete(store.name); return new Response(name === 'b' ? 'bbb' : 'aa'); } });
+  await (await store.open()).put(store.key(list.p[2]), new Response('page'));
+  await assert.rejects(it.keep(['engine']), error => error.code === 'files_differ');
+  assert.equal(caches.all.size, 0);
+});
+
+test('an installation that fails does not keep the page waiting', async t => {
+  const awake = setTimeout(() => {}, 5000), start = performance.now();
+  t.after(() => clearTimeout(awake));
+  const installing = Object.assign(new EventTarget(), { state: 'installing' });
+  const workers = Object.assign(new EventTarget(), { controller: null, ready: new Promise(() => {}), register: async () => ({ installing, active: null }) });
+  setTimeout(() => { installing.state = 'redundant'; installing.dispatchEvent(new Event('statechange')); }, 20);
+  assert.equal(await Offline.start({ workers }), null);
+  assert.ok(performance.now() - start < 3000);
 });
 
 test('without service workers, or when one does not come, the page goes on without', async t => {

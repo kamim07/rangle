@@ -55,7 +55,11 @@ export class Offline {
       }
     }
     if (!workers.controller) {
-      const { active } = await workers.ready;
+      // An installation that has failed ends as "redundant", and nothing would come of waiting any longer.
+      const { installing } = registration, failed = new Promise((_, reject) => installing?.addEventListener('statechange', () => {
+        if (installing.state === 'redundant' && !registration.active) reject(new Error('not installed'));
+      }));
+      const { active } = await Promise.race([workers.ready, failed]);
       if (active.state === 'activated') void ask(active, 'claim').catch(() => {});
       if (!workers.controller) await taken;
     }
@@ -79,9 +83,10 @@ export class Offline {
    * Stores groups for good. progress gets the bytes that are there and those of
    * all files of the groups. Files that are complete stay when it is interrupted.
    */
-  async keep(groups, { signal, progress = () => {} } = {}) {
-    const files = Object.entries(this.files).filter(([, [group]]) => groups.includes(group)), missing = [];
-    for (const group of groups) if (!files.some(([, file]) => file[0] === group)) throw new OfflineError('not_listed', group);
+  async keep(wanted, { signal, progress = () => {} } = {}) {
+    // The pages are missing when everything was deleted on this same page before.
+    const groups = [...new Set(['pages', ...wanted])], files = Object.entries(this.files).filter(([, [group]]) => groups.includes(group)), missing = [];
+    for (const group of wanted) if (!files.some(([, file]) => file[0] === group)) throw new OfflineError('not_listed', group);
     const all = files.reduce((sum, [, [, size]]) => sum + size, 0);
     let done = 0;
     for (const row of files) if (await this.store.get(row[1][2])) done += row[1][1]; else missing.push(row);
@@ -91,7 +96,13 @@ export class Offline {
     const { quota, usage } = await navigator.storage?.estimate?.() ?? {};
     if (quota - usage < all - done) throw new OfflineError('no_space', `${all - done} bytes are needed`);
     for (const [name, file] of missing.sort(([, a], [, b]) => a[1] - b[1])) await this.store.fetch(name, file, { signal, told: bytes => progress(done += bytes, all) });
-    await this.store.want(groups);
+    await this.store.want(wanted);
+    // Another tab may have deleted everything meanwhile. Then what arrived since goes, too.
+    const now = await this.status(), { serviceWorker } = navigator;
+    if (groups.some(group => now[group]?.complete === false) || serviceWorker && !await serviceWorker.getRegistration(folder)) {
+      await this.forget();
+      throw new OfflineError('files_differ', 'deleted while it was stored');
+    }
   }
 
   /** Deletes everything. The next visit begins as if it were the first. */

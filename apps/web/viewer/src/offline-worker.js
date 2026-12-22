@@ -8,11 +8,11 @@ import { Store } from './offline-store.js';
  *
  * A new version is downloaded and checked completely before it replaces the old
  * one; until then the old one goes on, and an interrupted download continues
- * where it stopped. Pages of two versions are never mixed.
+ * where it stopped. Stored files of two versions are never mixed.
  */
 
 const folder = new URL('./', self.location.href), store = new Store(folder);
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', wasm: 'application/wasm' };
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', wasm: 'application/wasm' };
 
 /**
  * The same policy as in internal/appserver/motion.go. File servers send none, and
@@ -31,10 +31,14 @@ function dressed(name, body) {
 }
 
 async function answer(name, request) {
-  const stored = await store.get(FILES[name][2]).catch(() => null);
+  const [group, , hash] = FILES[name];
+  // Half a group is not used: the other half would come from the server, perhaps in another version.
+  const whole = group === 'pages' || (await store.wanted().catch(() => [])).includes(group);
+  const stored = whole && await store.get(hash).catch(() => null);
   if (stored) return dressed(name, stored.body);
   const response = await fetch(request);
-  return guarded(name) && response.ok && !response.redirected ? dressed(name, response.body) : response;
+  // Whatever type the file server gives: browsers refuse a script with the wrong one.
+  return response.ok && !response.redirected ? dressed(name, response.body) : response;
 }
 
 self.addEventListener('install', event => event.waitUntil((async () => {

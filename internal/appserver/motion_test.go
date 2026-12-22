@@ -15,7 +15,7 @@ func TestMotionPagesAndPoseFiles(t *testing.T) {
 	files := map[string]string{
 		"capture.html": "<html>capture</html>", "motion.html": "<html>motion</html>", "delivery.html": "<html>delivery</html>",
 		"nested/capture.html": "<html>other</html>", "motion.html.txt": "text",
-		"viewer/pose/vision_bundle.mjs": "export {};", "viewer/pose/vision.wasm": "\x00asm\x01\x00\x00\x00", "viewer/pose/pose.task": "PK\x03\x04model",
+		"viewer/pose/vision_bundle.js": "export {};", "viewer/pose/vision.wasm": "\x00asm\x01\x00\x00\x00", "viewer/pose/pose.task": "PK\x03\x04model",
 		"viewer/capture-worker.js": "var w;", "viewer/engine-worker.js": "var e;", "viewer/engine.js": "var e;", "viewer/engine/engine.wasm": "\x00asm\x01\x00\x00\x00", "viewer/engine/wasm_exec.js": "var g;", "motion-offline.js": "var o;", "viewer/capture.js": "var c;", "viewer/pose/runtime.js": "var a;", "viewer/pose/LICENSE": "license", "viewer/other.task": "PK\x03\x04model",
 	}
 	for name, data := range files {
@@ -40,7 +40,7 @@ func TestMotionPagesAndPoseFiles(t *testing.T) {
 		{"/demo/viewer/engine/wasm_exec.js", "text/javascript; charset=utf-8", "", ""},
 		{"/demo/viewer/engine.js", "text/javascript; charset=utf-8", "", ""},
 		{"/demo/viewer/capture.js", "text/javascript; charset=utf-8", "", ""},
-		{"/demo/viewer/pose/vision_bundle.mjs", "text/javascript; charset=utf-8", "", ""},
+		{"/demo/viewer/pose/vision_bundle.js", "text/javascript; charset=utf-8", "", ""},
 		{"/demo/viewer/pose/vision.wasm", "application/wasm", "", ""},
 		{"/demo/viewer/pose/pose.task", "application/octet-stream", "", ""},
 		{"/demo/", "text/html; charset=utf-8", "", ""},
@@ -80,10 +80,10 @@ func TestMotionPagesAndPoseFiles(t *testing.T) {
 func TestPoseFilesKeepTheirTypeWhenCompressed(t *testing.T) {
 	config := fixture(t)
 	script := "export const text = '" + strings.Repeat("a", 200) + "';"
-	name := filepath.Join(config.UIRoot, "viewer/pose/vision_bundle.mjs")
+	name := filepath.Join(config.UIRoot, "viewer/pose/vision_bundle.js")
 	write(t, name, script)
 	write(t, name+".gz", string(gzipBytes(t, []byte(script))))
-	r, _ := gzipRequest(t, openCompressed(t, config), http.MethodGet, "/demo/viewer/pose/vision_bundle.mjs", "gzip", nil)
+	r, _ := gzipRequest(t, openCompressed(t, config), http.MethodGet, "/demo/viewer/pose/vision_bundle.js", "gzip", nil)
 	if r.StatusCode != 200 || r.Header.Get("Content-Encoding") != "gzip" || r.Header.Get("Content-Type") != "text/javascript; charset=utf-8" {
 		t.Fatal(r.StatusCode, r.Header)
 	}

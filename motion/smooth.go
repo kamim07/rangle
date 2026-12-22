@@ -47,7 +47,7 @@ func (in *track3) settle(dt float64) track3 {
 		for i := range jerk {
 			sum, weight := 0.0, 0.0
 			for k := max(i-2*reach, 0); k <= min(i+2*reach, n-1); k++ {
-				w := math.Exp(-0.5 * float64((k-i)*(k-i)) / float64(reach*reach))
+				w := portableExp(-0.5 * float64((k-i)*(k-i)) / float64(reach*reach))
 				sum, weight = sum+w*acceleration[k].dot(acceleration[k]), weight+w
 			}
 			jerk[i] = min(restJerk+jerkGain*sum/weight, strikeJerk)
