@@ -1,6 +1,7 @@
 package takes
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"slices"
@@ -14,8 +15,13 @@ import (
 const (
 	sessionLifetime = time.Hour
 	maxSessions     = 32
-	maxDevices      = 4
-	maxRecords      = 5
+	// One organisation can only fill a part of the places. When they are taken,
+	// a session makes room that neither a phone nor its owner has used for a
+	// while: pages do not say goodbye when somebody closes them.
+	maxPerAccount = 8
+	forgotten     = 5 * time.Minute
+	maxDevices    = 4
+	maxRecords    = 5
 	// A phone whose page was reloaded joins as a new one. It may take the place
 	// of a phone that has been silent for this long.
 	silence = 30 * time.Second
@@ -23,6 +29,10 @@ const (
 	countdown  = 4.0 // seconds from the announcement of a recording to its start
 	minSeconds = 3.0
 	maxSeconds = 12.0
+	// After a recording slow phones calculate for up to three minutes. Then it is
+	// solved, looked at and stored. A recording that ends later than this before
+	// the end of its session would be lost with it.
+	wrapUp = 5 * time.Minute
 	// Phones record a little more than announced, because their clocks are still
 	// corrected later. Anything beyond this was not announced and is not kept.
 	margin = 0.5
@@ -46,6 +56,7 @@ type session struct {
 	id, code string
 	owner    owner
 	started  time.Time
+	used     time.Time // when a phone or the owner last asked for it
 	devices  []*device
 	records  []*record
 	number   int // of the latest recording
@@ -68,11 +79,27 @@ type deviceStatus struct {
 }
 
 type record struct {
-	number   int
-	from, to float64
-	tracks   map[int][]byte // by device; a nil track was delivered and dropped
-	result   *solution
-	stored   bool
+	number    int
+	from, to  float64
+	tracks    map[int][]byte // by device; a nil track was delivered and dropped
+	delivered int            // tracks so far, replaced ones included
+	result    *solution
+	refusal   *refused
+	stored    bool
+}
+
+// question is what the solver is asked about a recording. The same question
+// always has the same answer, so it is worked out only once, however long that
+// took and whether or not somebody was still waiting.
+type question struct {
+	stature   float64 // centimetres
+	delivered int     // tracks the recording had received when it was asked
+}
+
+// refused is a question that led to no result, and what to say about it.
+type refused struct {
+	question
+	reason error
 }
 
 type sessionView struct {
@@ -98,9 +125,10 @@ type recordView struct {
 	Result   *resultView `json:"result"`
 }
 
+// resultView is empty for a page that only wants to know that there is a result.
 type resultView struct {
-	Report json.RawMessage `json:"report"`
-	Motion []byte          `json:"motion"`
+	Report json.RawMessage `json:"report,omitempty"`
+	Motion []byte          `json:"motion,omitempty"`
 }
 
 // joined is the answer to a phone that entered a valid code.
@@ -154,14 +182,18 @@ func (s *session) clock(t time.Time) float64 { return round6(t.Sub(s.started).Se
 
 func round6(v float64) float64 { return math.Round(v*1e6) / 1e6 }
 
-func (c *captures) view(s *session, arrived time.Time) sessionView {
+func (c *captures) view(s *session, arrived time.Time, results bool) sessionView {
 	v := sessionView{ID: s.id, Code: s.code, ExpiresAt: stamp(s.expires()), Devices: []deviceView{}, Records: []recordView{}}
 	now := c.now()
 	for _, d := range s.devices {
 		v.Devices = append(v.Devices, deviceView{Index: d.index, deviceStatus: d.deviceStatus, Age: round6(max(now.Sub(d.heard), 0).Seconds())})
 	}
 	for _, r := range s.records {
-		v.Records = append(v.Records, r.view())
+		row := r.view()
+		if row.Result != nil && !results {
+			row.Result = &resultView{}
+		}
+		v.Records = append(v.Records, row)
 	}
 	v.Now = s.clock(c.middle(arrived))
 	return v
@@ -190,6 +222,25 @@ func (r *record) dropTracks() {
 	}
 }
 
+// answer returns what is known about a question: a result, a reason why there
+// is none, or neither when the solver was not asked.
+func (r *record) answer(q question) (*recordView, error) {
+	hopeless := r.refusal != nil && r.refusal.question == q
+	// When a later track spoils the calculation, the result that the others led
+	// to is still the best there is. Of a stored recording nothing else is left.
+	if s := r.result; s != nil && s.stature == q.stature && (s.delivered == q.delivered || hopeless || r.stored) {
+		v := r.view()
+		return &v, nil
+	}
+	if r.stored {
+		return nil, ErrExists
+	}
+	if hopeless {
+		return nil, r.refusal.reason
+	}
+	return nil, nil
+}
+
 // ---- the staff member in charge ---------------------------------------------
 
 // open starts a session and ends the previous one of the same staff member.
@@ -201,15 +252,39 @@ func (c *captures) open(o owner, arrived time.Time) (sessionView, error) {
 			delete(c.sessions, id)
 		}
 	}
-	if len(c.sessions) >= maxSessions {
+	ours := func(s *session) bool { return s.owner.account == o.account }
+	if !c.room(maxPerAccount, ours) || !c.room(maxSessions, func(*session) bool { return true }) {
 		return sessionView{}, errSessionLimit
 	}
-	s := &session{id: newID(), code: newCode(), owner: o, started: arrived}
+	s := &session{id: newID(), code: newCode(), owner: o, started: arrived, used: arrived}
 	for c.byCode(s.code) != nil {
 		s.code = newCode()
 	}
 	c.sessions[s.id] = s
-	return c.view(s, arrived), nil
+	return c.view(s, arrived, true), nil
+}
+
+// room reports whether some of the sessions leave a place free. If not, it ends
+// the one that was left alone for the longest time, provided it is forgotten.
+func (c *captures) room(places int, among func(*session) bool) bool {
+	taken, idle := 0, (*session)(nil)
+	for _, s := range c.sessions {
+		if !among(s) {
+			continue
+		}
+		taken++
+		if idle == nil || s.used.Before(idle.used) {
+			idle = s
+		}
+	}
+	if taken < places {
+		return true
+	}
+	if c.now().Sub(idle.used) < forgotten {
+		return false
+	}
+	delete(c.sessions, idle.id)
+	return true
 }
 
 func (c *captures) byCode(code string) *session {
@@ -226,6 +301,7 @@ func (c *captures) owned(o owner, id string) (*session, error) {
 	if s == nil || s.owner != o {
 		return nil, ErrNotFound
 	}
+	s.used = c.now()
 	return s, nil
 }
 
@@ -246,14 +322,16 @@ func (s *session) record(number int) (*record, error) {
 	return nil, ErrNotFound
 }
 
-func (c *captures) show(o owner, id string, arrived time.Time) (sessionView, error) {
+// show leaves the results out on request: they are most of the answer, and a
+// page that asks every second has them already.
+func (c *captures) show(o owner, id string, arrived time.Time, results bool) (sessionView, error) {
 	c.lock()
 	defer c.mu.Unlock()
 	s, err := c.owned(o, id)
 	if err != nil {
 		return sessionView{}, err
 	}
-	return c.view(s, arrived), nil
+	return c.view(s, arrived, results), nil
 }
 
 // end is repeatable: a session that is gone already is ended.
@@ -295,13 +373,17 @@ func (c *captures) announce(o owner, id string, seconds float64) (recordView, er
 	if n := len(s.records); n > 0 && now < s.records[n-1].to {
 		return recordView{}, errRunning
 	}
+	from := round6(now + countdown)
+	to := round6(from + seconds)
+	if to > (sessionLifetime - wrapUp).Seconds() {
+		return recordView{}, errSessionEnding
+	}
 	if len(s.records) >= maxRecords {
 		i := s.leastMissed()
 		s.records = slices.Delete(s.records, i, i+1)
 	}
 	s.number++
-	from := round6(now + countdown)
-	r := &record{number: s.number, from: from, to: round6(from + seconds), tracks: map[int][]byte{}}
+	r := &record{number: s.number, from: from, to: to, tracks: map[int][]byte{}}
 	s.records = append(s.records, r)
 	return r.view(), nil
 }
@@ -320,45 +402,46 @@ func (s *session) leastMissed() int {
 	return 0
 }
 
-// solvable returns the delivered tracks, or the finished result when the same
-// question was answered before.
-func (c *captures) solvable(o owner, id string, number int, stature float64) ([][]byte, *recordView, error) {
+// solvable returns the delivered tracks and the question they raise, or what is
+// known about it already.
+func (c *captures) solvable(o owner, id string, number int, stature float64) (tracks [][]byte, q question, known *recordView, err error) {
 	c.lock()
 	defer c.mu.Unlock()
 	r, err := c.ownedRecord(o, id, number)
 	if err != nil {
-		return nil, nil, err
+		return nil, q, nil, err
 	}
-	if r.result != nil && r.result.stature == stature {
-		v := r.view()
-		return nil, &v, nil
-	}
-	if r.stored {
-		return nil, nil, ErrExists
+	q = question{stature, r.delivered}
+	if known, err = r.answer(q); known != nil || err != nil {
+		return nil, q, known, err
 	}
 	if len(r.tracks) < 2 {
-		return nil, nil, errTracksMissing
+		return nil, q, nil, errTracksMissing
 	}
-	tracks := make([][]byte, 0, len(r.tracks))
 	for _, index := range r.received() {
 		tracks = append(tracks, r.tracks[index])
 	}
-	return tracks, nil, nil
+	return tracks, q, nil, nil
 }
 
-// solved keeps a result, unless the recording was stored or ended meanwhile.
-func (c *captures) solved(o owner, id string, number int, result *solution) (recordView, error) {
+// solved keeps a result, or the reason why there is none, unless the recording
+// was stored or ended meanwhile. It returns what to answer now.
+func (c *captures) solved(o owner, id string, number int, q question, result *solution, reason error) (*recordView, error) {
 	c.lock()
 	defer c.mu.Unlock()
 	r, err := c.ownedRecord(o, id, number)
 	if err != nil {
-		return recordView{}, err
+		return nil, err
 	}
 	if r.stored {
-		return recordView{}, ErrExists
+		return nil, ErrExists
 	}
-	r.result = result
-	return r.view(), nil
+	if reason != nil {
+		r.refusal = &refused{q, reason}
+	} else {
+		r.result = result
+	}
+	return r.answer(q)
 }
 
 func (c *captures) result(o owner, id string, number int) (*solution, error) {
@@ -380,7 +463,7 @@ func (c *captures) stored(o owner, id string, number int) {
 	c.lock()
 	defer c.mu.Unlock()
 	if r, err := c.ownedRecord(o, id, number); err == nil {
-		r.stored = true
+		r.stored, r.refusal = true, nil
 		r.dropTracks()
 	}
 }
@@ -395,7 +478,7 @@ func (c *captures) forget(account publisher.ID, take string) {
 		}
 		for _, r := range s.records {
 			if takeID(s.id, r.number) == take {
-				r.stored, r.result = true, nil
+				r.stored, r.result, r.refusal = true, nil, nil
 				r.dropTracks()
 			}
 		}
@@ -430,6 +513,7 @@ func (c *captures) device(key string) (*session, *device, error) {
 	for _, s := range c.sessions {
 		for _, d := range s.devices {
 			if d.key == key {
+				s.used = c.now()
 				return s, d, nil
 			}
 		}
@@ -453,6 +537,7 @@ func (c *captures) join(code string) (joined, error) {
 		s.devices = slices.Delete(s.devices, quiet, quiet+1)
 	}
 	token, key := newToken()
+	s.used = now
 	d := &device{index: s.freeIndex(), key: key, heard: now, deviceStatus: deviceStatus{State: "waiting"}}
 	s.devices = append(s.devices, d)
 	slices.SortFunc(s.devices, func(a, b *device) int { return a.index - b.index })
@@ -515,7 +600,11 @@ func (c *captures) deliver(key string, number int, track *motion.Track) error {
 	if err != nil {
 		return errTrack
 	}
-	r.tracks[d.index] = data
+	// A phone sends its track again when the answer to the first one was lost.
+	if !bytes.Equal(r.tracks[d.index], data) {
+		r.tracks[d.index] = data
+		r.delivered++
+	}
 	return nil
 }
 

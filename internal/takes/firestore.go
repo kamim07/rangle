@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"cloud.google.com/go/firestore"
@@ -83,6 +84,9 @@ func readTake(doc *firestore.DocumentSnapshot, err error, account publisher.ID, 
 	if t.ID != id || t.Account != account {
 		return nil, fmt.Errorf("take does not belong to its path")
 	}
+	// A look that was counted just after its link had made room for another one
+	// leaves a number behind, but no link.
+	maps.DeleteFunc(t.Viewers, func(id string, v Viewer) bool { return v.ID != id })
 	return t, nil
 }
 
@@ -232,14 +236,23 @@ func (s *FirestoreStore) change(ctx context.Context, account publisher.ID, id st
 
 func (s *FirestoreStore) AddViewer(ctx context.Context, account publisher.ID, id string, v Viewer, now time.Time) (Viewer, error) {
 	var stored Viewer
-	err := s.change(ctx, account, id, now, func(tx *firestore.Transaction, doc *firestore.DocumentRef, t *Take) (err error) {
-		if stored, err = t.addViewer(v, now); err != nil {
+	err := s.change(ctx, account, id, now, func(tx *firestore.Transaction, doc *firestore.DocumentRef, t *Take) error {
+		added, dropped, err := t.addViewer(v, now)
+		if err != nil {
 			return err
 		}
+		stored = added
 		if err := tx.Create(s.key(v.Key), link{Account: account, Take: id, Viewer: v.ID, ExpiresAt: stored.ExpiresAt}); err != nil {
 			return err
 		}
-		return tx.Update(doc, []firestore.Update{{FieldPath: firestore.FieldPath{"viewers", v.ID}, Value: stored}})
+		updates := []firestore.Update{{FieldPath: firestore.FieldPath{"viewers", v.ID}, Value: stored}}
+		for _, old := range dropped {
+			if err := tx.Delete(s.key(old.Key)); err != nil {
+				return err
+			}
+			updates = append(updates, firestore.Update{FieldPath: firestore.FieldPath{"viewers", old.ID}, Value: firestore.Delete})
+		}
+		return tx.Update(doc, updates)
 	})
 	if err != nil {
 		return Viewer{}, err

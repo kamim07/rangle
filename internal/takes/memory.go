@@ -156,8 +156,12 @@ func (s *MemoryStore) AddViewer(_ context.Context, account publisher.ID, id stri
 	if err != nil {
 		return Viewer{}, err
 	}
-	if v, err = t.addViewer(v, now); err != nil {
+	v, dropped, err := t.addViewer(v, now)
+	if err != nil {
 		return Viewer{}, err
+	}
+	for _, old := range dropped {
+		delete(s.keys, old.Key)
 	}
 	s.keys[v.Key] = link{Account: account, Take: id, Viewer: v.ID, ExpiresAt: v.ExpiresAt}
 	return v, nil

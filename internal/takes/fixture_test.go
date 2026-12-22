@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -259,7 +260,7 @@ func (d *desk) invite(take string, role Role, days int) invitation {
 
 type look struct {
 	Take     sharedTake
-	Viewer   person
+	Viewer   reader
 	Audience []person
 	Notes    []noteView
 }
@@ -307,7 +308,27 @@ func holds(v reflect.Value, needle string, seen map[uintptr]bool) bool {
 	return false
 }
 
+// counted waits for the worker that counts looks beside the requests.
+func (d *desk) counted() {
+	done := make(chan struct{})
+	d.h.opens <- func() { close(done) }
+	<-done
+}
+
+// viewer returns a link as the staff sees it, after every look was counted.
+func (d *desk) viewer(take, id string) viewerView {
+	d.Helper()
+	d.counted()
+	viewers := ask[struct{ Take takeView }](d, "GET", staffRoot+"/takes/"+take, "", "", 200).Take.Viewers
+	i := slices.IndexFunc(viewers, func(v viewerView) bool { return v.ID == id })
+	if i < 0 {
+		d.Fatal("no such link", viewers)
+	}
+	return viewers[i]
+}
+
 // remembers reports whether the service still holds a text or some bytes.
 func (d *desk) remembers(needle string) bool {
+	d.counted()
 	return holds(reflect.ValueOf(d.h.store), needle, map[uintptr]bool{}) || holds(reflect.ValueOf(d.h.captures), needle, map[uintptr]bool{})
 }

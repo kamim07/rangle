@@ -85,7 +85,9 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 	if cfg.CommunityMemory && cfg.FirestoreProject != "" {
 		return nil, fmt.Errorf("choose one community store")
 	}
-	if (cfg.CommunityMemory || cfg.FirestoreProject != "" || cfg.CommunityStore != nil) && cfg.CatalogFile == "" {
+	// Without clips there is nothing to like or to comment on. The motion replay
+	// needs the accounts for its own sake and may run without any clips.
+	if (cfg.CommunityMemory || cfg.FirestoreProject != "" || cfg.CommunityStore != nil) && cfg.CatalogFile == "" && !cfg.Motion {
 		return nil, fmt.Errorf("community requires a clip catalog")
 	}
 	if cfg.GenerationSyncAudience != "" && (cfg.CatalogFile == "" || cfg.GenerationFile == "" && cfg.GenerationService == nil) {
@@ -123,7 +125,8 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 		}
 		mux.ServeHTTP(w, r)
 	})
-	app = &application{Handler: limitAPIRequests(routes, logger)}
+	var motionTakes *takes.Handler // set below, before the first request
+	app = &application{Handler: awaitBody(limitAPIRequests(routes, logger), func(r *http.Request) (int64, time.Duration) { return allowance(r, motionTakes) })}
 	if cfg.ServingRevision != "" {
 		next := app.Handler
 		app.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +202,7 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 	for _, pattern := range []string{"/api/v1/auth/", "/api/v1/publisher-auth/", "/api/v1/operations/publishers", "/api/v1/operations/publishers/", "/api/v1/publishers/", "/api/v1/me/cheered-clips", "/api/v1/me/subscriptions", "/api/v1/clips/{clip}/engagement", "/api/v1/clips/{clip}/cheers", "/api/v1/clips/{clip}/likes", "/api/v1/clips/{clip}/comments", "/api/v1/clips/{clip}/comments/{comment}"} {
 		mux.Handle(pattern, interactions)
 	}
-	motionTakes, err := mountMotion(mux, app, cfg, store, interactions, logger)
+	motionTakes, err = mountMotion(mux, app, cfg, store, interactions, logger)
 	if err != nil {
 		return app, err
 	}
@@ -266,6 +269,19 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 		app.closers = append(app.closers, assets)
 		mux.Handle("/live-assets/", assets)
 	}
+	adminOwner := func(r *http.Request) (string, error) {
+		user, err := interactions.AdminUser(r)
+		if errors.Is(err, community.ErrForbidden) {
+			return "", generation.ErrForbidden
+		}
+		if err != nil || user == nil {
+			return "", err
+		}
+		return user.ID, nil
+	}
+	if cfg.Motion && cfg.GenerationFile == "" && cfg.GenerationManagerURL == "" && generationService == nil {
+		mux.Handle(deletionPattern, publisherDeletionHandler(store, withTakesCleanup(noMedia{}, motionTakes), adminOwner, logger))
+	}
 	if cfg.CatalogFile == "" {
 		return app, nil
 	}
@@ -298,16 +314,6 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 			return app, err
 		}
 		generationService = &generation.Service{Config: settings, Store: database, Provider: provider, Logger: logger}
-	}
-	adminOwner := func(r *http.Request) (string, error) {
-		user, err := interactions.AdminUser(r)
-		if errors.Is(err, community.ErrForbidden) {
-			return "", generation.ErrForbidden
-		}
-		if err != nil || user == nil {
-			return "", err
-		}
-		return user.ID, nil
 	}
 	staffAuthority := generationStaffAuthority(interactions)
 	grantOperator := func(r *http.Request) (string, error) {
@@ -358,7 +364,7 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 			return app, err
 		}
 		mux.Handle("/api/v1/operations/publishers/{account}/generation/", grants)
-		mux.Handle("/api/v1/operations/publishers/{account}/deletion", publisherDeletionHandler(store, withTakesCleanup(generationRemote, motionTakes), adminOwner, logger))
+		mux.Handle(deletionPattern, publisherDeletionHandler(store, withTakesCleanup(generationRemote, motionTakes), adminOwner, logger))
 		mux.Handle("/api/v1/clips/{clip}", jobs.ClipHandler(api))
 	}
 	if generationService != nil {
@@ -389,7 +395,7 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 			return app, err
 		}
 		mux.Handle("/api/v1/operations/publishers/{account}/generation/", grants)
-		mux.Handle("/api/v1/operations/publishers/{account}/deletion", publisherDeletionHandler(store, withTakesCleanup(generationService, motionTakes), adminOwner, logger))
+		mux.Handle(deletionPattern, publisherDeletionHandler(store, withTakesCleanup(generationService, motionTakes), adminOwner, logger))
 		mux.Handle("/api/v1/clips/{clip}", jobs.ClipHandler(api))
 	}
 	mux.Handle("/api/", api)

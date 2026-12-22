@@ -39,6 +39,10 @@ const (
 	// of the 1 MiB a Firestore document may have. Real takes need a few kilobytes.
 	maxViewers = 30
 	maxNotes   = 100
+	// Nobody can delete a note, so one link may not use up the notes of the
+	// others, and all links together not those of the organisation.
+	maxLinkNotes = 25
+	staffNotes   = 20
 )
 
 type Role string
@@ -154,27 +158,43 @@ func newTake(id string, staff *Staff, d draft, s *solution, now time.Time) (*Tak
 	}, nil
 }
 
-// repeats reports whether two requests meant to store the same thing.
+// repeats reports whether two requests meant to store the same thing. Somebody
+// who asks for a shorter time must not believe that they got it.
 func (t *Take) repeats(other *Take) bool {
-	return t.Label == other.Label && t.Adult == other.Adult && t.ConsentBy == other.ConsentBy
+	return t.Label == other.Label && t.Adult == other.Adult && t.ConsentBy == other.ConsentBy &&
+		t.ExpiresAt.Sub(t.CreatedAt) == other.ExpiresAt.Sub(other.CreatedAt)
 }
 
 func (t *Take) expired(now time.Time) bool { return !now.Before(t.ExpiresAt) }
 func (v Viewer) live(now time.Time) bool   { return !v.Revoked && now.Before(v.ExpiresAt) }
-func (t *Take) guardianLooks(now time.Time) bool {
+
+// guardedUntil is when the last guardian link ends that works now. It is zero
+// when there is none.
+func (t *Take) guardedUntil(now time.Time) time.Time {
+	var until time.Time
 	for _, v := range t.Viewers {
-		if v.Role == Guardian && v.live(now) {
-			return true
+		if v.Role == Guardian && v.live(now) && v.ExpiresAt.After(until) {
+			until = v.ExpiresAt
 		}
 	}
-	return false
+	return until
 }
+
+func (t *Take) guarded(now time.Time) bool { return !t.guardedUntil(now).IsZero() }
 
 // admits is the whole rule for links. What an adult and a minor write to each
 // other must be visible to a guardian, so every other link of a minor's take,
 // the minor's own included, needs a guardian link that works.
 func (t *Take) admits(v Viewer, now time.Time) bool {
-	return !t.expired(now) && v.live(now) && (t.Adult || v.Role == Guardian || t.guardianLooks(now))
+	return !t.expired(now) && v.live(now) && (t.Adult || v.Role == Guardian || t.guarded(now))
+}
+
+// until is when a link that works now will stop, as things stand.
+func (t *Take) until(v Viewer, now time.Time) time.Time {
+	if guarded := t.guardedUntil(now); !t.Adult && v.Role != Guardian && guarded.Before(v.ExpiresAt) {
+		return guarded
+	}
+	return v.ExpiresAt
 }
 
 // viewer returns the link that a token belongs to, if it may be used now.
@@ -186,19 +206,26 @@ func (t *Take) viewer(id, key string, now time.Time) (Viewer, error) {
 	return v, nil
 }
 
-// addViewer returns the link as stored: it never outlives the take.
-func (t *Take) addViewer(v Viewer, now time.Time) (Viewer, error) {
-	if !t.Adult && v.Role != Guardian && !t.guardianLooks(now) {
-		return Viewer{}, errGuardianLink
+// addViewer returns the link as stored: it never outlives the take. When there
+// is no space left, the oldest links that ended make room, and their names go.
+func (t *Take) addViewer(v Viewer, now time.Time) (stored Viewer, dropped []Viewer, err error) {
+	if !t.Adult && v.Role != Guardian && !t.guarded(now) {
+		return Viewer{}, nil, errGuardianLink
+	}
+	for _, old := range t.sortedViewers() {
+		if len(t.Viewers) >= maxViewers && !old.live(now) {
+			delete(t.Viewers, old.ID)
+			dropped = append(dropped, old)
+		}
 	}
 	if len(t.Viewers) >= maxViewers {
-		return Viewer{}, errViewerLimit
+		return Viewer{}, nil, errViewerLimit
 	}
 	if v.ExpiresAt.After(t.ExpiresAt) {
 		v.ExpiresAt = t.ExpiresAt
 	}
 	t.Viewers[v.ID] = v
-	return v, nil
+	return v, dropped, nil
 }
 
 // addNote checks a link once more, because it may have been revoked since the
@@ -212,7 +239,16 @@ func (t *Take) addNote(n Note, now time.Time) error {
 	if n.Frame < 0 || n.Frame >= t.Frames {
 		return errInvalid
 	}
-	if len(t.Notes) >= maxNotes {
+	own, invited := 0, 0
+	for _, other := range t.Notes {
+		if other.Viewer != "" {
+			invited++
+		}
+		if other.Viewer == n.Viewer {
+			own++
+		}
+	}
+	if len(t.Notes) >= maxNotes || n.Viewer != "" && (own >= maxLinkNotes || invited >= maxNotes-staffNotes) {
 		return errNoteLimit
 	}
 	t.Notes[n.ID] = n

@@ -2,6 +2,7 @@ package takes
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -73,31 +74,98 @@ func TestWhichLinksWork(t *testing.T) {
 func TestNewLinks(t *testing.T) {
 	for _, role := range []Role{Athlete, Coach, Manager} {
 		minor := plainTake(false)
-		if _, err := minor.addViewer(linkFor("x", role, noon, 1), noon); !errors.Is(err, errGuardianLink) || len(minor.Viewers) != 0 {
+		if _, _, err := minor.addViewer(linkFor("x", role, noon, 1), noon); !errors.Is(err, errGuardianLink) || len(minor.Viewers) != 0 {
 			t.Errorf("minor's %s without a guardian: %v", role, err)
 		}
-		if _, err := minor.addViewer(linkFor("g", Guardian, noon, 1), noon); err != nil {
+		if _, _, err := minor.addViewer(linkFor("g", Guardian, noon, 1), noon); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := minor.addViewer(linkFor("x", role, noon, 1), noon.Add(day)); !errors.Is(err, errGuardianLink) {
+		if _, _, err := minor.addViewer(linkFor("x", role, noon, 1), noon.Add(day)); !errors.Is(err, errGuardianLink) {
 			t.Errorf("minor's %s after the guardian's link expired: %v", role, err)
 		}
-		if _, err := minor.addViewer(linkFor("x", role, noon, 1), noon); err != nil {
+		if _, _, err := minor.addViewer(linkFor("x", role, noon, 1), noon); err != nil {
 			t.Errorf("minor's %s with a guardian: %v", role, err)
 		}
-		if _, err := plainTake(true).addViewer(linkFor("x", role, noon, 1), noon); err != nil {
+		if _, _, err := plainTake(true).addViewer(linkFor("x", role, noon, 1), noon); err != nil {
 			t.Errorf("adult's %s: %v", role, err)
 		}
 	}
 	take := plainTake(true)
 	for i := range maxViewers {
-		v, err := take.addViewer(linkFor(newID(), Coach, noon, 100+i), noon)
-		if err != nil || !v.ExpiresAt.Equal(take.ExpiresAt) || !take.Viewers[v.ID].ExpiresAt.Equal(take.ExpiresAt) {
+		v, dropped, err := take.addViewer(linkFor(newID(), Coach, noon, 100+i), noon)
+		if err != nil || len(dropped) != 0 || !v.ExpiresAt.Equal(take.ExpiresAt) || !take.Viewers[v.ID].ExpiresAt.Equal(take.ExpiresAt) {
 			t.Fatal("a link outlives its take", v, err)
 		}
 	}
-	if _, err := take.addViewer(linkFor("one-more", Coach, noon, 1), noon); !errors.Is(err, errViewerLimit) {
+	if _, _, err := take.addViewer(linkFor("one-more", Coach, noon, 1), noon); !errors.Is(err, errViewerLimit) || len(take.Viewers) != maxViewers {
 		t.Fatal("unlimited links", err)
+	}
+}
+
+// Links end after days, but a take can be shared for months.
+func TestLinksThatEndedMakeRoom(t *testing.T) {
+	take := plainTake(true)
+	add := func(id string, from time.Time, days int) []string {
+		t.Helper()
+		v, dropped, err := take.addViewer(linkFor(id, Coach, from, days), from)
+		if err != nil || take.Viewers[id] != v {
+			t.Fatal(id, err)
+		}
+		names := []string{}
+		for _, old := range dropped {
+			if _, ok := take.Viewers[old.ID]; ok {
+				t.Fatal("a dropped link is still there", old)
+			}
+			names = append(names, old.Name)
+		}
+		return names
+	}
+	for i := range maxViewers {
+		add(fmt.Sprintf("link-%02d", i), noon.Add(time.Duration(i)*time.Second), 1+i/3)
+	}
+	revoked := take.Viewers["link-20"]
+	revoked.Revoked = true
+	take.Viewers["link-20"] = revoked
+	// Only as many as needed go, the oldest first: they are what the staff can
+	// still see of the past.
+	for i, want := range []string{"link-20", "link-00", "link-01", "link-02"} {
+		if got := add(fmt.Sprintf("new-%d", i), noon.Add(time.Duration(min(i, 1))*25*time.Hour), 10); len(got) != 1 || got[0] != want || len(take.Viewers) != maxViewers {
+			t.Fatalf("link %d made %v go, want %s", i, got, want)
+		}
+	}
+	if _, _, err := take.addViewer(linkFor("one-more", Coach, noon, 1), noon.Add(25*time.Hour)); !errors.Is(err, errViewerLimit) {
+		t.Fatal("a link that works was dropped", err)
+	}
+}
+
+func TestUntilWhenALinkWorks(t *testing.T) {
+	revoked := linkFor("revoked", Guardian, noon, 20)
+	revoked.Revoked = true
+	for _, c := range []struct {
+		name  string
+		adult bool
+		link  Viewer
+		with  []Viewer
+		days  int
+	}{
+		{"adult's coach", true, linkFor("c", Coach, noon, 14), nil, 14},
+		{"adult's coach with a guardian for a shorter time", true, linkFor("c", Coach, noon, 14), []Viewer{linkFor("g", Guardian, noon, 5)}, 14},
+		{"minor's guardian", false, linkFor("g", Guardian, noon, 9), []Viewer{linkFor("second", Guardian, noon, 20)}, 9},
+		{"minor's coach, guardian stays longer", false, linkFor("c", Coach, noon, 14), []Viewer{linkFor("g", Guardian, noon, 20)}, 14},
+		{"minor's coach, guardian leaves earlier", false, linkFor("c", Coach, noon, 14), []Viewer{linkFor("g", Guardian, noon, 5)}, 5},
+		{"minor's coach, the last of two guardians counts", false, linkFor("c", Coach, noon, 14), []Viewer{linkFor("g", Guardian, noon, 5), linkFor("second", Guardian, noon, 8), revoked}, 8},
+	} {
+		take := plainTake(c.adult)
+		for _, v := range append(c.with, c.link) {
+			take.Viewers[v.ID] = v
+		}
+		until := take.until(c.link, noon)
+		if !until.Equal(noon.Add(time.Duration(c.days) * day)) {
+			t.Errorf("%s: until %v, want %d days", c.name, until, c.days)
+		}
+		if !take.admits(c.link, until.Add(-1)) || take.admits(c.link, until) {
+			t.Errorf("%s: the link does not end when it is said to", c.name)
+		}
 	}
 }
 
@@ -115,6 +183,39 @@ func TestNewNotes(t *testing.T) {
 	}
 	if err := take.addNote(Note{ID: "one-more"}, noon); !errors.Is(err, errNoteLimit) || len(take.Notes) != maxNotes {
 		t.Fatal("unlimited notes", err)
+	}
+}
+
+// Nobody can delete a note. One link must therefore never be able to end the
+// written answers of the others.
+func TestNotesAreShared(t *testing.T) {
+	take := plainTake(true)
+	write := func(link string) (n int) {
+		t.Helper()
+		for ; ; n++ {
+			if err := take.addNote(Note{ID: newID(), Viewer: link}, noon); errors.Is(err, errNoteLimit) {
+				return n
+			} else if err != nil {
+				t.Fatal(link, err)
+			}
+		}
+	}
+	for i := range 5 {
+		take.Viewers[fmt.Sprint(i)] = linkFor(fmt.Sprint(i), Coach, noon, 14)
+	}
+	left := maxNotes - staffNotes
+	for i := range 5 {
+		want := min(maxLinkNotes, left)
+		if got := write(fmt.Sprint(i)); got != want {
+			t.Fatalf("link %d wrote %d notes, want %d", i, got, want)
+		}
+		left -= want
+	}
+	if left != 0 {
+		t.Fatal("five links should fill what links may fill", left)
+	}
+	if got := write(""); got != staffNotes || len(take.Notes) != maxNotes {
+		t.Fatalf("the organisation wrote %d notes after the links, want %d", got, staffNotes)
 	}
 }
 

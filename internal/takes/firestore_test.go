@@ -68,7 +68,13 @@ func everything(t *testing.T, s *FirestoreStore) map[string]map[string]any {
 func TestFirestoreStore(t *testing.T) {
 	s := emulatorStore(t)
 	storeContract(t, s)
-	for path, data := range everything(t, s) {
+	kept := everything(t, s)
+	for _, key := range []string{"key-guardian", "key-short-00", "key-short-01", "key-new"} {
+		if kept[keysCollection+"/"+key] != nil {
+			t.Errorf("%s is still there after its link", key)
+		}
+	}
+	for path, data := range kept {
 		for _, part := range strings.Split(path, "/") {
 			if strings.Contains(part, "motion") && !strings.HasPrefix(part, "motion_") {
 				t.Errorf("collection of %s lacks the prefix", path)

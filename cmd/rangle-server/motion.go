@@ -132,6 +132,20 @@ func (c takesCleanup) StartPublisherDeletion(ctx context.Context, actor string, 
 	return c.publisherCleanupManager.StartPublisherDeletion(ctx, actor, account, request)
 }
 
+// noMedia stands in for generation on a server that has none: nothing was ever
+// generated for its organisations, so nothing of the kind is left to delete.
+// That is not true for a server that shares its accounts with one that does
+// generate; an organisation has to be deleted there.
+type noMedia struct{}
+
+func (noMedia) PublisherDeletionStatus(_ context.Context, _ string, account publisher.ID) (generation.PublisherLifecycle, error) {
+	return generation.PublisherLifecycle{Account: account, State: publisher.Active}, nil
+}
+
+func (noMedia) StartPublisherDeletion(_ context.Context, _ string, account publisher.ID, request string) (generation.PublisherLifecycle, error) {
+	return generation.PublisherLifecycle{Account: account, State: publisher.Deleted, RequestID: request, Stage: "complete"}, nil
+}
+
 // ---- trying the replay alone on one computer --------------------------------
 
 var (

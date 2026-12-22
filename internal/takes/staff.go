@@ -99,8 +99,9 @@ func (h *Handler) openSession(w http.ResponseWriter, r *http.Request, staff *Sta
 	return reply(w, r, 201, map[string]any{"session": s})
 }
 
+// showSession leaves the results out with ?results=0.
 func (h *Handler) showSession(w http.ResponseWriter, r *http.Request, staff *Staff) error {
-	s, err := h.captures.show(staff.owner(), r.PathValue("session"), arrivedAt(r))
+	s, err := h.captures.show(staff.owner(), r.PathValue("session"), arrivedAt(r), r.URL.Query().Get("results") != "0")
 	if err != nil {
 		return err
 	}

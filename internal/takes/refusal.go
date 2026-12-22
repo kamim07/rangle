@@ -32,6 +32,7 @@ var (
 	errNotSolved       error = refusal{status: 409, code: "not_solved"}
 	errSolved          error = refusal{status: 409, code: "record_solved"}
 	errRunning         error = refusal{status: 409, code: "record_running"}
+	errSessionEnding   error = refusal{status: 409, code: "session_ending"}
 	errSessionFull     error = refusal{status: 409, code: "session_full"}
 	errGuardianLink    error = refusal{status: 409, code: "guardian_link_required"}
 	errViewerLimit     error = refusal{status: 409, code: "viewer_limit"}

@@ -7,13 +7,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -296,6 +299,11 @@ type club struct {
 
 func newClub(t *testing.T, service *generation.Service) *club {
 	t.Helper()
+	return newClubWith(t, func(_ *club, cfg *config) { cfg.GenerationService = service })
+}
+
+func newClubWith(t *testing.T, change func(*club, *config)) *club {
+	t.Helper()
 	ctx := context.Background()
 	c := &club{T: t, accounts: &publisherLifecycleStore{MemoryStore: community.NewMemoryStore()}, takes: takes.NewMemoryStore(), take: strings.Repeat("a", 32)}
 	operator, err := community.NewAdministrator("a long operator password 2026")
@@ -306,7 +314,8 @@ func newClub(t *testing.T, service *generation.Service) *club {
 		t.Fatal(err)
 	}
 	cfg, _, _ := publishedFixture(t)
-	cfg.CommunityStore, cfg.TakeStore, cfg.GenerationService, cfg.Motion = c.accounts, c.takes, service, true
+	cfg.CommunityStore, cfg.TakeStore, cfg.Motion = c.accounts, c.takes, true
+	change(c, &cfg)
 	c.app = motionApplication(t, cfg)
 	c.operator = c.login("/api/v1/auth/login", `{"username":"admin","password":"a long operator password 2026"}`)
 	requireAnswer(t, cheerRequest(c.app, "POST", "/api/v1/operations/publishers", `{"id":"club","name":"Club","kind":"organization","staff_username":"manager","staff_password":"a long staff password 2026"}`, c.operator, nil), 201, `"club"`)
@@ -483,6 +492,170 @@ func TestOrganisationDeletionReachesTakesThroughTheRoutes(t *testing.T) {
 	requireAnswer(t, cheerRequest(c.app, "GET", "/api/v1/motion/view", "", nil, bearer(token)), 404, "not_found")
 	if _, err := c.takes.Take(context.Background(), "club", c.take, time.Now()); !errors.Is(err, takes.ErrNotFound) {
 		t.Fatal("the take outlived its organisation", err)
+	}
+}
+
+// withoutClips is how the pilot runs: accounts and motion, nothing else.
+func withoutClips(t *testing.T) func(*club, *config) {
+	return func(_ *club, cfg *config) { cfg.CatalogFile, cfg.AssetRoot, cfg.Web = "", "", webFixture(t) }
+}
+
+// A server that generates nothing still has takes, and an organisation that is
+// deleted there must not leave them behind.
+func TestOrganisationDeletionWithoutGeneration(t *testing.T) {
+	const path = "/api/v1/operations/publishers/club/deletion"
+	ctx := context.Background()
+	for name, change := range map[string]func(*club, *config){"with clips": func(*club, *config) {}, "without clips": withoutClips(t)} {
+		t.Run(name, func(t *testing.T) {
+			c := newClubWith(t, change)
+			token, now := c.invite(), time.Now().UTC()
+			for i := range 45 { // more than one request deletes
+				if err := c.takes.Create(ctx, &takes.Take{ID: fmt.Sprintf("%032x", i), Account: "club", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			view := func() *httptest.ResponseRecorder {
+				return cheerRequest(c.app, "GET", "/api/v1/motion/view", "", nil, bearer(token))
+			}
+			requireAnswer(t, cheerRequest(c.app, "GET", path, "", c.operator, nil), 200, `{"requested":false,"state":"active"}`)
+			requireAnswer(t, cheerRequest(c.app, "DELETE", path, `{"confirmation":"club"}`, c.staff, nil), 401, "not_authenticated")
+			requireAnswer(t, cheerRequest(c.app, "DELETE", path, `{"confirmation":"other"}`, c.operator, nil), 400, "confirmation_required")
+			requireAnswer(t, cheerRequest(c.app, "DELETE", path, `{"confirmation":"club"}`, c.operator, map[string]string{"Origin": "https://other.test"}), 403, "")
+			requireAnswer(t, view(), 200, "練習1")
+
+			requireAnswer(t, cheerRequest(c.app, "DELETE", path, `{"confirmation":"club"}`, c.operator, nil), 200, `{"prefix":0,"prefix_total":0,"stage":"objects","state":"deleting"}`)
+			requireAnswer(t, view(), 404, "not_found")
+			requireAnswer(t, cheerRequest(c.app, "GET", clubMotion+"/takes", "", c.staff, nil), 401, "not_authenticated")
+			for range 2 {
+				requireAnswer(t, cheerRequest(c.app, "GET", path, "", c.operator, nil), 200, `{"prefix":0,"prefix_total":0,"stage":"complete","state":"deleted"}`)
+			}
+			if page, _, err := c.takes.Takes(ctx, "club", nil, 100, now); err != nil || len(page) != 0 {
+				t.Fatal("takes left", len(page), err)
+			}
+			if a, err := c.accounts.Publisher(ctx, "club"); err != nil || a.Status != publisher.Deleted {
+				t.Fatal("organisation is", a.Status, err)
+			}
+		})
+	}
+	// A server that has neither cannot know what an organisation left elsewhere.
+	accounts, _, _ := publishedFixture(t)
+	accounts.CommunityStore = community.NewMemoryStore()
+	if w := cheerRequest(motionApplication(t, accounts), "GET", path, "", nil, nil); w.Code != 404 {
+		t.Fatal("deletion without motion and generation", w.Code, w.Body)
+	}
+}
+
+// pilotArguments are what the Terraform module of the pilot starts the server
+// with. Its own tests can only compare them with other text.
+func pilotArguments(t *testing.T) []string {
+	t.Helper()
+	module, err := os.ReadFile("../../infra/gcp/modules/motion/main.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(module), "args = [")
+	list, _, found := strings.Cut(rest, "]")
+	if !found {
+		t.Fatal("the module names no arguments")
+	}
+	list = strings.NewReplacer("${var.project_id}", "demo-pilot", "${google_firestore_database.motion.name}", "rangle-motion").Replace(list)
+	var args []string
+	for _, word := range strings.Split(list, ",") {
+		if word = strings.TrimSpace(word); word == "" {
+			continue
+		}
+		value, err := strconv.Unquote(word)
+		if err != nil || strings.Contains(value, "${") {
+			t.Fatalf("argument %s: %v", word, err)
+		}
+		args = append(args, value)
+	}
+	return args
+}
+
+func TestServerStartsWithTheArgumentsOfThePilot(t *testing.T) {
+	if os.Getenv("FIRESTORE_EMULATOR_HOST") == "" {
+		t.Setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:1") // nothing below asks the database
+	}
+	address, cfg, err := readFlags(flag.NewFlagSet("rangle-server", flag.ContinueOnError), pilotArguments(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Web.UIRoot != "/app/web" || cfg.PrivateSceneRoot != "" || cfg.FirestoreProject != "demo-pilot" || cfg.FirestoreDatabase != "rangle-motion" || !cfg.SecureCookies || !cfg.Motion {
+		t.Fatalf("%+v", cfg)
+	}
+	cfg.Web = webFixture(t)
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	output, done := make(logEvents, 32), make(chan error, 1)
+	go func() {
+		done <- run(ctx, net.JoinHostPort(host, "0"), cfg, slog.New(slog.NewJSONHandler(output, nil)))
+	}()
+	var started event
+	select {
+	case line := <-output:
+		if err := json.Unmarshal(line, &started); err != nil || started.Message != "server started" {
+			t.Fatal(string(line), err)
+		}
+	case err := <-done:
+		t.Fatal("the server ended", err)
+	}
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	_, port, err := net.SplitHostPort(started.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		"/healthz": "ok\n", "/demo/capture.html": "Capture", "/demo/motion.html": "Replay",
+		"/api/v1/publisher-auth/me": `{"available":true,"identity":null}` + "\n",
+	} {
+		if answer, body := fetch(t, "http://127.0.0.1:"+port+path, nil); answer.StatusCode != 200 || string(body) != want {
+			t.Errorf("%s: %d %s", path, answer.StatusCode, body)
+		}
+	}
+	if answer, body := fetch(t, "http://127.0.0.1:"+port+"/api/v1/motion/device", nil); answer.StatusCode != 404 || string(body) != "{\"error\":\"not_found\"}\n" {
+		t.Errorf("the feature is off: %d %s", answer.StatusCode, body)
+	}
+}
+
+// stuckCounter never finishes counting until it is released.
+type stuckCounter struct {
+	*takes.MemoryStore
+	release chan struct{}
+}
+
+func (s stuckCounter) CountOpen(context.Context, publisher.ID, string, string, time.Time) error {
+	<-s.release
+	return errors.New("counter is down")
+}
+
+// People who look at a take are gone after a moment. Counting them must not keep
+// their places or their connections from others.
+func TestCountingLooksHoldsNoPlace(t *testing.T) {
+	release := make(chan struct{})
+	c := newClubWith(t, func(c *club, cfg *config) { cfg.TakeStore = stuckCounter{c.takes, release} })
+	t.Cleanup(func() { close(release) })
+	token := c.invite()
+	server := httptest.NewServer(c.app)
+	defer server.Close()
+	began := time.Now()
+	for i := range 3 * serverlimit.MaxConcurrentAPIRequests {
+		for path, header := range map[string]map[string]string{"/api/v1/motion/view": bearer(token), "/api/v1/clips": nil} {
+			if answer, body := fetch(t, server.URL+path, header); answer.StatusCode != 200 {
+				t.Fatalf("look %d, %s: %d %s", i, path, answer.StatusCode, body)
+			}
+		}
+	}
+	if spent := time.Since(began); spent > 5*time.Second { // it takes a few milliseconds
+		t.Fatal("looks wait for the counter", spent)
 	}
 }
 

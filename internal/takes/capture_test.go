@@ -2,15 +2,18 @@ package takes
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/internal/motion/motiontest"
 	"github.com/Hosi121/rangle/internal/publisher"
 )
 
@@ -67,7 +70,7 @@ func TestFourPhonesPerSession(t *testing.T) {
 func TestJoiningIsLimitedForEverybodyTogether(t *testing.T) {
 	d := newDesk(t, NewMemoryStore(), solveSample)
 	s := d.openSession()
-	for range 29 {
+	for range 39 {
 		d.refused("POST", publicRoot+"/join", `{"code":"AAAA-AAAA"}`, "", 404, "not_found")
 	}
 	d.join(strings.ToLower(s.Code[:4] + " " + s.Code[4:]))
@@ -76,9 +79,27 @@ func TestJoiningIsLimitedForEverybodyTogether(t *testing.T) {
 	if answer.StatusCode != 429 || answer.Header.Get("Retry-After") != "2" {
 		t.Fatal(answer.StatusCode, answer.Header)
 	}
-	d.clock.advance(2 * time.Second)
+	d.clock.advance(50 * time.Millisecond)
 	d.join(s.Code)
 	d.refused("POST", publicRoot+"/join", `{"code":"`+s.Code+`"}`, "", 429, "rate_limited")
+}
+
+// Somebody who sends rubbish must not keep a phone with the right code out.
+func TestRubbishDoesNotKeepOthersFromJoining(t *testing.T) {
+	d := newDesk(t, NewMemoryStore(), solveSample)
+	s := d.openSession()
+	for range 100 {
+		for _, code := range []string{"", "x", "ABCD-234", "ABCD-23456", "ABCD-2340", "ABCD_2345", "ＡＢＣＤ－２３４０", strings.Repeat("A", 3000)} {
+			d.refused("POST", publicRoot+"/join", `{"code":"`+code+`"}`, "", 404, "not_found")
+		}
+	}
+	d.join(s.Code)
+	// Four possible codes a second leave enough attempts for everybody else.
+	for range 45 * 4 {
+		d.clock.advance(250 * time.Millisecond)
+		d.refused("POST", publicRoot+"/join", `{"code":"AAAA-AAAA"}`, "", 404, "not_found")
+	}
+	d.join(s.Code)
 }
 
 func TestRecordingsOfASession(t *testing.T) {
@@ -190,24 +211,137 @@ func TestSweepNeedsNoRequest(t *testing.T) {
 	}
 }
 
+// openAs opens a session as a certain staff member, or expects to be refused.
+func (d *desk) openAs(account, staff string, want int) sessionView {
+	d.Helper()
+	d.staff = staffOf(publisher.ID(account), "Club", publisher.StaffID(staff), publisher.Editor)
+	answer, data := d.send("POST", "/api/v1/publishers/"+account+"/motion/sessions", "{}", call{})
+	var opened struct {
+		Session sessionView
+		Error   string
+	}
+	if err := json.Unmarshal(data, &opened); err != nil || answer.StatusCode != want {
+		d.Fatalf("%s of %s: %d %s, want %d", staff, account, answer.StatusCode, data, want)
+	}
+	if want == 503 && (opened.Error != "session_limit" || answer.Header.Get("Retry-After") != "60") {
+		d.Fatalf("refused with %s %v", data, answer.Header)
+	}
+	return opened.Session
+}
+
 func TestSessionsPerProcess(t *testing.T) {
 	d := newDesk(t, NewMemoryStore(), solveSample)
 	codes := map[string]bool{}
 	for i := range maxSessions {
-		d.staff = staffOf("club", "Club", publisher.StaffID(fmt.Sprintf("staff-%d", i)), publisher.Editor)
-		codes[d.openSession().Code] = true
+		codes[d.openAs(fmt.Sprintf("club-%d", i/maxPerAccount), fmt.Sprintf("staff-%d", i), 201).Code] = true
 	}
 	if len(codes) != maxSessions {
 		t.Fatal("two sessions share a code")
 	}
-	d.openSession() // replaces the last one
-	d.staff = staffOf("club", "Club", "one-more", publisher.Editor)
-	answer, data := d.send("POST", staffRoot+"/sessions", "{}", call{})
-	if answer.StatusCode != 503 || answer.Header.Get("Retry-After") != "60" || !strings.Contains(string(data), "session_limit") {
-		t.Fatal(answer.StatusCode, string(data))
-	}
+	d.openAs("club-0", "staff-0", 201) // replaces the own one
+	d.openAs("another", "staff-1", 503)
 	d.clock.advance(sessionLifetime)
-	d.openSession()
+	d.openAs("another", "staff-1", 201)
+}
+
+// No organisation can take all places, however many staff members it has.
+func TestSessionsPerOrganisation(t *testing.T) {
+	d := newDesk(t, NewMemoryStore(), solveSample)
+	for i := range maxPerAccount {
+		d.openAs("large", fmt.Sprintf("staff-%d", i), 201)
+	}
+	d.openAs("large", "one-more", 503)
+	d.openAs("small", "staff-0", 201)
+	d.openAs("large", "staff-0", 201)
+	d.openAs("large", "one-more", 503)
+}
+
+// Nobody ends a session by closing the page, so an unused one makes room when
+// all places are taken. One that a phone or its owner uses never does.
+func TestForgottenSessionsMakeRoom(t *testing.T) {
+	d := newDesk(t, NewMemoryStore(), solveSample)
+	var sessions []sessionView
+	var phone joined
+	for i := range maxSessions {
+		sessions = append(sessions, d.openAs(fmt.Sprintf("club-%d", i/maxPerAccount), fmt.Sprintf("staff-%d", i), 201))
+		if i == 0 {
+			phone = d.join(sessions[0].Code)
+		}
+		d.clock.advance(time.Second)
+	}
+	exists := func(i int) bool {
+		d.staff = staffOf(publisher.ID(fmt.Sprintf("club-%d", i/maxPerAccount)), "Club", publisher.StaffID(fmt.Sprintf("staff-%d", i)), publisher.Editor)
+		answer, _ := d.send("GET", "/api/v1/publishers/"+string(d.staff.Account.ID)+"/motion/sessions/"+sessions[i].ID, "", call{})
+		return answer.StatusCode == 200
+	}
+	for range 8 {
+		d.clock.advance(30 * time.Second)
+		ask[signal](d, "GET", publicRoot+"/device", "", phone.Token, 200)
+		if !exists(1) {
+			t.Fatal("a session in use was ended")
+		}
+	}
+	d.openAs("another", "staff-0", 503) // the others were left alone for less than five minutes
+	d.clock.advance(31 * time.Second)
+	d.openAs("another", "staff-0", 201)
+	d.openAs("another", "staff-1", 201)
+	for i, want := range []bool{true, true, false, false, true} {
+		if exists(i) != want {
+			t.Errorf("session %d exists: %v, want %v", i, !want, want)
+		}
+	}
+	d.refused("POST", publicRoot+"/join", `{"code":"`+sessions[2].Code+`"}`, "", 404, "not_found")
+	ask[signal](d, "GET", publicRoot+"/device", "", phone.Token, 200)
+	// The same inside one organisation that has used up its own part.
+	d.openAs("club-1", "one-more", 503)
+	d.clock.advance(5 * time.Second)
+	d.openAs("club-1", "one-more", 201)
+	if exists(8) || !exists(9) {
+		t.Error("the wrong session of the organisation made room")
+	}
+}
+
+// What is recorded at the very end would vanish with the session, before anybody
+// could store it.
+func TestRecordingNeedsTimeBeforeTheSessionEnds(t *testing.T) {
+	for late, status := range map[time.Duration]int{0: 201, time.Microsecond: 409} {
+		d := newDesk(t, NewMemoryStore(), solveSample)
+		s := d.openSession()
+		phone := d.join(s.Code)
+		d.clock.advance(sessionLifetime - wrapUp - 12*time.Second + late) // 4 s to get ready, 8 s to record
+		answer, data := d.send("POST", staffRoot+"/sessions/"+s.ID+"/records", `{"seconds":8}`, call{})
+		if answer.StatusCode != status || status == 409 && !strings.Contains(string(data), `"session_ending"`) {
+			t.Errorf("%v too late: %d %s, want %d", late, answer.StatusCode, data, status)
+		}
+		if heard := ask[signal](d, "GET", publicRoot+"/device", "", phone.Token, 200); (heard.Record != nil) != (status == 201) {
+			t.Errorf("%v too late: the phone hears of %+v", late, heard.Record)
+		}
+	}
+}
+
+// The page of the staff asks every second. It has the results already, and they
+// are almost all of the answer.
+func TestSessionWithoutResults(t *testing.T) {
+	d := newDesk(t, NewMemoryStore(), solveSample)
+	session, _ := d.recorded()
+	path := staffRoot + "/sessions/" + session
+	if _, data := d.send("GET", path+"?results=0", "", call{}); !strings.Contains(string(data), `"received":[0,1],"result":null}`) {
+		t.Fatalf("a recording without a result: %s", data)
+	}
+	d.solve(session)
+	_, full := d.send("GET", path, "", call{})
+	_, light := d.send("GET", path+"?results=0", "", call{})
+	if !strings.Contains(string(light), `"received":[0,1],"result":{}}`) || len(light) > len(full)/4 {
+		t.Fatalf("%d of %d bytes: %s", len(light), len(full), light)
+	}
+	var got, want struct{ Session sessionView }
+	if json.Unmarshal(light, &got) != nil || json.Unmarshal(full, &want) != nil || len(want.Session.Records[0].Result.Motion) == 0 {
+		t.Fatalf("%s\n%s", light, full)
+	}
+	want.Session.Records[0].Result = &resultView{}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("something else is missing: %+v, want %+v", got, want)
+	}
 }
 
 func TestTracks(t *testing.T) {
@@ -251,7 +385,7 @@ func TestTracks(t *testing.T) {
 	long := film(t, []float64{105}, r.From-3, r.To+4)[0]
 	d.upload(phones[1].Token, 1, long, 204)
 	o := owner{"club", "staff-1"}
-	kept, _, err := d.h.captures.solvable(o, s.ID, 1, 152)
+	kept, _, _, err := d.h.captures.solvable(o, s.ID, 1, 152)
 	if err != nil || string(kept[0]) != string(good[0]) {
 		t.Fatal("a track inside the announced time was changed", err)
 	}
@@ -338,8 +472,13 @@ func TestSolverAnswers(t *testing.T) {
 	good := func() (*motion.Motion, *motion.Report, error) { return solveSample(nil, motion.Options{}) }
 	solver := &fakeSolver{answer: good}
 	d := newDesk(t, NewMemoryStore(), solver.solve)
-	session, _ := d.recorded()
+	session, phones := d.recorded()
 	path := staffRoot + "/sessions/" + session + "/records/1/solve"
+	tracks, uploads := film(t, []float64{20, 105}, 4, 7), 0
+	another := func() { // than the last time, which makes it a new question
+		uploads++
+		d.upload(phones[0].Token, 1, tracks[uploads%2], 204)
+	}
 	for name, c := range map[string]struct {
 		answer        func() (*motion.Motion, *motion.Report, error)
 		code, message string
@@ -357,16 +496,20 @@ func TestSolverAnswers(t *testing.T) {
 		},
 			"solve_failed", "動きを計算できませんでした。もう一度撮り直してください", "compact motion"},
 	} {
-		solver.answer = c.answer
-		got := ask[struct{ Error, Message string }](d, "POST", path, `{"stature_cm":152}`, "", 422)
-		if got.Error != c.code || got.Message != c.message || !strings.Contains(d.logs.String(), c.logged) {
-			t.Errorf("%s: %+v, log %s", name, got, d.logs)
+		another()
+		solver.answer, solver.calls = c.answer, 0
+		for range 2 {
+			got := ask[struct{ Error, Message string }](d, "POST", path, `{"stature_cm":152}`, "", 422)
+			if got.Error != c.code || got.Message != c.message || solver.calls != 1 || !strings.Contains(d.logs.String(), c.logged) {
+				t.Errorf("%s: %+v after %d calls, log %s", name, got, solver.calls, d.logs)
+			}
 		}
 	}
 	if d.show(session).Records[0].Result != nil {
 		t.Fatal("a refused recording has a result")
 	}
 
+	another()
 	solver.answer, solver.calls = good, 0
 	d.solve(session)
 	d.solve(session) // the answer is known
@@ -420,5 +563,132 @@ func TestOneSolverAtATime(t *testing.T) {
 	d.solve(session)
 	if solver.calls != 1 {
 		t.Fatal("the solver ran again", solver.calls)
+	}
+}
+
+// A refusal explains what to do better. When it took longer than one request
+// may, it has to reach the next one, and nobody else may wait while the same
+// tracks are refused again and again.
+func TestSlowRefusalReachesTheNextRequest(t *testing.T) {
+	for code, reason := range map[string]error{
+		motion.CodeGeometry: &motion.Problem{Code: motion.CodeGeometry, Message: "カメラの位置を決められません"},
+		"solve_failed":      errors.New("no motion"),
+	} {
+		t.Run(code, func(t *testing.T) {
+			release := make(chan struct{})
+			solver := &fakeSolver{answer: func() (*motion.Motion, *motion.Report, error) { <-release; return nil, nil, reason }}
+			d := newPatientDesk(t, NewMemoryStore(), solver.solve, 50*time.Millisecond)
+			session, phones := d.recorded()
+			path := staffRoot + "/sessions/" + session + "/records/1/solve"
+			for range 2 {
+				d.refused("POST", path, `{"stature_cm":152}`, "", 503, "busy")
+			}
+			close(release)
+			d.h.solving <- struct{}{} // free again only after the refusal was kept
+			<-d.h.solving
+			for range 5 {
+				d.refused("POST", path, `{"stature_cm":152}`, "", 422, code)
+			}
+			if solver.calls != 1 {
+				t.Fatal("the same tracks were solved again", solver.calls)
+			}
+			// Another stature and another track are new questions.
+			d.refused("POST", path, `{"stature_cm":153}`, "", 422, code)
+			d.upload(phones[0].Token, 1, film(t, []float64{20, 105}, 4, 7)[1], 204)
+			d.refused("POST", path, `{"stature_cm":153}`, "", 422, code)
+			if solver.calls != 3 {
+				t.Fatal("a new question got an old answer", solver.calls)
+			}
+		})
+	}
+}
+
+// A phone whose track was accepted shows that it was sent, so the track has to
+// count, even when it arrives while the solver is already running.
+func TestTrackDuringTheCalculationCounts(t *testing.T) {
+	type upload struct{ phone, track, status int }
+	for name, c := range map[string]struct {
+		during  []upload // one in each run of the solver
+		refused int      // number of tracks that do not fit together
+		runs    []int    // number of tracks the solver gets each time
+		cameras int      // in the answer
+		later   []int    // runs when somebody asks again
+	}{
+		"nothing arrives":                      {nil, 0, []int{2}, 2, nil},
+		"a third phone":                        {[]upload{{2, 2, 204}}, 0, []int{2, 3}, 3, nil},
+		"a third phone where two were too few": {[]upload{{2, 2, 204}}, 2, []int{2, 3}, 3, nil},
+		"a third phone that saw somebody else": {[]upload{{2, 2, 204}}, 3, []int{2, 3}, 2, nil},
+		"another track of the same phone":      {[]upload{{0, 3, 204}}, 0, []int{2, 2}, 2, nil},
+		"the same track once more":             {[]upload{{0, 0, 204}}, 0, []int{2}, 2, nil},
+		// With a result there, the fourth phone is told that it came too late.
+		// Without one its track is kept for whoever asks again.
+		"a fourth phone after a result":  {[]upload{{2, 2, 204}, {3, 3, 409}}, 0, []int{2, 3}, 3, nil},
+		"a fourth phone after a refusal": {[]upload{{2, 2, 204}, {3, 3, 204}}, 2, []int{2, 3}, 3, []int{4}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var d *desk
+			var phones []joined
+			var tracks [][]byte
+			var runs []int
+			coming := c.during
+			d = newDesk(t, NewMemoryStore(), func(got []*motion.Track, _ motion.Options) (*motion.Motion, *motion.Report, error) {
+				runs = append(runs, len(got))
+				if len(coming) > 0 {
+					sent := coming[0]
+					coming = coming[1:]
+					answer, data := d.send("PUT", publicRoot+"/device/records/1", string(tracks[sent.track]), call{token: phones[sent.phone].Token, kind: "application/octet-stream"})
+					if answer.StatusCode != sent.status {
+						t.Error("upload while the solver runs:", answer.StatusCode, string(data))
+					}
+				}
+				if len(got) == c.refused {
+					return nil, nil, &motion.Problem{Code: motion.CodeFit, Message: "別の人を記録しています"}
+				}
+				return sample(), &motion.Report{Warnings: []string{}, Cameras: make([]motion.CameraReport, len(got))}, nil
+			})
+			s := d.openSession()
+			for range 4 {
+				phones = append(phones, d.join(s.Code))
+			}
+			r := d.announce(s.ID, 3)
+			d.clock.advance(8 * time.Second)
+			tracks = film(t, []float64{20, 105, 200, 290}, r.From, r.To)
+			for i := range 2 {
+				d.upload(phones[i].Token, 1, tracks[i], 204)
+			}
+			cameras := func(r recordView) int {
+				var report motion.Report
+				if json.Unmarshal(r.Result.Report, &report) != nil {
+					t.Fatalf("%+v", r)
+				}
+				return len(report.Cameras)
+			}
+			if got := cameras(d.solve(s.ID)); got != c.cameras || !slices.Equal(runs, c.runs) {
+				t.Fatalf("answer from %d cameras after runs with %v tracks, want %d after %v", got, runs, c.cameras, c.runs)
+			}
+			runs = nil
+			for range 2 { // the second time the answer is known in any case
+				d.solve(s.ID)
+			}
+			if !slices.Equal(runs, c.later) {
+				t.Fatalf("asked again, the solver got %v tracks, want %v", runs, c.later)
+			}
+			d.upload(phones[1].Token, 1, tracks[0], 409)
+			// A take is made from what was shown, and nothing changes it afterwards.
+			ask[none](d, "POST", staffRoot+"/takes", takeBody(s.ID, "練習1", true, 30), "", 201)
+			d.solve(s.ID)
+			if !slices.Equal(runs, c.later) {
+				t.Fatal("the solver ran for a stored recording", runs)
+			}
+		})
+	}
+}
+
+func TestCalculationsEnd(t *testing.T) {
+	athlete := motiontest.NewAthlete(motiontest.Throw, 1.7, 1)
+	tracks := motiontest.Film(athlete, motiontest.Place([]float64{0, 90}, 4, 1), 3, motiontest.Typical, 1)
+	_, _, err := solveWithin(time.Nanosecond)(tracks, motion.Options{Stature: 1.7})
+	if !errors.Is(err, context.DeadlineExceeded) || solverRefusal(err) != errUnsolvable {
+		t.Errorf("a calculation past its limit ended with %v", err)
 	}
 }

@@ -86,7 +86,7 @@ func TestRecordShareAnswerDelete(t *testing.T) {
 		}
 	}
 	seen := d.look(coach.Token)
-	if seen.Take.Label != "投げる練習" || seen.Viewer != (person{"遠くの指導者", Coach}) || len(seen.Audience) != 2 || seen.Audience[0].Role != Guardian || len(seen.Notes) != 0 {
+	if seen.Take.Label != "投げる練習" || seen.Viewer != (reader{person{"遠くの指導者", Coach}, coach.Viewer.ExpiresAt}) || len(seen.Audience) != 2 || seen.Audience[0].Role != Guardian || len(seen.Notes) != 0 {
 		t.Fatalf("coach sees %+v", seen)
 	}
 	answer, file := d.send("GET", publicRoot+"/view/file", "", call{token: coach.Token})
@@ -112,8 +112,11 @@ func TestRecordShareAnswerDelete(t *testing.T) {
 		t.Fatalf("the guardian does not see every note: %+v", notes)
 	}
 	full := ask[struct{ Take takeView }](d, "GET", path, "", "", 200).Take
-	if len(full.Notes) != 2 || len(full.Viewers) != 2 || full.Viewers[1].Opens != 1 || full.Viewers[1].OpenedAt == nil || full.Viewers[1].Revoked {
+	if len(full.Notes) != 2 || len(full.Viewers) != 2 {
 		t.Fatalf("staff sees %+v", full)
+	}
+	if opened := d.viewer(take.ID, coach.Viewer.ID); opened.Opens != 1 || opened.OpenedAt == nil || opened.Revoked {
+		t.Fatalf("staff sees %+v", opened)
 	}
 
 	secrets := []string{"投げる練習", "保護者の名前", "遠くの指導者", "もう少し前へ", "同じ場所で", string(file)}

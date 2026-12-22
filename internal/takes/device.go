@@ -23,11 +23,15 @@ func (h *Handler) joinSession(w http.ResponseWriter, r *http.Request) error {
 	if input.Code == nil {
 		return errInvalid
 	}
+	code := readCode(*input.Code)
+	// What cannot be a code is no guess and uses up nobody's attempts.
+	if len(code) != codeLength || strings.Trim(code, codeAlphabet) != "" {
+		return ErrNotFound
+	}
 	// Before looking, so that a right guess is limited like a wrong one.
 	if !h.joins.AllowN(h.now(), 1) {
 		return errRate
 	}
-	code := readCode(*input.Code)
 	account, err := h.captures.codeAccount(code)
 	if err != nil {
 		return err
@@ -82,7 +86,7 @@ func oneLine(s string) string {
 }
 
 func (h *Handler) deliverTrack(w http.ResponseWriter, r *http.Request, key string) error {
-	data, err := body(w, r, "application/octet-stream", errNotTrack, motion.MaxTrackBytes, uploadTime)
+	data, err := body(w, r, "application/octet-stream", errNotTrack, motion.MaxTrackBytes)
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -163,6 +164,38 @@ func TestClosedOrganisationStopsPhonesAndLinksAtOnce(t *testing.T) {
 	}
 }
 
+// limited notes how long each part of an answer may take to leave.
+type limited struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+	allowed  []time.Duration
+}
+
+func (l *limited) SetWriteDeadline(t time.Time) error { l.deadline = t; return nil }
+func (l *limited) Write(p []byte) (int, error) {
+	l.allowed = append(l.allowed, time.Until(l.deadline))
+	return l.ResponseRecorder.Write(p)
+}
+
+// Somebody who asks and then does not read must not hold a place without end.
+func TestAnswersHaveToBeRead(t *testing.T) {
+	d := newDesk(t, NewMemoryStore(), solveSample)
+	take := d.stored(true, 30)
+	link := d.invite(take.ID, Coach, 14)
+	for _, path := range []string{publicRoot + "/view", publicRoot + "/view/file", staffRoot + "/takes", staffRoot + "/takes/" + take.ID + "/file", publicRoot + "/nothing"} {
+		r := httptest.NewRequest("GET", "https://rangle.test"+path, nil)
+		r.Header.Set("Authorization", "Bearer "+link.Token)
+		w := &limited{ResponseRecorder: httptest.NewRecorder()}
+		d.h.ServeHTTP(w, r)
+		if len(w.allowed) == 0 || slices.Min(w.allowed) < quick || slices.Max(w.allowed) > 30*time.Second {
+			t.Errorf("%s: %d, parts of the answer may take %v", path, w.Code, w.allowed)
+		}
+		if !w.deadline.IsZero() {
+			t.Errorf("%s: the limit stays for the next request on the connection", path)
+		}
+	}
+}
+
 // Database clients answer a cancelled request with errors of their own.
 func TestClientsThatLeaveAreNotLoggedAsFailures(t *testing.T) {
 	d := newDesk(t, NewMemoryStore(), solveSample)
@@ -210,33 +243,45 @@ func TestDeletingAnOrganisationDeletesItsTakes(t *testing.T) {
 	d.refused("POST", staffRoot+"/takes", takeBody(session, "練習", true, 30), "", 404, "not_found")
 }
 
-type failingCounter struct {
+// brokenCounter answers nobody until it is released, and then with an error.
+type brokenCounter struct {
 	*MemoryStore
-	wait bool
+	entered, release chan struct{}
 }
 
-func (s failingCounter) CountOpen(ctx context.Context, _ publisher.ID, _, _ string, _ time.Time) error {
-	if s.wait {
-		<-ctx.Done()
-		return ctx.Err()
-	}
+func (s brokenCounter) CountOpen(context.Context, publisher.ID, string, string, time.Time) error {
+	s.entered <- struct{}{}
+	<-s.release
 	return errors.New("counter is down")
 }
 
 func TestReadingDoesNotDependOnTheCounter(t *testing.T) {
-	for _, wait := range []bool{false, true} {
-		d := newDesk(t, failingCounter{NewMemoryStore(), wait}, solveSample)
-		take := d.stored(true, 30)
-		link := d.invite(take.ID, Coach, 14)
-		if got := d.look(link.Token); got.Take.Label != "練習1" {
-			t.Fatal(got)
+	store := brokenCounter{NewMemoryStore(), make(chan struct{}, 500), make(chan struct{})}
+	d := newDesk(t, store, solveSample)
+	take := d.stored(true, 30)
+	link := d.invite(take.ID, Coach, 14)
+	// Many more looks than can wait for the counter, which does not move at all.
+	looked := make(chan bool)
+	go func() {
+		defer close(looked)
+		for range 200 {
+			if answer, _ := d.send("GET", publicRoot+"/view", "", call{token: link.Token}); answer.StatusCode != 200 {
+				t.Error(answer.StatusCode)
+			}
 		}
-		if n := strings.Count(d.logs.String(), "motion open not counted"); n != 1 {
-			t.Errorf("%d warnings", n)
-		}
-		if strings.Contains(d.logs.String(), "coach-san") || strings.Contains(d.logs.String(), link.Token) {
-			t.Error("the warning names the viewer")
-		}
+	}()
+	select {
+	case <-looked:
+	case <-time.After(10 * time.Second):
+		t.Error("looks wait for the counter")
+	}
+	<-store.entered
+	close(store.release)
+	if got := d.viewer(take.ID, link.Viewer.ID); got.Opens != 0 {
+		t.Fatalf("%+v", got)
+	}
+	if !strings.Contains(d.logs.String(), `"motion open not counted"`) || strings.Contains(d.logs.String(), "coach-san") || strings.Contains(d.logs.String(), link.Token) {
+		t.Error("the failure is not logged, or the log names the viewer", d.logs)
 	}
 }
 
@@ -244,14 +289,145 @@ func TestOpensAreCounted(t *testing.T) {
 	d := newDesk(t, NewMemoryStore(), solveSample)
 	take := d.stored(true, 30)
 	link := d.invite(take.ID, Coach, 14)
-	d.look(link.Token)
-	d.clock.advance(time.Hour)
-	d.look(link.Token)
+	get := func(path string) { d.Helper(); ask[none](d, "GET", publicRoot+path, "", link.Token, 200) }
+	download := func() { d.send("GET", publicRoot+"/view/file", "", call{token: link.Token}) }
 	d.send("HEAD", publicRoot+"/view", "", call{token: link.Token})
-	d.send("GET", publicRoot+"/view/file", "", call{token: link.Token})
-	got := ask[struct{ Take takeView }](d, "GET", staffRoot+"/takes/"+take.ID, "", "", 200).Take.Viewers[0]
-	if got.Opens != 2 || got.OpenedAt == nil || !got.OpenedAt.Equal(d.clock.now()) {
-		t.Fatalf("%+v", got)
+	for i, c := range []struct {
+		later time.Duration
+		look  func()
+		opens int64
+	}{
+		{0, func() {}, 0}, // the address was checked, but nothing was read
+		{0, func() { get("/view"); download() }, 1},
+		{0, func() { // the page asks every minute for new notes while somebody looks
+			for range 30 {
+				d.clock.advance(time.Minute)
+				get("/view")
+			}
+		}, 1},
+		{time.Minute, func() { download(); get("/view") }, 2}, // the page was loaded again
+		{time.Hour, func() { get("/view"); download() }, 3},
+		// Somebody who takes only the movement has opened the link as well, and one
+		// who takes it again and again shows up in the number.
+		{time.Hour, func() {
+			for range 5 {
+				download()
+				d.clock.advance(time.Minute)
+			}
+		}, 8},
+		// So has somebody who reads only the notes.
+		{time.Hour, func() { get("/view") }, 9},
+		{onePause, func() { get("/view") }, 10},
+	} {
+		d.clock.advance(c.later)
+		c.look()
+		got := d.viewer(take.ID, link.Viewer.ID)
+		if got.Opens != c.opens || (got.OpenedAt == nil) != (c.opens == 0) {
+			t.Fatalf("step %d: %+v, want %d opens", i, got, c.opens)
+		}
+	}
+	if got := d.viewer(take.ID, link.Viewer.ID); !got.OpenedAt.Equal(d.clock.now()) {
+		t.Fatalf("opened at %v, want %v", got.OpenedAt, d.clock.now())
+	}
+}
+
+// Nothing that was seen shortly before the server stops is forgotten.
+func TestOpensAreCountedBeforeTheEnd(t *testing.T) {
+	store := NewMemoryStore()
+	h, err := New(Config{Store: store, Staff: func(*http.Request) (*Staff, error) { return nil, nil }, Active: func(context.Context, publisher.ID) (bool, error) { return true, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, now := context.Background(), time.Now()
+	take := fullTake("club", 1, now, 30)
+	if err := store.Create(ctx, take); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		token, key := newToken()
+		v := linkFor(fmt.Sprint(i), Coach, now, 5)
+		v.Key = key
+		if _, err := store.AddViewer(ctx, "club", take.ID, v, now); err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("GET", "https://rangle.test"+publicRoot+"/view", nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		h.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Take(ctx, "club", take.ID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range got.Viewers {
+		if v.Opens != 1 {
+			t.Errorf("link %s: %d opens", v.ID, v.Opens)
+		}
+	}
+}
+
+// The page says until when somebody can look. That is the end of their own
+// access, which may come weeks before the end of the take.
+func TestViewersLearnWhenTheirOwnAccessEnds(t *testing.T) {
+	d := newDesk(t, NewMemoryStore(), solveSample)
+	take := d.stored(false, 30)
+	guardian, coach := d.invite(take.ID, Guardian, 7), d.invite(take.ID, Coach, 14)
+	for _, link := range []invitation{guardian, coach} { // the coach may only look while the guardian may
+		if got := d.look(link.Token).Viewer.ExpiresAt; !got.Equal(guardian.Viewer.ExpiresAt) {
+			t.Errorf("%s is told %v, but the access ends %v", link.Viewer.Role, got, guardian.Viewer.ExpiresAt)
+		}
+	}
+	longer := d.invite(take.ID, Guardian, 90)
+	if got := d.look(coach.Token).Viewer.ExpiresAt; !got.Equal(coach.Viewer.ExpiresAt) {
+		t.Errorf("the coach is told %v, but the link ends %v", got, coach.Viewer.ExpiresAt)
+	}
+	if got := d.look(longer.Token); !got.Viewer.ExpiresAt.Equal(take.ExpiresAt) || !got.Take.ExpiresAt.Equal(take.ExpiresAt) {
+		t.Errorf("a link for longer than the take is said to work until %v", got.Viewer.ExpiresAt)
+	}
+}
+
+// One link must not be able to end the written answers of everybody else.
+func TestOneLinkCannotUseUpAllNotes(t *testing.T) {
+	d := newDesk(t, NewMemoryStore(), solveSample)
+	take := d.stored(true, 30)
+	greedy, coach := d.invite(take.ID, Athlete, 14), d.invite(take.ID, Coach, 14)
+	const note = `{"frame":0,"joint":-1,"text":"x"}`
+	for range maxLinkNotes {
+		ask[none](d, "POST", publicRoot+"/view/notes", note, greedy.Token, 201)
+	}
+	d.refused("POST", publicRoot+"/view/notes", note, greedy.Token, 409, "note_limit")
+	ask[none](d, "POST", publicRoot+"/view/notes", note, coach.Token, 201)
+	ask[none](d, "POST", staffRoot+"/takes/"+take.ID+"/notes", note, "", 201)
+}
+
+// A long take is shared again and again. Links that ended must not count, and
+// the names of their owners are not kept longer than there is space.
+func TestLinksCanBeReplacedForAsLongAsTheTakeLasts(t *testing.T) {
+	d := newDesk(t, NewMemoryStore(), solveSample)
+	take := d.stored(true, 180)
+	path := staffRoot + "/takes/" + take.ID + "/viewers"
+	var first invitation
+	for i := range maxViewers {
+		link := ask[invitation](d, "POST", path, fmt.Sprintf(`{"name":"person %02d","role":"coach","days":14}`, i), "", 201)
+		if i == 0 {
+			first = link
+		}
+		if i%2 == 1 {
+			ask[none](d, "DELETE", path+"/"+link.Viewer.ID, "", "", 204)
+		}
+		d.clock.advance(time.Second)
+	}
+	d.clock.advance(15 * day)
+	link := ask[invitation](d, "POST", path, `{"name":"new person","role":"coach","days":14}`, "", 201)
+	d.look(link.Token)
+	d.refused("GET", publicRoot+"/view", "", first.Token, 404, "not_found")
+	if d.remembers("person 00") || d.remembers(tokenKey(first.Token)) || !d.remembers("person 01") {
+		t.Error("the oldest link should be gone, and only that one")
+	}
+	if got := d.viewer(take.ID, link.Viewer.ID); got.Opens != 1 {
+		t.Errorf("%+v", got)
 	}
 }
 
@@ -379,6 +555,7 @@ func TestStoringTwiceKeepsOneTake(t *testing.T) {
 		t.Fatal("a repeated request stored another take")
 	}
 	d.refused("POST", staffRoot+"/takes", takeBody(session, "別の名前", true, 30), "", 409, "already_stored")
+	d.refused("POST", staffRoot+"/takes", takeBody(session, "練習1", true, 7), "", 409, "already_stored") // it is kept for 30 days
 	d.refused("POST", staffRoot+"/takes", strings.Replace(takeBody(session, "練習1", true, 30), `"record":1`, `"record":2`, 1), "", 404, "not_found")
 	page := ask[struct {
 		Takes []map[string]any
@@ -460,7 +637,7 @@ func TestShapeOfAnswers(t *testing.T) {
 		{"note", note, `["at","author","frame","id","joint","role","text"]`},
 		{"view", view, `["audience","notes","take","viewer"]`},
 		{"shared take", view["take"], `["created_at","expires_at","label","report","seconds"]`},
-		{"person", view["viewer"], `["name","role"]`},
+		{"person", view["viewer"], `["expires_at","name","role"]`},
 		{"audience", view["audience"].([]any)[0], `["name","role"]`},
 		{"signal", ask[map[string]any](d, "GET", publicRoot+"/device", "", phones[0].Token, 200), `["now","record"]`},
 	} {

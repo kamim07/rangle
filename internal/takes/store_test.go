@@ -121,6 +121,41 @@ func storeContract(t *testing.T, s Store) {
 		missing("coach after the second guardian's link expired", err)
 	})
 
+	t.Run("links that ended", func(t *testing.T) {
+		take := fullTake("club", 4, now, 30)
+		must(s.Create(ctx, take))
+		for i := range maxViewers {
+			_, err := s.AddViewer(ctx, "club", take.ID, linkFor(fmt.Sprintf("short-%02d", i), Coach, now.Add(time.Duration(i)*time.Second), 1), now)
+			must(err)
+		}
+		if _, err := s.AddViewer(ctx, "club", take.ID, linkFor("new", Coach, now, 5), now); !errors.Is(err, errViewerLimit) {
+			t.Fatal("unlimited links", err)
+		}
+		later := now.Add(2 * day)
+		_, err := s.AddViewer(ctx, "club", take.ID, linkFor("new", Coach, later, 5), later)
+		must(err)
+		_, _, err = s.Link(ctx, "key-new", later)
+		must(err)
+		got, err := s.Take(ctx, "club", take.ID, later)
+		must(err)
+		if _, ok := got.Viewers["short-00"]; ok || len(got.Viewers) != maxViewers {
+			t.Fatalf("%d links, the oldest among them: %v", len(got.Viewers), ok)
+		}
+		// Looks are counted a little later. One through the link that made room must
+		// not bring a part of it back, whether or not the store notices.
+		if err := s.CountOpen(ctx, "club", take.ID, "short-00", now); err != nil && !errors.Is(err, ErrNotFound) {
+			t.Fatal(err)
+		}
+		if again, err := s.Take(ctx, "club", take.ID, later); err != nil || !reflect.DeepEqual(again, got) {
+			t.Fatal("a late count changed the take", err)
+		}
+		if deleted, err := s.Delete(ctx, "club", take.ID, "staff-1", later); !deleted || err != nil {
+			t.Fatal("a late count keeps the take from being deleted", err)
+		}
+		_, _, err = s.Link(ctx, "key-new", later)
+		missing("link of a deleted take", err)
+	})
+
 	t.Run("after its time", func(t *testing.T) {
 		take := fullTake("late", 1, now, 1)
 		must(s.Create(ctx, take))
@@ -290,8 +325,10 @@ func TestMemoryStore(t *testing.T) {
 	if a := s.accounts["pages"]; len(a.takes) != 37 {
 		t.Errorf("%d takes kept, want only the 37 that still work", len(a.takes))
 	}
-	if _, ok := s.keys["key-guardian"]; ok {
-		t.Error("a revoked link keeps its key")
+	for _, key := range []string{"key-guardian", "key-short-00", "key-short-01", "key-new"} {
+		if _, ok := s.keys[key]; ok {
+			t.Errorf("%s is still there after its link", key)
+		}
 	}
 	if holds(reflect.ValueOf(s.accounts["leaving"]), "label", map[uintptr]bool{}) {
 		t.Error("a closed organisation's labels are still there")

@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Hosi121/rangle/internal/motion"
 	"github.com/Hosi121/rangle/internal/publisher"
 	"golang.org/x/time/rate"
 )
@@ -32,9 +31,9 @@ const (
 	// request only has to do a part that surely fits its time limit.
 	takesPerRequest = 40
 
-	quick      = 5 * time.Second
-	uploadTime = 20 * time.Second // of a track over a slow connection
-	solveTime  = 25 * time.Second // the platform ends a request after 30 s
+	quick     = 5 * time.Second
+	solveTime = 25 * time.Second // the platform ends a request after 30 s
+	readTime  = 20 * time.Second // for a take with a hundred notes on a bad connection
 )
 
 // Staff is who is signed in for an organisation, read from storage for this
@@ -71,9 +70,13 @@ type Handler struct {
 	solving  chan struct{} // holds the one solver that may run
 	routes   http.Handler
 	stop     chan struct{}
+
+	opens   chan func()      // looks at takes that wait to be counted
+	visits  map[string]visit // by link; only the counter uses it
+	counted chan struct{}    // closed once nothing is left to count
 }
 
-func New(cfg Config) (*Handler, error) { return newHandler(cfg, motion.Solve, solveTime) }
+func New(cfg Config) (*Handler, error) { return newHandler(cfg, solveWithin(solveLimit), solveTime) }
 
 func newHandler(cfg Config, solver solveFunc, patience time.Duration) (*Handler, error) {
 	if cfg.Store == nil || cfg.Staff == nil || cfg.Active == nil {
@@ -89,11 +92,16 @@ func newHandler(cfg Config, solver solveFunc, patience time.Duration) (*Handler,
 		store: cfg.Store, staff: cfg.Staff, active: cfg.Active, logger: cfg.Logger, now: cfg.Now,
 		captures: newCaptures(cfg.Now),
 		// The code is short, so all guesses together are limited, not each guesser.
-		joins:  rate.NewLimiter(rate.Every(2*time.Second), 30),
+		// There are 31^8 codes: at this rate an hour of guessing finds one of 32
+		// sessions with a chance of three in a million. A lower limit would only
+		// make it easier to keep everybody else from joining.
+		joins:  rate.NewLimiter(20, 40),
 		solver: solver, solving: make(chan struct{}, 1), stop: make(chan struct{}),
+		opens: make(chan func(), 64), visits: map[string]visit{}, counted: make(chan struct{}),
 	}
 	h.routes = h.newRoutes(patience)
 	go h.sweep()
+	go h.countOpens()
 	return h, nil
 }
 
@@ -112,9 +120,30 @@ func (h *Handler) sweep() {
 	}
 }
 
-// Close ends all capture sessions. Call it once, after the last request.
+// countOpens works beside the requests, on one look after the other.
+func (h *Handler) countOpens() {
+	defer close(h.counted)
+	for {
+		select {
+		case count := <-h.opens:
+			count()
+		case <-h.stop:
+			for len(h.opens) > 0 {
+				(<-h.opens)()
+			}
+			return
+		}
+	}
+}
+
+// Close ends all capture sessions. Looks that still wait are counted if storage
+// answers soon. Call it once, after the last request.
 func (h *Handler) Close() error {
 	close(h.stop)
+	select {
+	case <-h.counted:
+	case <-time.After(countTime):
+	}
 	h.captures.endAll()
 	return nil
 }
@@ -123,6 +152,16 @@ func (h *Handler) Close() error {
 // while they record.
 func IsCapture(path string) bool {
 	return path == PublicPattern+"join" || path == PublicPattern+"device" || strings.HasPrefix(path, PublicPattern+"device/")
+}
+
+// SendsTrack reports whether a request is the upload of a phone that has joined.
+// Only such a phone deserves patience while a large body arrives.
+func (h *Handler) SendsTrack(r *http.Request) bool {
+	if r.Method != http.MethodPut || !strings.HasPrefix(r.URL.Path, PublicPattern+"device/records/") {
+		return false
+	}
+	_, err := h.captures.deviceAccount(bearerKey(r))
+	return err == nil
 }
 
 // Unavailable answers for a server that runs without the feature.
@@ -159,7 +198,7 @@ func (h *Handler) newRoutes(solveTime time.Duration) http.Handler {
 		{"POST", public + "/join", quick, h.joinSession},
 		{"GET", public + "/device", quick, h.asDevice(h.hearDevice)},
 		{"PUT", public + "/device/status", quick, h.asDevice(h.deviceStatus)},
-		{"PUT", public + "/device/records/{number}", uploadTime + quick, h.asDevice(h.deliverTrack)},
+		{"PUT", public + "/device/records/{number}", quick, h.asDevice(h.deliverTrack)},
 		{"DELETE", public + "/device", quick, h.asDevice(h.leaveSession)},
 
 		{"GET", public + "/view", quick, h.asViewer(h.view)},
@@ -320,7 +359,13 @@ func reply(w http.ResponseWriter, r *http.Request, status int, value any) error 
 	return send(w, r, status, append(data, '\n'))
 }
 
+// send also ends when nobody reads what it writes. The time limit of a request
+// does not reach a blocked connection, and somebody who asks for a long answer
+// and then does nothing must not keep a place.
 func send(w http.ResponseWriter, r *http.Request, status int, data []byte) error {
+	connection := http.NewResponseController(w)
+	_ = connection.SetWriteDeadline(time.Now().Add(readTime))
+	defer connection.SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
@@ -340,15 +385,13 @@ func nothing(w http.ResponseWriter) error {
 	return nil
 }
 
-// body reads a request of a declared type. Slow senders are cut off, because
-// each one occupies a place that others wait for.
-func body(w http.ResponseWriter, r *http.Request, kind string, wrong error, limit int64, patience time.Duration) ([]byte, error) {
+// body reads a request of a declared type. It does not limit the time: the
+// server has to see to it that the body is there before it calls this handler,
+// because a slow sender must not occupy a place that others wait for.
+func body(w http.ResponseWriter, r *http.Request, kind string, wrong error, limit int64) ([]byte, error) {
 	if got, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || got != kind {
 		return nil, wrong
 	}
-	connection := http.NewResponseController(w)
-	_ = connection.SetReadDeadline(time.Now().Add(patience))
-	defer connection.SetReadDeadline(time.Time{})
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	var large *http.MaxBytesError
 	if errors.As(err, &large) {
@@ -363,7 +406,7 @@ func body(w http.ResponseWriter, r *http.Request, kind string, wrong error, limi
 // decode reads one strict JSON object. The targets use pointers, so that a
 // missing field can be refused instead of becoming a zero.
 func decode(w http.ResponseWriter, r *http.Request, target any) error {
-	data, err := body(w, r, "application/json", errNotJSON, maxJSON, quick)
+	data, err := body(w, r, "application/json", errNotJSON, maxJSON)
 	if err != nil {
 		return err
 	}
