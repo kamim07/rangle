@@ -8,7 +8,7 @@ import { advice, flawOf, LiveTwo } from './any-two.js';
 import { $, say } from './capture-dom.js';
 import { DetectorPool } from './capture-detector.js';
 import { MEGABYTES, PoseFiles } from './capture-files.js';
-import { angleBetween, GravitySensor, pictureStands } from './capture-gravity.js';
+import { GravitySensor, pictureStands, STILL, stood } from './capture-gravity.js';
 import { bodyDirection, choosePerson, LINES, seen } from './capture-joints.js';
 import { MARGIN } from './capture-take.js';
 
@@ -23,7 +23,6 @@ const PREVIEW = 120, ON_PAGE = 400; // least milliseconds between two looks in a
 const OLD = 2500; // milliseconds after which joints no longer belong to the picture on the screen
 const STEADY = 400; // milliseconds that something has to be true before it is said
 const LOOKS = 9; // so many looks together tell how the picture stands
-const TILTED = 3, TURNED = 2; // degrees by which a phone that stands still may appear to move
 const WALK = 20_000, MINUTE = 60_000; // milliseconds that it takes at least to reach the other phones
 const LAST = 5; // seconds of a long countdown that are counted aloud
 
@@ -248,12 +247,14 @@ export class Recorder {
     this.forget();
     this.enter('finding');
     try {
-      if (plan.plumb && after && angleBetween(plan.plumb, after) > TILTED || this.gravity.turned(plan.from, plan.to) > TURNED) throw new Trouble('take.moved');
+      const limit = STILL[this.mirror ? 'mirror' : 'phones'], state = stood(plan.plumb, after, this.gravity.turned(plan.from - MARGIN * 1000, plan.to + MARGIN * 1000, limit.lasting), limit);
+      if (state === 'moved') throw new Trouble('take.moved');
       await take.finish();
       this.tuned = take.chosen;
       if (this.run !== run) return;
       const { files, notes } = take.tracks({ plumb: plan.plumb, sign: this.gravity.sign });
-      this.told.onTracks(files, notes);
+      // Other phones would contradict one that moved. At a mirror nothing does.
+      this.told.onTracks(files, this.mirror && state === 'unknown' ? [...notes, 'unwatched'] : notes);
     } catch (error) {
       take.cancel();
       if (this.run !== run) return;
