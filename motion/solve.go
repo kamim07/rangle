@@ -21,6 +21,11 @@ type Options struct {
 	// common ones with 17 points and no hands or feet. Joints that no phone ever
 	// reported stay missing and are no reason to refuse the recording.
 	Partial bool
+	// Mirror is for one phone that sees a person and the person's reflection in
+	// a flat mirror. It takes two tracks from the same pictures: the person, then
+	// the reflection as it appears, not flipped and with the sides as the
+	// detector named them. The result is the movement of the person.
+	Mirror bool
 }
 
 // Report explains how far a result can be trusted.
@@ -39,6 +44,8 @@ type Report struct {
 	SizeKnown       bool     `json:"size_known"`
 	Warnings        []string `json:"warnings"`
 	Notes           []string `json:"notes"` // the keys of Warnings in Reasons
+	// Mirror is set when Options.Mirror was.
+	Mirror *MirrorReport `json:"mirror,omitempty"`
 }
 
 type CameraReport struct {
@@ -63,6 +70,7 @@ const (
 	minMeasured    = 65
 	measuredSpread = 0.07 // metres, one axis
 	filledSpread   = 0.12
+	narrowAngle    = 45 // degrees between two views, or from opposite ones
 
 	// Detector errors repeat from frame to frame, so agreement between phones
 	// understates them. The factors were set by comparing predictions with the
@@ -84,6 +92,13 @@ func Solve(tracks []*Track, options Options) (*Motion, *Report, error) {
 // not fit together take much longer than good ones; it stops within a fraction
 // of a second after ctx has ended and returns the error of ctx.
 func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motion, *Report, error) {
+	if options.Mirror {
+		return solveMirror(ctx, tracks, options)
+	}
+	return solve(ctx, tracks, options)
+}
+
+func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Report, error) {
 	if len(tracks) < 2 {
 		return nil, nil, problem("few_cameras")
 	}
@@ -115,6 +130,7 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 			return nil, nil, problem("clocks_apart")
 		}
 		v := newView(t, origin)
+		v.reflection = options.Mirror && i == 1
 		views[i], from, to = v, max(from, v.times[0]), min(to, v.times[len(v.times)-1])
 	}
 	if to-from < minSeconds {
@@ -155,7 +171,11 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	if handedness(solved) < sureHanded {
 		return nil, nil, problem("no_sides")
 	}
-	if a.tooAlike() {
+	if options.Mirror {
+		if err := a.inFront(); err != nil {
+			return nil, nil, err
+		}
+	} else if a.tooAlike() {
 		return nil, nil, errSameView
 	}
 	doubt, err := a.standUp()
@@ -251,7 +271,7 @@ func (p *placer) place() (*adjustment, float64, error) {
 	}
 	p.best, p.cost, p.err = p.turned(0)
 	p.otherCost = math.Inf(1)
-	if p.err == errSameView {
+	if p.err == errSameView || p.err == errAlong || p.err == errStraight {
 		return nil, 0, p.err
 	}
 	if len(p.suspects) > 0 || len(p.views) == 2 {
@@ -291,7 +311,13 @@ func (p *placer) try(views []*view) (*adjustment, float64, error) {
 }
 
 func (p *placer) start(views []*view, search func(a, b int, find func() pair) pair) (*adjustment, float64, error) {
-	starts, err := firstRigs(p.ctx, views, thin(p.busy, searchFrames), search)
+	var starts []*rig
+	var err error
+	if mirrored(views) {
+		starts, err = mirrorRigs(views, thin(p.busy, calibrationFrames))
+	} else {
+		starts, err = firstRigs(p.ctx, views, thin(p.busy, searchFrames), search)
+	}
 	if err != nil {
 		return nil, math.Inf(1), err
 	}
@@ -492,6 +518,13 @@ func bestPlacement(ctx context.Context, views []*view, starts []*rig, times []fl
 		a.run(6)
 		a.measureBody()
 		cost := a.run(6)
+		// The athlete hides parts of the reflection, and joints that only one
+		// camera saw take longer to arrive.
+		for before := math.Inf(1); mirrored(views) && cost < 0.97*before; {
+			before = cost
+			a.measureBody()
+			cost = a.run(6)
+		}
 		switch {
 		case cost < bestCost:
 			best, bestCost, second, secondCost = a, cost, best, bestCost
@@ -736,6 +769,9 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 	}
 
 	report := &Report{Seconds: float64(len(times)-1) / rate, SizeKnown: options.Stature != 0, ParallaxDegrees: math.Round(r.parallax), Warnings: []string{}, Notes: []string{}}
+	if mirrored(views) {
+		report.Mirror = calibrated.mirror()
+	}
 	noise := 0.0
 	for c := range cameras {
 		noise = max(noise, median(append([]float64(nil), fits[c]...)))
@@ -1017,8 +1053,12 @@ func accept(r *Report, fits [][]float64, covered int) error {
 	if r.ErrorMM > maxErrorMM {
 		return problem("large_error")
 	}
-	if r.ParallaxDegrees < 45 {
-		r.note("narrow_angle")
+	if r.ParallaxDegrees < narrowAngle {
+		if r.Mirror != nil {
+			r.note("mirror_angle")
+		} else {
+			r.note("narrow_angle")
+		}
 	}
 	if !r.SizeKnown {
 		r.note("size_unknown")

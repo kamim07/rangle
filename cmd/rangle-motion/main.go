@@ -20,6 +20,7 @@ import (
 
 const usage = `usage:
   rangle-motion solve [-stature metres] [-standard] [-partial] [-rate fps] -o movement.rgm track.rgk track.rgk [track.rgk ...]
+  rangle-motion solve -mirror [the same flags] -o movement.rgm person.rgk reflection.rgk
   rangle-motion inspect file.rgm|file.rgk ...
   rangle-motion export -format csv|trc|bvh|vrma|glb|json movement.rgm > out
   rangle-motion serve [-listen 127.0.0.1:8095] [-parallel n]`
@@ -59,6 +60,7 @@ func solve(args []string, out io.Writer) error {
 	stature := flags.Float64("stature", 0, "height of the person in metres; 0 leaves the size uncertain")
 	standard := flags.Bool("standard", false, "replace the person's proportions by the standard body")
 	partial := flags.Bool("partial", false, "the detector has no hands or feet: do not count joints that no phone ever reported")
+	mirror := flags.Bool("mirror", false, "one phone and a flat mirror: the person, then the reflection as it appears in the same pictures")
 	rate := flags.Float64("rate", 30, "poses per second of the result, a whole number whatever the phones recorded")
 	name := flags.String("o", "", "file to write")
 	if err := flags.Parse(args); err != nil {
@@ -83,7 +85,7 @@ func solve(args []string, out io.Writer) error {
 			return fmt.Errorf("%s: %w", filepath.Base(path), err)
 		}
 	}
-	m, report, err := motion.Solve(tracks, motion.Options{Stature: *stature, Standard: *standard, Partial: *partial, FrameRate: *rate})
+	m, report, err := motion.Solve(tracks, motion.Options{Stature: *stature, Standard: *standard, Partial: *partial, Mirror: *mirror, FrameRate: *rate})
 	if err == nil {
 		// The movement first: it must not depend on somebody reading the report.
 		err = save(*name, m)

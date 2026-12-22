@@ -73,6 +73,48 @@ func TestSolveInspectExport(t *testing.T) {
 	}
 }
 
+func TestOnePhoneAndAMirror(t *testing.T) {
+	mirror := motiontest.Mirror{Bearing: 90, Distance: 1.5}
+	person, reflection := motiontest.FilmMirror(motiontest.NewAthlete(motiontest.Throw, 1.6, 2), mirror, motiontest.PlaceAtMirror(mirror, 3, 3, false, 2), 3, motiontest.Typical, 2)
+	dir := t.TempDir()
+	var tracks [][]byte
+	var names []string
+	for i, track := range []*motion.Track{person, reflection} {
+		data, err := track.AppendBinary(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tracks, names = append(tracks, data), append(names, filepath.Join(dir, string(rune('a'+i))+".rgk"))
+		if err := os.WriteFile(names[i], data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	result := filepath.Join(dir, "movement.rgm")
+	if err := run([]string{"solve", "-mirror", "-stature", "1.6", "-o", result, names[0], names[1]}, &out, silent()); err != nil {
+		t.Fatal(err)
+	}
+	var report motion.Report
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil || report.Mirror == nil || len(report.Notes) != 0 {
+		t.Fatalf("report %s: %v", out.String(), err)
+	}
+	file, err := os.ReadFile(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newService(1, silent())
+	body, kind := form(t, map[string]string{"stature": "1.6", "mirror": "true"}, tracks...)
+	status, answer := post(t, h, body, kind)
+	var data []byte
+	if err := json.Unmarshal(answer["motion"], &data); status != 200 || err != nil || !bytes.Equal(data, file) {
+		t.Errorf("the service answers %d, and not the movement of the command: %v", status, err)
+	}
+	body, kind = form(t, map[string]string{"mirror": "true"}, recording(t)...)
+	if status, answer := post(t, h, body, kind); status != 400 {
+		t.Error("three tracks and a mirror:", status, answer)
+	}
+}
+
 type fullDisk struct{}
 
 func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("no space left") }
@@ -189,9 +231,9 @@ func TestServeReadsEveryOption(t *testing.T) {
 		got = options
 		return nil, nil, errors.New("only the options matter")
 	}}
-	body, kind := form(t, map[string]string{"stature": "1.72", "standard": "true", "partial": "1", "rate": "25"}, recording(t)...)
+	body, kind := form(t, map[string]string{"stature": "1.72", "standard": "true", "partial": "1", "mirror": "true", "rate": "25"}, recording(t)...)
 	post(t, http.HandlerFunc(s.answer), body, kind)
-	if want := (motion.Options{Stature: 1.72, Standard: true, Partial: true, FrameRate: 25}); got != want {
+	if want := (motion.Options{Stature: 1.72, Standard: true, Partial: true, Mirror: true, FrameRate: 25}); got != want {
 		t.Errorf("%+v, want %+v", got, want)
 	}
 }

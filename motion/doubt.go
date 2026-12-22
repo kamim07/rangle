@@ -27,25 +27,35 @@ func (a *adjustment) placementDoubt() float64 {
 	if !a.eliminate(1e-6, system, right) {
 		return math.Inf(1)
 	}
-	for p := 3; p < 6; p++ {
-		for k := range n {
-			system[p*n+k], system[k*n+p] = 0, 0
+	unknowns := n
+	var rows [cameraPair][mirrorParams]float64
+	if mirrored(a.views) {
+		rows, system, _ = a.inMirror(system, right)
+		unknowns = mirrorParams
+	} else {
+		for p := 3; p < 6; p++ {
+			for k := range n {
+				system[p*n+k], system[k*n+p] = 0, 0
+			}
+			system[p*n+p] = 1e12
 		}
-		system[p*n+p] = 1e12
 	}
-	if !cholesky(system, n, nil) {
+	if !cholesky(system, unknowns, nil) {
 		return math.Inf(1)
 	}
 	random := rand.New(rand.NewPCG(20, 26))
 	const draws = 10
 	total := 0.0
 	moves := make([][Joints]vec3, len(a.points))
-	draw := make([]float64, n)
 	for range draws {
+		draw := make([]float64, unknowns)
 		for k := range draw {
 			draw[k] = random.NormFloat64()
 		}
-		backward(system, n, nil, draw)
+		backward(system, unknowns, nil, draw)
+		if mirrored(a.views) {
+			draw = fromMirror(&rows, draw)
+		}
 		for i := range a.points {
 			b := &a.blocks[i]
 			var step [block]float64

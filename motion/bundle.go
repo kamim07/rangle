@@ -131,9 +131,13 @@ func (a *adjustment) cameraPrior(c int, cam *camera) (level vec3, sigma, focal, 
 
 func (a *adjustment) cost(cameras []camera, points [][Joints]vec3) float64 {
 	total := 0.0
+	if !a.fixed && mirrored(a.views) {
+		value, _ := lean(cameras)
+		total += value * value / (mirrorSigma * mirrorSigma)
+	}
 	for c := range cameras {
 		cam := &cameras[c]
-		if !a.fixed {
+		if !a.fixed && !a.views[c].reflection {
 			level, sigma, focal, clock, clockSigma := a.cameraPrior(c, cam)
 			total += level.dot(level)/(sigma*sigma) + focal*focal/(focalSigma*focalSigma) + clock*clock/(clockSigma*clockSigma)
 		}
@@ -225,6 +229,9 @@ func (a *adjustment) linearise(hc [][cameraParams * cameraParams]float64, gc [][
 		return
 	}
 	for c := range a.cameras {
+		if a.views[c].reflection {
+			continue // it has no sensors and no lens of its own
+		}
 		cam := &a.cameras[c]
 		level, sigma, focal, clock, clockSigma := a.cameraPrior(c, cam)
 		up := cam.r.apply(vec3{0, 0, 1})
@@ -361,7 +368,16 @@ func (a *adjustment) run(iterations int) float64 {
 				damping *= 10
 				continue
 			}
-			if !a.fixed {
+			if !a.fixed && mirrored(a.views) {
+				rows, small, step := a.inMirror(system, right)
+				if !cholesky(small, mirrorParams, nil) {
+					damping *= 10
+					continue
+				}
+				forward(small, mirrorParams, nil, step)
+				backward(small, mirrorParams, nil, step)
+				copy(right, fromMirror(&rows, step))
+			} else if !a.fixed {
 				// The first phone defines the origin.
 				for p := 3; p < 6; p++ {
 					for k := range n {
@@ -416,6 +432,9 @@ func (a *adjustment) apply(step []float64, cameras []camera, points [][Joints]ve
 			cam.t = cam.t.add(vec3{s[3], s[4], s[5]})
 			cam.focal *= math.Exp(min(max(s[6], -0.2), 0.2))
 			cam.offset += min(max(s[7], -0.05), 0.05)
+		}
+		if mirrored(a.views) {
+			follow(a.cameras, cameras, step)
 		}
 	}
 	for i := range points {
