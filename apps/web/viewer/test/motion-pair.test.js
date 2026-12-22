@@ -303,3 +303,17 @@ test('another language reaches every word of two figures, and only this server i
   assert.ok(asked.length > 10 && asked.every(url => url.startsWith(page.home) || url.startsWith('data:') || new URL(url).hostname === '127.0.0.1'), asked.join());
   await leave(page);
 });
+
+test('a page hears of the moment at which the figures stop', options, async () => {
+  const page = await open();
+  await page.evaluate(() => { player.play(); });
+  await page.waitForFunction(() => told.filter(({ type }) => type === 'time').length > 2);
+  const [last, step] = await page.evaluate(async () => {
+    told.length = 0;
+    const heard = new Promise(done => player.addEventListener('time', event => { if (!player.playing) done(event.detail.step); }));
+    player.pause();
+    return [await heard, player.frame];
+  });
+  assert.equal(last, step);
+  await leave(page);
+});
