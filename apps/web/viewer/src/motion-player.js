@@ -4,16 +4,16 @@ import { facingOf, OrbitCamera } from './motion-camera.js';
 import { canDraw, FigureRenderer } from './motion-gl.js';
 import { Playback } from './motion-playback.js';
 import { everSeen, pickJoint, prepare, sampleAt, trailAt } from './motion-pose.js';
+import { fill, JOINT_NAMES, PLAYER_WORDS } from './motion-words.js';
 
-export { prepare, sampleAt };
+export { PLAYER_WORDS, prepare, sampleAt };
 export const COLOURS = { base: '#e9e2d8', left: '#6cbfe6', right: '#f39a4e' };
-export const JOINT_LABELS = ['頭', '顔の向き', '左肩', '右肩', '左ひじ', '右ひじ', '左手首', '右手首', '左手', '右手', '左股関節', '右股関節',
-  '左ひざ', '右ひざ', '左足首', '右足首', '左かかと', '右かかと', '左つま先', '右つま先'];
-const SPEEDS = [[1, '標準'], [0.5, '1/2'], [0.25, '1/4'], [0.1, '1/10']];
-const VIEWS = [['front', '正面', 0, 0.12], ['left', '左', Math.PI / 2, 0.12], ['right', '右', -Math.PI / 2, 0.12], ['back', '背面', Math.PI, 0.12], ['top', '真上', 0, 1.5]];
+export const JOINT_LABELS = JOINT_NAMES.map(name => PLAYER_WORDS[name]);
+const SPEEDS = [1, 2, 4, 10];
+// Name, what a screen reader says, and the angles.
+const VIEWS = [['front', 'seeFront', 0, 0.12], ['left', 'seeLeft', Math.PI / 2, 0.12], ['right', 'seeRight', -Math.PI / 2, 0.12], ['back', 'seeBack', Math.PI, 0.12], ['top', 'seeTop', 0, 1.5]];
 // Some detectors report no hands; then the wrists leave the trail.
 const TRAILS = [[J.leftHand, COLOURS.left, J.leftWrist], [J.rightHand, COLOURS.right, J.rightWrist], [J.leftAnkle, COLOURS.left], [J.rightAnkle, COLOURS.right]];
-const BLIND = 'この端末では立体表示を使えません。ブラウザを更新するか、別の端末で開いてください。', LOST = '図を表示できなくなりました。';
 
 const STYLE = `
 :host{display:block;position:relative;contain:layout;height:min(480px,90vh);min-height:220px;min-width:max(90px,min(200px,20%));max-width:100%;overflow:hidden;color:#f0f2ed;background:#101010;font:14px/1.5 system-ui,sans-serif}
@@ -22,11 +22,12 @@ const STYLE = `
 button,select{font:inherit;color:inherit;background:#25201d;border:1px solid #7a716a;border-radius:8px;min-height:40px;padding:6px 12px;cursor:pointer;white-space:nowrap}
 button[aria-pressed=true]{background:#ff6500;border-color:#ff6500;color:#101010}:is(button,select,input,canvas):focus-visible{outline:2px solid #ff6500;outline-offset:2px}canvas:focus-visible{outline-offset:-3px}
 .views{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}.views button{pointer-events:auto}.views button[aria-pressed=false]{background:#25201dcc}
-.key{position:absolute;left:12px;bottom:8px;margin:0;font-size:12px;color:#c7c0ba;display:flex;gap:12px;flex-wrap:wrap;pointer-events:none}
-.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.key{position:absolute;inset:auto 12px 8px;margin:0;font-size:12px;color:#c7c0ba;display:flex;gap:12px;flex-wrap:wrap;pointer-events:none}
+.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:5px;vertical-align:-1px}
 .bar{padding:6px 12px 10px;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;background:#181513;border-top:1px solid #2c2622}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.clock{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
-.track{position:relative}input{width:100%;height:24px;margin:0;accent-color:#ff6500;display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.clock{margin-inline-start:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* Time runs from left to right on every page, and so do the two buttons that step through it. */
+.track,.steps{direction:ltr}.steps{display:flex;gap:inherit}.track{position:relative}input{width:100%;height:24px;margin:0;accent-color:#ff6500;display:block}
 .marks{position:absolute;inset:0 8px;pointer-events:none}.marks i{position:absolute;top:-3px;width:3px;height:8px;margin-left:-1px;border-radius:2px;background:#6cbfe6}
 .spot{position:absolute;left:0;top:0;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid #ff6500;border-radius:50%;pointer-events:none;box-shadow:0 0 0 2px #1018}
 .spot span{position:absolute;left:28px;top:0;white-space:nowrap;background:#101010d9;padding:1px 7px;border-radius:6px;font-size:12px}.spot.west span{left:auto;right:28px}
@@ -37,7 +38,7 @@ button[aria-pressed=true]{background:#ff6500;border-color:#ff6500;color:#101010}
 @container (max-height:300px){.views,.key,.row>:not(:first-child,.clock){display:none}.bar{grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:4px 12px}.row{display:contents}.row>:first-child{order:-1}}
 @media (forced-colors:active){.key i,.marks i,.spot,button[aria-pressed=true]{forced-color-adjust:none}button[aria-pressed=true]{background:Highlight;color:HighlightText;border-color:Highlight}}`;
 
-const make = (tag, properties = {}, ...children) => {
+export const make = (tag, properties = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), properties);
   node.append(...children);
   return node;
@@ -46,13 +47,14 @@ const make = (tag, properties = {}, ...children) => {
 /**
  * One figure with playback controls. Emits "time" (detail.frame) while playing,
  * "joint" (detail.joint) when a joint of the figure is chosen and "error" when this
- * device turns out to be unable to draw.
+ * device turns out to be unable to draw. All words can be replaced, see PLAYER_WORDS.
  *
  * A captive figure takes every drag and the wheel for itself. Otherwise the wheel
  * and vertical swipes scroll the page around it, and horizontal drags turn it.
  */
 export class MotionPlayer extends Playback {
-  constructor(element, { compactControls = false, captive = false } = {}) {
+  static words = PLAYER_WORDS;
+  constructor(element, { compactControls = false, captive = false, words } = {}) {
     super();
     this.element = element;
     this.root = element.shadowRoot ?? element.attachShadow({ mode: 'open' });
@@ -61,6 +63,7 @@ export class MotionPlayer extends Playback {
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.selected = -1;
     this.reason = '';
+    this.words = this.constructor.words;
     this.pose = new Float32Array(BONES.length * 12);
     this.support = new Float32Array(BONES.length);
     this.abort = new AbortController();
@@ -74,40 +77,47 @@ export class MotionPlayer extends Playback {
     const look = (margin, act) => { const o = new IntersectionObserver(rows => act(rows.pop().isIntersecting), { rootMargin: margin }); o.observe(element); return o; };
     this.observers = [new ResizeObserver(() => this.measure()), look('100%', near => this.attend(near)), look('0px', seen => { this.visible = seen; this.before = null; this.changed(); })];
     this.observers[0].observe(this.pane);
-    this.measure();
+    this.setWords(words);
   }
 
+  /** Gives a node the words that are written on it and those that are said and shown for it, now and in every language to come. */
+  name(node, text, label) {
+    this.named.push([node, text, label]);
+    return node;
+  }
+  button(label, run, text, sign = '') {
+    const b = this.name(make('button', { type: 'button', textContent: sign }), text, label);
+    b.addEventListener('click', run);
+    return b;
+  }
   build(compact) {
-    const button = (text, label, run) => { const b = make('button', { type: 'button', textContent: text, title: label }); b.setAttribute('aria-label', label); b.addEventListener('click', run); return b; };
+    this.named = [];
     this.pane = make('div', { className: 'pane' });
     this.pane.style.touchAction = this.captive ? 'none' : 'pan-y';
     this.renew();
-    this.views = VIEWS.map(([name, text]) => { const b = button(text, `${text}から見る`, () => this.view(name)); b.dataset.view = name; b.setAttribute('aria-pressed', 'false'); return b; });
-    const group = this.group = make('div', { className: 'views' }, ...this.views);
+    this.views = VIEWS.map(([name, label]) => { const b = this.button(label, () => this.view(name), name); b.dataset.view = name; b.setAttribute('aria-pressed', 'false'); return b; });
+    const group = this.group = this.name(make('div', { className: 'views' }, ...this.views), null, 'views');
     group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', '見る角度');
-    const swatch = (colour, text) => make('span', {}, Object.assign(make('i'), { style: `background:${colour}` }), text);
     const guess = 'repeating-linear-gradient(135deg,#e9e2d8 0 2px,#101010 2px 4px)';
     this.spot = make('div', { className: 'spot', hidden: true }, make('span'));
-    this.legend = make('p', { className: 'key' }, swatch(COLOURS.left, '左'), swatch(COLOURS.right, '右'), swatch(guess, '推定'));
-    this.again = button('もう一度表示する', 'もう一度表示する', () => { this.attend(false); this.attend(true); });
+    this.legend = make('p', { className: 'key' }, ...[[COLOURS.left, 'legendLeft'], [COLOURS.right, 'legendRight'], [guess, 'legendEstimated']].map(([colour, text]) =>
+      make('span', {}, Object.assign(make('i'), { style: `background:${colour}` }), this.name(make('span'), text))));
+    this.again = this.button('again', () => { this.attend(false); this.attend(true); }, 'again');
     this.sorry = make('div', { className: 'sorry' }, make('span'), this.again);
-    this.playButton = button('再生', '再生', () => this.toggle());
-    this.slider = make('input', { type: 'range', min: 0, max: 1, step: 1, value: 0 });
-    this.slider.setAttribute('aria-label', '時刻');
+    this.playButton = this.button(null, () => this.toggle());
+    this.slider = this.name(make('input', { type: 'range', min: 0, max: 1, step: 1, value: 0 }), null, 'time');
     this.slider.addEventListener('input', () => { this.pause(); this.seek(Number(this.slider.value)); });
     this.marks = make('div', { className: 'marks' });
     // No live region: it changes with every picture. The slider tells the time to screen readers.
-    this.clock = make('div', { className: 'clock' }, make('span'), make('span', { className: 'total' }), '秒');
-    const speed = make('select', { title: '速さ' }, ...SPEEDS.map(([value, text]) => make('option', { value, textContent: text })));
-    speed.setAttribute('aria-label', '速さ');
+    this.clock = make('div', { className: 'clock' }, make('span'), make('span', { dir: 'ltr' }, make('bdi'), make('bdi', { className: 'total' })), make('span'));
+    const speed = this.name(make('select', {}, ...SPEEDS.map(n => this.name(make('option', { value: 1 / n }), `speed${n}`))), null, 'speed');
     speed.addEventListener('change', () => { this.speed = Number(speed.value); });
-    const trail = button('軌跡', '手足の軌跡を表示', () => { this.trails = !this.trails; trail.setAttribute('aria-pressed', String(this.trails)); this.changed(); });
+    const trail = this.button('showTrails', () => { this.trails = !this.trails; trail.setAttribute('aria-pressed', String(this.trails)); this.changed(); }, 'trails');
     trail.setAttribute('aria-pressed', String(this.trails));
     trail.hidden = compact;
     this.all = make('div', { className: 'all empty' }, this.stage = make('div', { className: 'stage' }, this.pane, group, this.legend, this.spot),
       make('div', { className: 'bar' }, make('div', { className: 'track' }, this.slider, this.marks),
-        make('div', { className: 'row' }, this.playButton, button('◀', '1コマ戻る', () => this.step(-1)), button('▶', '1コマ進む', () => this.step(1)), speed, trail, this.clock)));
+        make('div', { className: 'row' }, this.playButton, make('div', { className: 'steps' }, this.button('stepBack', () => this.step(-1), null, '◀'), this.button('stepForward', () => this.step(1), null, '▶')), speed, trail, this.clock)));
     // Rows, centred columns, tables and dialogs of a host page ask how wide the element wants to be. Everything in it
     // fills the space there is and has no answer, so it would be 0 px wide. This canvas answers like a picture:
     // 480 px, and less where there is less. It takes no context.
@@ -125,6 +135,28 @@ export class MotionPlayer extends Playback {
       if (start && Math.hypot(event.clientX - start[0], event.clientY - start[1]) < 6 && performance.now() - start[2] < 450) this.pick(event);
     });
   }
+
+  /** Speaks another language from now on. The keys are those of PLAYER_WORDS; one that is left out has the words from there. */
+  setWords(words) {
+    const all = { ...this.constructor.words, ...words };
+    // An unknown language is refused here, before anything has changed.
+    this.number = new Intl.NumberFormat(all.lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    this.words = all;
+    this.all.lang = all.lang;
+    for (const [node, text, label] of this.named) {
+      if (text) node.textContent = all[text];
+      if (label) node.setAttribute('aria-label', all[label]);
+      if (label && node.matches('button,select')) node.title = all[label];
+    }
+    const [before, , after] = this.clock.children, unit = all.clock.split('{time}');
+    before.textContent = unit[0];
+    after.textContent = unit[1] ?? '';
+    this.describe();
+    this.explain();
+    this.measure();
+  }
+  /** Tells a screen reader what the picture is and which keys it takes. */
+  describe() { this.canvas.setAttribute('aria-label', fill(this.words.figure, { ctrl: this.captive ? '' : 'Ctrl+' })); }
 
   key(event) {
     const from = event.composedPath()[0], figure = from === this.canvas;
@@ -147,7 +179,7 @@ export class MotionPlayer extends Playback {
     this.canvas = make('canvas', { tabIndex: 0 });
     this.drawn = false;
     this.canvas.setAttribute('role', 'img');
-    this.canvas.setAttribute('aria-label', `動きを表す人形。ドラッグ、または上下とShift+左右の矢印キーで向き、${this.captive ? '' : 'Ctrl+'}ホイールまたは+と-のキーで大きさ、左右の矢印キーで時刻を変えます`);
+    this.describe();
     this.pane.replaceChildren(this.canvas);
     if (focused) this.canvas.focus({ preventScroll: true });
   }
@@ -170,11 +202,11 @@ export class MotionPlayer extends Playback {
   }
   /** Says in words why there is no figure to see. */
   explain() {
-    const { gone } = this.renderer, text = this.blind ? BLIND : !this.ready ? this.reason : gone ? LOST : '';
+    const { gone } = this.renderer, { blind, lost } = this.words, text = this.blind ? blind : !this.ready ? this.reason : gone ? lost : '';
     this.all.classList.toggle('empty', !!this.blind || !this.ready);
     this.all.classList.toggle('lost', gone);
     this.sorry.firstChild.textContent = text;
-    this.again.hidden = text !== LOST;
+    this.again.hidden = text !== lost;
     if (text) this.stage.append(this.sorry); else this.sorry.remove();
   }
 
@@ -249,7 +281,7 @@ export class MotionPlayer extends Playback {
   }
 
   changed() {
-    const text = this.playing ? '停止' : '再生';
+    const text = this.words[this.playing ? 'pause' : 'play'];
     if (this.playButton.textContent !== text) { this.playButton.textContent = this.playButton.title = text; this.playButton.setAttribute('aria-label', text); }
     if (!this.request && !this.stopped) this.request = requestAnimationFrame(now => { this.request = 0; this.draw(now); });
   }
@@ -272,15 +304,16 @@ export class MotionPlayer extends Playback {
       this.renderer.draw({ camera: this.camera, pose: this.pose, known: this.support, centre: shown.centre, colours: COLOURS, trails: this.trails ? this.trailsAt(time) : [] });
     }
     this.slider.value = shown.frame;
-    this.slider.setAttribute('aria-valuetext', `${(shown.frame / motion.frameRate).toFixed(2)}秒`);
-    this.clock.children[0].textContent = Math.min(time, motion.duration).toFixed(2);
-    this.clock.children[1].textContent = ` / ${motion.duration.toFixed(2)}`;
+    this.slider.setAttribute('aria-valuetext', fill(this.words.seconds, { time: this.number.format(shown.frame / motion.frameRate) }));
+    const [now, total] = this.clock.children[1].children;
+    now.textContent = this.number.format(Math.min(time, motion.duration));
+    total.textContent = ` / ${this.number.format(motion.duration)}`;
     const at = this.selected >= 0 && this.spots()[this.selected];
     this.spot.hidden = !at;
     if (at) {
       this.spot.style.transform = `translate(${at[0]}px,${at[1]}px)`;
       this.spot.classList.toggle('west', at[0] > this.canvas.clientWidth - 140);
-      this.spot.firstChild.textContent = `${JOINT_LABELS[this.selected]}${shown.known[this.selected] === MEASURED ? '' : '（推定）'}`;
+      this.spot.firstChild.textContent = fill(shown.known[this.selected] === MEASURED ? '{joint}' : this.words.estimated, { joint: this.words[JOINT_NAMES[this.selected]] });
     }
     return shown;
   }

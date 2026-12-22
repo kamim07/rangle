@@ -1,5 +1,5 @@
 import { MAX_COMPACT_BYTES, parseCompact } from './motion-codec.js';
-import { MotionPlayer } from './motion-player.js';
+import { MotionPlayer, PLAYER_WORDS } from './motion-player.js';
 
 /**
  * <rangle-motion src="movement.rgm"></rangle-motion>
@@ -16,6 +16,8 @@ import { MotionPlayer } from './motion-player.js';
  * centred column, it behaves like a picture of 480 px. The style of the page overrides
  * width and height; an aspect-ratio needs height:auto.
  *
+ * It speaks Japanese until element.words is given an object with the keys of PLAYER_WORDS.
+ *
  * Attributes: src, paused, compact. Events: "ready", "time" and "joint" with the
  * details documented in MotionPlayer, and "error".
  */
@@ -23,13 +25,21 @@ export class RangleMotionElement extends HTMLElement {
   static observedAttributes = ['src'];
   /** Tests put something without a screen here. */
   static Player = MotionPlayer;
+  spoken = PLAYER_WORDS;
+
+  get words() { return this.spoken; }
+  set words(words) {
+    this.spoken = { ...PLAYER_WORDS, ...words };
+    this.player?.setWords(words);
+    if (this.excuse) this.player?.clear(this.spoken[this.excuse]);
+  }
 
   connectedCallback() {
     if (this.player) return;
-    this.player = new RangleMotionElement.Player(this, { compactControls: this.hasAttribute('compact') });
+    this.player = new RangleMotionElement.Player(this, { compactControls: this.hasAttribute('compact'), words: this.spoken });
     for (const type of ['time', 'joint']) this.player.addEventListener(type, event => this.dispatchEvent(new CustomEvent(type, { detail: event.detail, bubbles: true })));
     this.player.addEventListener('error', event => this.fail(event.detail));
-    if (this.held) this.show(); else if (this.excuse) this.player.clear(this.excuse); else void this.fetch(this.getAttribute('src'));
+    if (this.held) this.show(); else if (this.excuse) this.player.clear(this.spoken[this.excuse]); else void this.fetch(this.getAttribute('src'));
   }
   disconnectedCallback() {
     // An element that is only moved comes back within the same step.
@@ -52,7 +62,7 @@ export class RangleMotionElement extends HTMLElement {
   async fetch(source) {
     this.begin(source);
     if (!this.player) return;
-    this.player.clear(source ? '読み込んでいます' : '');
+    this.player.clear(source ? this.spoken.loading : '');
     if (!source) return;
     const { signal } = this.abort = new AbortController();
     try {
@@ -61,7 +71,7 @@ export class RangleMotionElement extends HTMLElement {
       if (Number(response.headers.get('Content-Length')) > MAX_COMPACT_BYTES) throw new Error('the file is too large');
       const bytes = await response.arrayBuffer();
       if (!signal.aborted) this.take(new Uint8Array(bytes));
-    } catch (error) { if (!signal.aborted) this.fail(error, 'この動きを読み込めませんでした。'); }
+    } catch (error) { if (!signal.aborted) this.fail(error, 'unreachable'); }
   }
   /** Shows the bytes of a compact motion file; false when they are not one. */
   load(bytes) {
@@ -71,7 +81,7 @@ export class RangleMotionElement extends HTMLElement {
   take(bytes) {
     try {
       this.held = { motion: parseCompact(bytes), size: bytes.byteLength };
-    } catch (error) { this.fail(error, 'この動きのデータは再生できません。'); return false; }
+    } catch (error) { this.fail(error, 'unreadable'); return false; }
     if (this.player) this.show();
     return true;
   }
@@ -80,12 +90,12 @@ export class RangleMotionElement extends HTMLElement {
     if (!this.player.show(motion, this.hasAttribute('paused') ? { autoplay: false } : {})) return this.fail(new Error('WebGL2 is not available'));
     this.dispatchEvent(new CustomEvent('ready', { detail: { seconds: motion.duration, bytes: size, errorMm: motion.errorMm, standardBody: motion.standard }, bubbles: true }));
   }
-  /** After a failure there is only a sentence to see. Asking for the same src again tries again. */
+  /** After a failure there is only a sentence to see; excuse is its key. Asking for the same src again tries again. */
   fail({ message }, excuse) {
     if (excuse) {
       this.begin();
       this.excuse = excuse;
-      this.player?.clear(excuse);
+      this.player?.clear(this.spoken[excuse]);
     }
     this.dispatchEvent(new CustomEvent('error', { detail: { message } }));
   }
