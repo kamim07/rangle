@@ -15,9 +15,10 @@ import { parseArgs } from 'node:util';
  * violations of the security policy (page and workers), and a proxy through
  * which every other origin would have to be reached and where the way ends.
  *
- * Exit status: 0 nothing left, 1 something was not stopped by the policy,
- * 2 the check could not be made. Needs Playwright with Chromium. A video that
- * shows one whole person also exercises recording and sending.
+ * Exit status: 0 nothing left, 1 something was not stopped by the policy, 2 the
+ * check could not be made, not even at a second try. Needs Playwright with
+ * Chromium. A video that shows one whole person also exercises recording and
+ * sending.
  */
 const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { seconds: { type: 'string', default: '75' }, video: { type: 'string' } } });
 const origin = new URL(positionals[0] ?? 'http://127.0.0.1:8080').origin, home = new URL(origin).hostname;
@@ -74,6 +75,11 @@ const collect = scope => {
   scope.rangleBlocked = [];
   scope.addEventListener('securitypolicyviolation', event => scope.rangleBlocked.push(event.blockedURI));
 };
+/** The page replaces workers while it is watched, and one that is gone answers nothing. */
+const ask = (place, ...question) => place.evaluate(...question).catch(error => {
+  if (/closed|destroyed|terminated/i.test(error.message) && !('context' in place)) return undefined;
+  throw error;
+});
 const probe = async address => { try { await fetch(address, { mode: 'no-cors' }); return 'sent'; } catch { return 'refused'; } };
 
 async function check(witness) {
@@ -82,13 +88,13 @@ async function check(witness) {
     args: ['--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', ...video] });
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage();
-    const foreign = [], own = new Map(), born = new Map(), server = actServer();
+    const foreign = [], own = new Map(), born = new Map(), told = new Map(), server = actServer();
     const outside = url => /^(https?|wss?):/.test(url) && new URL(url).origin !== origin;
     context.on('request', request => {
       if (outside(request.url())) foreign.push(request);
       else if (request.url().startsWith(origin)) { const path = new URL(request.url()).pathname; own.set(path, (own.get(path) ?? 0) + 1); }
     });
-    page.on('worker', worker => { born.set(worker, Date.now()); void worker.evaluate(`(${collect})(self)`).catch(() => {}); });
+    page.on('worker', worker => { born.set(worker, Date.now()); void ask(worker, `(${collect})(self)`).catch(() => {}); });
     await context.addInitScript(`(${collect})(window)`);
     await page.route(`${origin}/api/v1/motion/**`, route => server.answer(route));
 
@@ -98,24 +104,32 @@ async function check(witness) {
     if (!header.split(';').some(rule => rule.trim() === "connect-src 'self'")) throw new Unchecked('capture.html is served without connect-src \'self\' in its policy header');
     await page.click('#join-form button');
     const status = () => page.textContent('#status');
-    await page.waitForFunction(() => /準備ができました|安全設定|ありません|使えません|読み取れません/.test(document.querySelector('#status').textContent), null, { timeout: 120000 });
+    await page.waitForFunction(() => /準備ができました|安全設定|ありません|使えません|読み取れません|読み込めませんでした/.test(document.querySelector('#status').textContent), null, { timeout: 120000 });
     if (!/準備ができました/.test(await status())) throw new Unchecked(`the page did not start: ${await status()}`);
     console.log(`watching for ${options.seconds} seconds after the pose library was loaded ${page.workers().length ? 'in a worker' : 'on the page'}`);
     // The page may replace a worker or add one. Each has a minute of its own.
+    // What a worker has seen is collected while it lives.
+    const listen = async () => { for (const worker of page.workers()) told.set(worker, await ask(worker, () => self.rangleBlocked ?? []) ?? told.get(worker) ?? []); };
     const begun = Date.now(), long = Number(options.seconds) * 1000, young = () => page.workers().some(worker => Date.now() - (born.get(worker) ?? begun) < long);
-    while (Date.now() - begun < long || young() && Date.now() - begun < 4 * long) await page.waitForTimeout(500);
+    while (Date.now() - begun < long || young() && Date.now() - begun < 4 * long) { await listen(); await page.waitForTimeout(500); }
     const numbers = (await page.innerText('#numbers')).replace(/\s*\n\s*/g, ' ');
 
-    const living = page.workers(), blocked = [...await page.evaluate(() => window.rangleBlocked)];
-    for (const worker of living) blocked.push(...await worker.evaluate(() => self.rangleBlocked ?? []));
+    const inWorker = born.size > 0, blocked = [...await page.evaluate(() => window.rangleBlocked)];
+    await listen();
+    for (const list of told.values()) blocked.push(...list);
     // Controls: the policy has to stop a request in every place where the
     // library can run, and the proxy has to see one that nothing stops.
     const seen = witness.reached.length, asked = foreign.length;
-    for (const place of [page, ...living]) {
-      if (await place.evaluate(probe, `https://${CONTROL}/`) !== 'refused') throw new Unchecked('a control request was not refused');
-      const last = await place.evaluate(() => new Promise(done => setTimeout(() => done((globalThis.rangleBlocked ?? []).at(-1) ?? ''), 300)));
+    let tested = 0;
+    for (const place of [page, ...page.workers()]) {
+      const answer = await ask(place, probe, `https://${CONTROL}/`);
+      const last = answer && await ask(place, () => new Promise(done => setTimeout(() => done((globalThis.rangleBlocked ?? []).at(-1) ?? ''), 300)));
+      if (last === undefined) continue; // replaced this very moment
+      if (answer !== 'refused') throw new Unchecked('a control request was not refused');
       if (!last.includes(CONTROL)) foreign.push({ url: () => `https://${CONTROL}/`, failure: () => null });
+      tested++;
     }
+    if (tested < (inWorker && page.workers().length ? 2 : 1)) throw new Unchecked('no worker lived long enough for the control');
     const uncovered = witness.reached.slice(seen);
     const blank = await browser.newPage();
     await blank.evaluate(probe, `http://${CONTROL}/`);
@@ -139,7 +153,14 @@ async function check(witness) {
 
 const witness = await openWitness();
 try {
-  const leaks = await check(witness);
+  const leaks = await check(witness).catch(error => {
+    // A busy machine can take the browser down. That says nothing about the page.
+    // What had got out until then does, however.
+    const out = witness.reached.splice(0).filter(line => !line.includes(CONTROL));
+    if (out.length) return out;
+    console.error(`trying once more: ${error.message.split('\n')[0]}`);
+    return check(witness);
+  });
   if (leaks.length) { console.error(`NOT STOPPED:\n  ${leaks.join('\n  ')}`); process.exitCode = 1; } else console.log('OK: nothing left for another origin.');
 } catch (error) {
   console.error(`NOT CHECKED: ${error instanceof Unchecked ? error.message : error.stack}`);

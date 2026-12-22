@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { choosePerson, countSeen, coverage, ENOUGH, followPerson, framing, jointsOf, LINES, useful } from '../src/capture-joints.js';
+import { bodyDirection, choosePerson, companyOf, countSeen, coverage, distinct, ENOUGH, followPerson, framing, jointsOf, LINES, othersThan, useful } from '../src/capture-joints.js';
 import { JOINT as J, JOINTS } from '../src/motion-codec.js';
 
 // The 33 points of the pose model, in its published order.
@@ -48,14 +48,15 @@ test('drops what is outside the picture and works without presence', () => {
 });
 
 /** A standing figure of the given height with its middle at x, y. */
-function figure(x, y, height, change = {}) {
+function figure(x, y, height, change = {}, sure = 0.9) {
   const up = { head: 1, nose: 0.98, Shoulder: 0.85, Elbow: 0.68, Wrist: 0.53, Hand: 0.48, Hip: 0.55, Knee: 0.3, Ankle: 0.06, Heel: 0.01, Toe: 0 };
   return Object.keys(J).map(name => {
     if (name in change && change[name] === null) return null;
     const side = name.startsWith('left') ? 1 : name.startsWith('right') ? -1 : 0, part = name.replace(/^left|^right/, '');
-    return [x + side * height * (part === 'Shoulder' ? 0.1 : 0.06), y + height / 2 - up[part] * height, change[name] ?? 0.9];
+    return [x + side * height * (part === 'Shoulder' ? 0.1 : 0.06), y + height / 2 - up[part] * height, change[name] ?? sure];
   });
 }
+const upsideDown = person => { const middle = (person[J.head][1] + person[J.leftToe][1]) / 2; return person.map(([x, y, c]) => [x, 2 * middle - y, c]); };
 
 test('shows the large person in the middle', () => {
   const near = figure(320, 180, 300), aside = figure(60, 180, 280), far = figure(330, 150, 90);
@@ -75,6 +76,65 @@ test('stays with one person while somebody else walks past', () => {
   });
   const chosen = followPerson(frames, 640, 360);
   frames.forEach((frame, i) => assert.equal(chosen[i], i % 17 ? frame.athlete : null, `frame ${i}`));
+});
+
+test('follows the athlete although the model finds somebody at the side more often', () => {
+  // As measured with two photographed people: the one who moves is overlooked in
+  // half of the pictures, the one who stands and watches never is.
+  const athletes = [], frames = Array.from({ length: 75 }, (_, i) => {
+    const time = i / 15, athlete = figure(269 + 128 * Math.sin(time * 2.6), 180, 250), watcher = figure(525, 180, 250);
+    athletes.push(i % 9 < 4 ? athlete : null);
+    return { time, people: i % 9 < 4 ? [watcher, athlete] : [watcher] };
+  });
+  assert.deepEqual(followPerson(frames, 640, 360), athletes);
+});
+
+test('one odd sighting does not end a chain', () => {
+  // Now and then the model takes a foot for a person, or finds one body twice.
+  const athletes = [], frames = Array.from({ length: 60 }, (_, i) => {
+    const time = i / 15, x = 300 + 100 * Math.sin(time * 2.6), athlete = figure(x, 180, 236);
+    athletes.push(athlete);
+    return { time, people: i % 20 === 10 ? [figure(x - 9, 262, 70)] : distinct(i % 7 ? [athlete] : [upsideDown(figure(x, 180, 236, {}, 0.7)), athlete]) };
+  });
+  const followed = followPerson(frames, 640, 360);
+  followed.forEach((person, i) => assert.equal(person, i % 20 === 10 ? null : athletes[i], `frame ${i}`));
+});
+
+test('one body that is found twice is one person', () => {
+  const athlete = figure(320, 180, 300), ghost = upsideDown(figure(324, 184, 296, {}, 0.65)), other = figure(500, 180, 280);
+  assert.deepEqual(distinct([ghost, athlete]), [athlete]);
+  assert.equal(distinct([ghost, other, athlete]).length, 2);
+  assert.deepEqual(distinct([new Array(JOINTS).fill(null)]), []);
+});
+
+test('notices other people, but not things and not a crowd far away', () => {
+  const athlete = figure(320, 180, 300), beside = figure(520, 180, 280), sitting = figure(520, 200, 150), far = figure(520, 150, 90);
+  const chair = figure(520, 180, 280, Object.fromEntries(['head', 'nose', 'leftHand', 'rightHand', 'leftWrist', 'rightWrist', 'leftToe'].map(name => [name, null])));
+  assert.deepEqual(othersThan(athlete, [athlete, beside, far, chair]), [beside]);
+  assert.deepEqual(othersThan(athlete, [athlete, sitting]), [sitting]);
+  assert.deepEqual(othersThan(athlete, [upsideDown(athlete)]), [], 'the same body');
+  assert.deepEqual(othersThan(null, [beside]), []);
+});
+
+test('measures how much somebody else was in the way', () => {
+  const frames = Array.from({ length: 40 }, (_, i) => ({ time: i / 15, searched: i % 10 === 5, people: [figure(320, 180, 300), ...i % 20 === 5 ? [figure(500, 180, 300)] : []] }));
+  const { times, share, likeness } = companyOf(frames, frames.map(frame => frame.people[0]), 640, 360);
+  assert.deepEqual([times, share], [2, 0.5]);
+  assert.ok(likeness > 0.7 && likeness < 0.8, `${likeness}`);
+  // Where the athlete was not found, nobody knows who the others are.
+  assert.equal(companyOf(frames, frames.map(() => null), 640, 360).times, 0);
+  // Whoever is found where nobody searched says nothing about the share.
+  assert.equal(companyOf(frames.map(frame => ({ ...frame, searched: false })), frames.map(frame => frame.people[0]), 640, 360).times, 0);
+});
+
+test('tells from several sightings where the head is', () => {
+  const athlete = figure(320, 180, 300), near = (got, want) => assert.ok(Math.hypot(got[0] - want[0], got[1] - want[1]) < 0.1, `${got}`);
+  near(bodyDirection([athlete, athlete, athlete]), [0, -1]);
+  near(bodyDirection([athlete, upsideDown(athlete), athlete, null, athlete]), [0, -1]);
+  near(bodyDirection(new Array(3).fill(upsideDown(athlete))), [0, 1]);
+  near(bodyDirection(new Array(3).fill(athlete.map(([x, y, c]) => [360 - y, x, c]))), [1, 0]);
+  near(bodyDirection(new Array(3).fill(figure(320, 180, 300, { leftAnkle: null, rightAnkle: null }))), [0, -1]);
+  assert.equal(bodyDirection([athlete, athlete]), null, 'too few');
 });
 
 test('finds the person again after a gap and never invents one', () => {
@@ -102,6 +162,15 @@ test('tells what to change', () => {
   assert.equal(say(320, 130, 260, { head: null, nose: null }), '頭が切れています');
   assert.equal(say(320, 180, 120), 'もっと近づけてください');
   assert.equal(say(14, 180, 300), '体が横にはみ出しています');
+});
+
+test('asks to come closer by the same rule however the phone is held', () => {
+  // The long side of the picture covers about 67 degrees.
+  const pixels = (stature, metres) => stature * 0.93 * 320 / (metres * Math.tan(33.5 * Math.PI / 180));
+  for (const [stature, metres, near] of [[1.7, 3, true], [1.7, 4, true], [1.4, 4, true], [1.7, 6, false], [1.4, 5, false]]) {
+    const texts = [[640, 360], [360, 640]].map(size => framing(figure(size[0] / 2, size[1] / 2, pixels(stature, metres)), ...size).text);
+    assert.deepEqual(texts, new Array(2).fill(near ? '全身が入っています' : 'もっと近づけてください'), `${stature} m at ${metres} m`);
+  }
 });
 
 test('lines connect existing joints once', () => {

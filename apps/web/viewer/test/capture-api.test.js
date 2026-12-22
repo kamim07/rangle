@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { DeviceLine, send, ServerError, StaffLine } from '../src/capture-api.js';
+import { DeviceLine, send, SENTENCES, ServerError, StaffLine } from '../src/capture-api.js';
 import { SessionClock } from '../src/capture-clock.js';
 import { readCode } from '../src/capture-dom.js';
-import { alive, bytesOf, daysLeft, pending, usable } from '../src/capture-host.js';
+import { alive, bytesOf, daysLeft, onlyHere, pending, TOO_LATE, usable } from '../src/capture-host.js';
 
 /** Records requests and answers them in order. */
 function server(t, ...answers) {
@@ -50,6 +51,14 @@ test('staff requests stay inside their organisation', async t => {
   assert.equal(asked[0].credentials, 'same-origin');
 });
 
+test('knows every code that the server gives without a sentence of its own', async () => {
+  const source = await readFile(new URL('../../../../internal/takes/refusal.go', import.meta.url), 'utf8');
+  const codes = [...source.matchAll(/status: (\d+), code: "(\w+)"(?!, message)/g)].filter(([, status]) => ['409', '503'].includes(status)).map(([, , code]) => code);
+  assert.ok(codes.includes('session_ending') && codes.length > 8);
+  assert.deepEqual(codes.filter(code => code !== 'note_limit' && !SENTENCES[code]), [], 'notes are written on another page');
+  assert.match(SENTENCES.session_ending, /準備を終えて、もう一度始めてください/);
+});
+
 test('every failure becomes a sentence', async t => {
   server(t, { status: 422, body: { error: 'views_disagree', message: 'カメラ同士の見え方が一致しません。' } }, { status: 409, body: { error: 'guardian_link_required' } },
     { status: 503, body: { error: 'busy' }, headers: { 'Retry-After': '2' } }, { status: 500, body: '<html>' }, { status: 0 }, { status: 200, body: 'cut' }, { status: 404, body: { error: 'x' } });
@@ -72,8 +81,15 @@ test('decides who records and whom to wait for', () => {
   const device = (index, state, age = 0.5) => ({ index, state, age });
   assert.ok(alive(device(0, 'ready')) && !alive(device(0, 'ready', 9)));
   assert.deepEqual(usable([device(0, 'ready'), device(1, 'waiting'), device(2, 'sent'), device(3, 'failed'), device(4, 'ready', 20), device(5, 'processing')]).map(d => d.index), [0, 2, 3]);
-  const devices = [device(0, 'sent'), device(1, 'processing'), device(2, 'failed'), device(3, 'processing', 30)];
-  assert.deepEqual(pending([0, 1, 2, 3, 4], devices, [0]), [1], 'not those that sent, failed, went silent or left');
+  // A recording from 20 to 26, asked about ten seconds after its end.
+  const record = { from: 20, to: 26, received: [0] }, waiting = (state, age, now = 36) => pending([device(0, 'sent'), device(1, state, age)], record, now).length === 1;
+  assert.deepEqual(pending([device(0, 'processing')], record, 36), [], 'it has arrived');
+  assert.ok(waiting('processing', 0.5) && waiting('recording', 9));
+  for (const state of ['failed', 'ready', 'waiting', 'sent']) assert.ok(!waiting(state, 0.5), `${state} afterwards means that nothing will come`);
+  // The connection broke. The phone tries to send for longer than ten seconds.
+  assert.ok(waiting('processing', 11, 40) && waiting('ready', 12, 36), 'silent since before the end');
+  assert.ok(waiting('processing', 45, 80) && !waiting('processing', 61, 95), 'but not for ever');
+  assert.ok(!waiting('ready', 25), 'silent since before the recording was announced');
 });
 
 test('small helpers of the staff page', () => {
@@ -82,4 +98,7 @@ test('small helpers of the staff page', () => {
   assert.equal(daysLeft('2027-01-21T00:00:00Z', now), 30);
   assert.equal(daysLeft('2026-12-22T05:00:00Z', now), 1);
   assert.equal(daysLeft('2029-01-01T00:00:00Z', now), 180);
+  for (const host of ['localhost', '127.0.0.1', '127.8.0.1', '[::1]', 'x.localhost']) assert.ok(onlyHere(host), host);
+  for (const host of ['rangle.example', '192.168.0.4', '127.example.org', 'localhost.example']) assert.ok(!onlyHere(host), host);
+  assert.equal(TOO_LATE, 314, 'five minutes, the countdown and the longest recording');
 });

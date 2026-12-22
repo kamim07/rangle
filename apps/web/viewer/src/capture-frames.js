@@ -50,6 +50,8 @@ export class FrameQueue {
     this.wake = [];
   }
   get length() { return this.waiting.length; }
+  /** Nothing is left and nothing will come. */
+  get over() { return this.closed && !this.waiting.length; }
 
   /** frame is { time, level, image }; image.close() is called when it is given up. */
   push(frame) {

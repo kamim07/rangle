@@ -14,14 +14,32 @@ class Device {
   constructor({ pace = 80, members = 1, parallel = true, people = () => [body()] } = {}) {
     this.now = 0;
     this.sleeping = [];
-    this.open = this.most = this.made = 0;
-    this.pool = { parallel, pace: pace / members, settled: Promise.resolve(), members: Array.from({ length: members }, () => ({})),
-      detect: async image => {
+    this.open = this.most = this.made = this.repairs = 0;
+    const member = () => ({ closed: false, close() { this.closed = true; } });
+    this.pool = { parallel, pace: pace / members, members: Array.from({ length: members }, member),
+      repair: async () => {
+        const living = this.pool.members.filter(one => !one.closed);
+        this.repairs += living.length < members;
+        this.pool.members = [...living, ...Array.from({ length: members - living.length }, member)];
+      },
+      detect: async (image, one, searching) => {
         assert.ok(image.alive, 'looked at after it was closed');
         await new Promise(resolve => this.sleeping.push({ at: this.now + pace, resolve }));
         image.close();
-        return people(image.time);
+        return people(image.time, searching);
       } };
+  }
+  /** Every worker dies at these moments, in seconds, and takes its picture with it. */
+  dying(...moments) {
+    const look = this.pool.detect;
+    this.pool.detect = async (image, one, searching) => {
+      if (this.now / 1000 < (moments[0] ?? Infinity)) return look(image, one, searching);
+      image.close();
+      one.close();
+      if (this.pool.members.every(other => other.closed)) moments.shift();
+      throw new Error('gone');
+    };
+    return this;
   }
   picture(time, width = 640, height = 360) {
     this.made++;
@@ -53,7 +71,7 @@ class Device {
     return take;
   }
 }
-const facts = { offset: 100, clockSigma: 0.03, up: [0, -1, 0] };
+const facts = { offset: 100, clockSigma: 0.03, plumb: [0, -1, 0], sign: 0 };
 
 test('a fast device keeps every frame and hardly any picture', async () => {
   const device = new Device({ pace: 20 }), take = await device.record(4);
@@ -108,7 +126,7 @@ test('the bytes say what was seen, and when', async () => {
   assert.ok(Math.abs(time - 2) < 1e-6);
   assert.ok(Math.abs(points[3][0] - 303) < 0.01 && Math.abs(points[3][1] - 82) < 0.01 && Math.abs(points[3][2] - 0.9) < 0.003);
   assert.deepEqual(track.frame(31).points, new Array(JOINTS).fill(null), 'a frame without a person stays empty');
-  assert.equal(readTrack(take.track({ ...facts, up: null }).bytes).up, null);
+  assert.equal(readTrack(take.track({ ...facts, plumb: null }).bytes).up, null);
 });
 
 test('says what went wrong while people can still repeat it', async () => {
@@ -152,4 +170,68 @@ test('survives lost pictures and a worker that dies', async () => {
   const take = await device.record(4), { frames } = take.track(facts);
   assert.ok(frames >= 110 && frames < 121, `${frames} frames`);
   assert.equal(device.open, 0);
+});
+
+test('goes on with the waiting pictures after every worker has died', async () => {
+  // On a phone all of this happens when the screen is locked while it calculates.
+  for (const [options, moments] of [[{ pace: 90 }, [5]], [{ pace: 90 }, [2, 7, 12]], [{ pace: 120, members: 2 }, [3]], [{ pace: 60, parallel: false }, [10.5]]]) {
+    const device = new Device(options).dying(...moments), take = await device.record(10), { bytes, rate } = take.track(facts);
+    const track = readTrack(bytes), name = JSON.stringify([options, moments]);
+    assert.ok(track.frame(track.count - 1).time > 9.8, `${name}: ends after ${track.frame(track.count - 1).time} s`);
+    assert.ok(rate >= 14.5, `${name}: ${rate} per second`);
+    assert.equal(device.repairs, moments.length, name);
+    assert.equal(device.open, 0);
+  }
+});
+
+test('never sends the beginning of a recording as if it were all of it', async () => {
+  const device = new Device({ pace: 20 }), take = await device.record(10);
+  take.rows = take.rows.filter(row => row.time < 6000);
+  assert.throws(() => take.track(facts), error => error instanceof TakeError && /計算が途中で止まり/.test(error.message));
+  take.rows = take.rows.filter(row => row.time < 300);
+  assert.throws(() => take.track(facts), /計算が途中で止まり/);
+});
+
+test('blames the speed only when the speed was to blame', async () => {
+  const device = new Device({ pace: 20 }), take = await device.record(6);
+  take.rows = take.rows.filter(({ time }) => time < 2000 || time > 4500);
+  assert.throws(() => take.track(facts), /計算が途中で止まり/);
+  take.queue.lost = 30;
+  assert.throws(() => take.track(facts), /計算が追いつきませんでした/);
+});
+
+test('a runtime that fails every time is replaced', async () => {
+  const device = new Device({ pace: 20 }), look = device.pool.detect, broken = device.pool.members[0];
+  device.pool.detect = async (image, one, searching) => {
+    if (one !== broken || device.now < 1000) return look(image, one, searching);
+    image.close();
+    throw new Error('memory access out of bounds');
+  };
+  const take = await device.record(4), { frames } = take.track(facts);
+  assert.equal(device.repairs, 1);
+  assert.ok(frames >= 117, `${frames} frames`);
+});
+
+test('says so when somebody else was there, and does not guess between two', async () => {
+  const other = size => Array.from({ length: JOINTS }, (_, j) => [480 + j, 180 + size * (7 * j - 67), 0.9]);
+  // The model itself returns only one person. The other is found by searching.
+  const make = (size, when = () => true) => new Device({ pace: 20, people: (time, searching) => searching && when(time) ? [body(), other(size)] : [body()] });
+  const track = async device => (await device.record(6)).track(facts);
+  assert.equal((await track(make(0.5, () => false))).note, '');
+  assert.match((await track(make(1.1))).note, /ほかの人も映っていました/);
+  assert.equal((await track(make(1.1, time => time < 1))).note, '', 'one sighting is no proof');
+  const alike = await make(2).record(6);
+  assert.throws(() => alike.track(facts), error => error instanceof TakeError && /どちらの動きか確かめられないため、送りませんでした/.test(error.message));
+  assert.match((await track(make(2, time => time < 2))).note, /ほかの人も映っていました/, 'somebody who walked past');
+});
+
+test('the athlete tells which end of the line of gravity is up', async () => {
+  const flipped = body().map(([x, y, c]) => [640 - x, 360 - y, c]), take = async people => new Device({ pace: 20, people: () => [people] }).record(3);
+  const upright = await take(body()), hanging = await take(flipped);
+  for (const plumb of [[0, 1, 0], [0, -1, 0]]) {
+    assert.deepEqual(upright.track({ ...facts, plumb }).up, [0, -1, 0]);
+    assert.deepEqual(hanging.track({ ...facts, plumb }).up, [0, 1, 0], 'the phone hangs upside down');
+    // A handstand looks the same. A phone that knows its sensor is not fooled.
+    assert.deepEqual(hanging.track({ ...facts, plumb, sign: -plumb[1] }).up, [0, -1, 0]);
+  }
 });

@@ -21,11 +21,15 @@ test('the capture page has no way to store or export a picture', () => {
 
 test('pictures are made in one place and requests leave from known places', () => {
   const having = pattern => [...sources].filter(([, text]) => pattern.test(text)).map(([name]) => name).sort();
-  assert.deepEqual(having(/drawImage|createImageBitmap|transferToImageBitmap/), ['capture-camera.js']);
-  // capture-api.js talks to the server; capture-pose.js reads the model file and tests the policy.
-  assert.deepEqual(having(/\bfetch\(/), ['capture-api.js', 'capture-pose.js']);
+  assert.deepEqual(having(/createImageBitmap|transferToImageBitmap/), ['capture-camera.js']);
+  // capture-pose.js paints over a person before it looks for others. That copy stays in its function.
+  assert.deepEqual(having(/drawImage|OffscreenCanvas\(/), ['capture-camera.js', 'capture-pose.js']);
+  // capture-api.js talks to the server, capture-files.js reads the files of the pose library, capture-pose.js tests the policy.
+  assert.deepEqual(having(/(?<!\.)\bfetch\(|scope\.fetch\(/), ['capture-api.js', 'capture-files.js', 'capture-pose.js']);
   assert.deepEqual(having(/postMessage\(/), ['capture-detector.js', 'capture-worker.js']);
-  assert.deepEqual([...sources.get('capture-pose.js').matchAll(/fetch\(([^)]*\)?)/g)].map(match => match[1]), ["'data:,')", "at(`pose_landmarker_${model}.task`)"]);
+  const asks = name => [...sources.get(name).matchAll(/(?:await|return) (?:scope\.)?fetch\(([^,)]*[,)])/g)].map(match => match[1]);
+  assert.deepEqual(asks('capture-pose.js'), ["'data:,"]);
+  assert.deepEqual(asks('capture-files.js'), ['at(name)']);
   for (const [name, text] of sources) assert.doesNotMatch(text, /https?:\/\/(?!www\.w3\.org\/2000\/svg)/, `${name} names another origin`);
 });
 

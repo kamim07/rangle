@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { angleBetween, GravitySensor, turning, upInImage } from '../src/capture-gravity.js';
+import { angleBetween, chooseUp, GravitySensor, pictureStands, turning, upInImage } from '../src/capture-gravity.js';
 
 const G = 9.81;
 // The direction of "up" in the axes of a device that is held upright, x right
@@ -39,6 +39,60 @@ test('says nothing when it cannot know', () => {
   assert.equal(upInImage(tremble([0, 0, 1]), 0), null, 'the phone lies on a table');
   assert.equal(upInImage(tremble([1, 0, 0]), 0), null, 'the picture is on its side');
   assert.equal(upInImage([], 0), null);
+});
+
+test('the athlete knows better which end is up than the upper half of the picture', () => {
+  const HEAD_UP = [0, -1], HEAD_DOWN = [0, 1], HEAD_RIGHT = [1, 0];
+  for (const sign of [1, -1]) {
+    // A phone that hangs upside down and whose screen does not turn.
+    const hanging = tremble([0, -sign, 0]);
+    close(upInImage(hanging, 0, HEAD_DOWN), [0, 1, 0]);
+    close(upInImage(hanging, 0, HEAD_UP), [0, -1, 0]);
+    // One on its side with a locked screen; without the athlete nobody could tell.
+    const lying = tremble([sign, 0, 0]);
+    close(upInImage(lying, 0, HEAD_RIGHT), [1, 0, 0]);
+    assert.equal(upInImage(lying, 0), null);
+    // Somebody who lies on the floor says nothing about the phone.
+    close(upInImage(tremble([0, sign, 0]), 0, HEAD_RIGHT), [0, -1, 0]);
+  }
+  assert.equal(chooseUp(null, HEAD_UP, 1), null);
+});
+
+test('says how the picture stands', () => {
+  const upright = [0.1, 0.98, -0.1], aside = [0.98, 0.1, 0.1], flat = [0.1, 0.2, 0.97], other = line => line.map(v => -v);
+  for (const line of [upright, other(upright)]) {
+    assert.equal(pictureStands(line), 'upright');
+    assert.equal(pictureStands(line, [0, -1]), 'upright');
+    assert.equal(pictureStands(line, [0.1, 0.99]), 'upside down');
+    assert.equal(pictureStands(line, [1, 0]), 'upright', 'somebody lies on the floor');
+  }
+  for (const line of [aside, other(aside)]) {
+    assert.equal(pictureStands(line), 'sideways', 'the sensor alone is enough');
+    assert.equal(pictureStands(line, [-1, 0]), 'sideways');
+    assert.equal(pictureStands(line, [0, -1]), 'upright', 'a browser that turned the picture by itself');
+  }
+  assert.equal(pictureStands(null), 'upright');
+  assert.equal(pictureStands(null, [1, 0.1]), 'sideways', 'without a sensor the athlete has to do');
+  assert.equal(pictureStands(null, [0, 1]), 'upside down');
+  assert.equal(pictureStands(flat), 'upright', 'it lies on a table and is not set up yet');
+  // A phone that knows its sensor sees through a handstand.
+  assert.equal(pictureStands(upright, [0, 1], -1), 'upright');
+  assert.equal(pictureStands(upright, [0, 1], 1), 'upside down');
+});
+
+test('learns from athletes who stand which end its sensor reports', () => {
+  for (const sign of [1, -1]) {
+    const sensor = new GravitySensor({}, () => 0), line = [0, -sign, 0];
+    assert.equal(sensor.sign, 0);
+    for (let i = 0; i < 5; i++) sensor.learn([0, -1], line);
+    assert.equal(sensor.sign, 0, 'not yet');
+    for (let i = 0; i < 10; i++) sensor.learn([0, -1], line);
+    for (let i = 0; i < 5; i++) sensor.learn([0, 1], line); // a handstand
+    sensor.learn(null, line);
+    sensor.learn([0, -1], null);
+    sensor.learn([1, 0], line);
+    assert.equal(sensor.sign, sign);
+  }
 });
 
 test('the result is a unit vector', () => {

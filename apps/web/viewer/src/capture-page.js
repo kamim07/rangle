@@ -1,6 +1,6 @@
 import { StaffLine } from './capture-api.js';
 import { DeviceRole } from './capture-device.js';
-import { $, readCode, say } from './capture-dom.js';
+import { $, keepClear, readCode, say } from './capture-dom.js';
 import { HostRole } from './capture-host.js';
 
 /**
@@ -11,6 +11,7 @@ import { HostRole } from './capture-host.js';
  * Browsers never send the part after "#" with a request.
  */
 const fragment = new URLSearchParams(location.hash.slice(1));
+keepClear($('status'));
 
 let host;
 

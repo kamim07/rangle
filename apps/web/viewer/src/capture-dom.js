@@ -7,13 +7,21 @@ export function make(tag, properties = {}, ...children) {
   return node;
 }
 
-/** Fills a definition list with pairs of name and value. */
-export function facts(list, rows) {
-  list.replaceChildren(...rows.flatMap(([name, value]) => [make('dt', { textContent: name }), make('dd', { textContent: value })]));
-}
-
 /** Changes text only when it differs, so that screen readers do not repeat it. */
 export function say(node, text) { if (node.textContent !== text) node.textContent = text; }
+
+/**
+ * Fills a definition list with pairs of name and value. As long as the names are
+ * the same, the lines stay: selected text and the place of a screen reader would
+ * be lost with them.
+ */
+export function facts(list, rows) {
+  const names = [...list.querySelectorAll('dt')].map(node => node.textContent);
+  if (names.length !== rows.length || rows.some(([name], i) => name !== names[i])) {
+    list.replaceChildren(...rows.flatMap(([name]) => [make('dt', { textContent: name }), make('dd')]));
+  }
+  list.querySelectorAll('dd').forEach((node, i) => say(node, rows[i][1]));
+}
 
 /** Moves on: shows a section and tells keyboard and screen reader users where it is. */
 export function reveal(section) {
@@ -21,6 +29,21 @@ export function reveal(section) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   section.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
   section.querySelector('h2')?.focus({ preventScroll: true });
+}
+
+/**
+ * Keeps the status line from covering what has the focus: browsers scroll it
+ * clear of the line when they know its height. A line that takes up much of the
+ * screen, as with large text, scrolls away instead.
+ */
+export function keepClear(line) {
+  const adjust = () => {
+    const height = line.textContent ? line.offsetHeight : 0, tall = height > innerHeight / 5;
+    line.toggleAttribute('data-tall', tall);
+    document.documentElement.style.scrollPaddingTop = tall ? '' : `${height + 8}px`;
+  };
+  new ResizeObserver(adjust).observe(line);
+  addEventListener('resize', adjust);
 }
 
 /** Asks before something that cannot be undone. Resolves to true or false. */
