@@ -55,6 +55,14 @@ docker run --rm -p 127.0.0.1:8080:8080 -e PORT=8080 rangle:demo
 
 `/demo/`で研究sampleを開く。外部HTTP(S)動画/sceneにはbuild引数`RANGLE_PREVIEW_URL`/`RANGLE_SCENE_URL`を使う。API modeでは使わない。[Flutter起動](../apps/web/README.md#apiを使わないデモ)
 
+## 動きリプレイを含むビルド
+
+```sh
+docker build --build-arg RANGLE_MOTION=true -t rangle:motion .
+```
+
+姿勢推定の部品とモデルを取得・照合して同梱し、団体メニューに「動きを記録」を出す。既定の`false`では同梱しない。サーバーは`-motion`で起動する。[機能と注意](motion-replay.md)
+
 ## imageと配信設定の対応
 
 | 記録するもの | 確認箇所 |

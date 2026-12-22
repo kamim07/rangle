@@ -23,8 +23,13 @@ runtimeには `datastore.databases.get` と `datastore.entities.{get,list,create
 | `sessions/{sha256_cookie}` | session・Timestamp型 `expires_at` |
 | `clips/{clip}/likes/{username}` | 利用者ごとのいいね |
 | `clips/{clip}/comments/{id}` | 投稿者・本文・日時 |
+| `motion_accounts/{account}/motion_takes/{take}` | [動きリプレイ](motion-replay.md)の記録1件。動き・リンク・助言を1文書に持ち、`expires_at` で失効 |
+| `motion_accounts/{account}/motion_tombstones/{take}` | 消した記録のID・日時・担当者ID。名前と内容は残さない |
+| `motion_keys/{sha256_token}` | リンクの鍵のハッシュと、対応する記録・リンク |
 
 件数はaggregationで取得する。`sessions.expires_at` はTTLとsingle-field index免除を設定する。TTLは非同期のためGoも期限を検証する。[TTL](https://docs.cloud.google.com/firestore/native/docs/ttl)
+
+動きリプレイの記録は消した時点で参照できなくなるが、このDBのPITR・backupには最大7日残る。復元できない削除が必要な試行は、専用DBを使う[試行環境](motion-replay.md#本番で動かす)で行う。`motion_takes` と `motion_keys` のTTL・index免除はその環境のIaCだけに定義してある。
 
 DBはAPI/provider/Terraformの削除保護を持ち、`community_enabled=false` / `application=null` では計画が止まる。機能停止と保持を分け、停止後も保存/TTL delete費用を見込む。named DB無料枠は仮定しない。[料金](https://cloud.google.com/firestore/pricing)。2026-11-10に追加したPITR・日次backupは[防御と復旧](security-hardening.md#firestore-の復旧)を参照する。
 

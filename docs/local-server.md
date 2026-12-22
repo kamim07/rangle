@@ -19,6 +19,8 @@ go run ./cmd/rangle-server \
 | `/health` | 起動確認 |
 | Ctrl+C | 処理中要求を最大5秒待ち停止 |
 
+[動きリプレイ](motion-replay.md#試す)だけを自分のPCで試すときは `-motion-demo` を付ける。ログインなしで使えるため、loopback以外では起動しない。
+
 内蔵デモは `RANGLE_DEMO=true` と `RANGLE_SCENE_URL` を指定してbuildする。既定はsame-origin API。scene不要なら `-scene-dir/-scene-id` を両方省く。
 
 UI rootは `index.html/landing.html` 必須で、通常Flutter buildに含まれる。静的UIは `/demo/` のみ。旧rootの `/main.dart.js`・`/viewer/*`・UI `/assets/*` は公開しない。catalog宣言のlocal動画（webm/mp4/m4v/ogv）がUI rootにある場合だけroot URLを維持する。API/manifest/版付きasset URLは維持する。
