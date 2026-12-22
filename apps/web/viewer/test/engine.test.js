@@ -129,5 +129,5 @@ test('everything the engine says by itself has words in both languages, and no o
   assert.ok(said.size >= 5, [...said].join());
   for (const reason of [...said, 'invalid_request']) assert.ok(ENGINE_REASONS[reason]?.ja && ENGINE_REASONS[reason].en, reason);
   for (const text of sources) assert.doesNotMatch(text, /https?:\/\//);
-  assert.deepEqual([...sources.join('').matchAll(/fetch\(([^,]*),/g)].map(m => m[1]), ["at('engine.wasm')"]);
+  assert.deepEqual([...sources.join('').matchAll(/fetch\((.*?)\);/g)].map(m => m[1]), ["at('engine.wasm')"]);
 });

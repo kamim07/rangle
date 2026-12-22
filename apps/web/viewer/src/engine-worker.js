@@ -7,7 +7,7 @@ const at = name => new URL(`./engine/${name}`, import.meta.url);
 const fail = (code, error) => ({ failure: { code, reason: code, message: String(error?.message ?? error) } });
 
 async function start() {
-  const response = await fetch(at('engine.wasm'), { credentials: 'omit' });
+  const response = await fetch(at('engine.wasm'));
   if (!response.ok) throw new Error(`engine.wasm answered ${response.status}`);
   await import('./engine/wasm_exec.js');
   const go = new globalThis.Go();
