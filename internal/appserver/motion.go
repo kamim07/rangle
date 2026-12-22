@@ -9,19 +9,21 @@ import (
 // motionPolicy allows the two motion pages to talk to this origin only. The
 // pose library tries to send usage reports to its maker about a minute after it
 // starts; connect-src 'self' is what stops them, so it must never be loosened.
+// A worker obeys the policy sent with its own script, not that of its page.
 const motionPolicy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data: blob:; " +
 	"media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 
 const posePrefix = "/demo/viewer/pose/"
 
-// motionHeaders completes the answer for the page that uses the camera, for the
-// page that is opened with a personal link, and for the pose library's files.
+// motionHeaders completes the answer for the page that uses the camera and its
+// worker, for the page that is opened with a personal link, and for the pose
+// library's files.
 func motionHeaders(header http.Header, url string) {
 	switch url {
 	case "/demo/capture.html":
 		header.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
 		fallthrough
-	case "/demo/motion.html":
+	case "/demo/motion.html", "/demo/viewer/capture-worker.js":
 		header.Set("Content-Security-Policy", motionPolicy)
 		header.Set("Referrer-Policy", "no-referrer")
 		return

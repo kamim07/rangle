@@ -16,7 +16,7 @@ func TestMotionPagesAndPoseFiles(t *testing.T) {
 		"capture.html": "<html>capture</html>", "motion.html": "<html>motion</html>", "delivery.html": "<html>delivery</html>",
 		"nested/capture.html": "<html>other</html>", "motion.html.txt": "text",
 		"viewer/pose/vision_bundle.mjs": "export {};", "viewer/pose/vision.wasm": "\x00asm\x01\x00\x00\x00", "viewer/pose/pose.task": "PK\x03\x04model",
-		"viewer/pose/runtime.js": "var a;", "viewer/pose/LICENSE": "license", "viewer/other.task": "PK\x03\x04model",
+		"viewer/capture-worker.js": "var w;", "viewer/capture.js": "var c;", "viewer/pose/runtime.js": "var a;", "viewer/pose/LICENSE": "license", "viewer/other.task": "PK\x03\x04model",
 	}
 	for name, data := range files {
 		write(t, filepath.Join(config.UIRoot, name), data)
@@ -33,6 +33,8 @@ func TestMotionPagesAndPoseFiles(t *testing.T) {
 	}{
 		{"/demo/capture.html", "text/html; charset=utf-8", policy, camera},
 		{"/demo/motion.html", "text/html; charset=utf-8", policy, ""},
+		{"/demo/viewer/capture-worker.js", "text/javascript; charset=utf-8", policy, ""},
+		{"/demo/viewer/capture.js", "text/javascript; charset=utf-8", "", ""},
 		{"/demo/viewer/pose/vision_bundle.mjs", "text/javascript; charset=utf-8", "", ""},
 		{"/demo/viewer/pose/vision.wasm", "application/wasm", "", ""},
 		{"/demo/viewer/pose/pose.task", "application/octet-stream", "", ""},
