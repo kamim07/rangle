@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// motionPolicy allows the two motion pages to talk to this origin only. The
+// motionPolicy allows the motion pages to talk to this origin only. The
 // pose library tries to send usage reports to its maker about a minute after it
 // starts; connect-src 'self' is what stops them, so it must never be loosened.
 // A worker obeys the policy sent with its own script, not that of its page.
@@ -17,12 +17,12 @@ const motionPolicy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; 
 // Folders with compiled programs: the pose library and the solver.
 var programFolders = []string{"/demo/viewer/pose/", "/demo/viewer/engine/"}
 
-// motionHeaders completes the answer for the page that uses the camera, for the
-// page that is opened with a personal link, for the workers of all these, and
-// for the files that they load.
+// motionHeaders completes the answer for the two pages that use the camera, for
+// the page that is opened with a personal link, for the workers of all these,
+// and for the files that they load.
 func motionHeaders(header http.Header, url string) {
 	switch url {
-	case "/demo/capture.html":
+	case "/demo/capture.html", "/demo/anywhere.html":
 		header.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
 		fallthrough
 	case "/demo/motion.html", "/demo/viewer/capture-worker.js", "/demo/viewer/engine-worker.js", "/demo/motion-offline.js":

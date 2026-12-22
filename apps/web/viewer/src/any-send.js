@@ -1,0 +1,104 @@
+import { fragmentOf, encodePack, lettersOf, LONG_LINK } from './any-pack.js';
+import { $, make, say } from './capture-dom.js';
+
+/**
+ * Handing over: a link with everything in it, or a file. This page sends
+ * nothing by itself. It asks another app of the device to do it, or puts the
+ * link on the clipboard and the file among the downloads.
+ */
+
+/** Formats of motion/export for one movement: CSV for tables, TRC for biomechanics, the others for 3D programs. */
+const FORMATS = ['bvh', 'vrma', 'glb', 'csv', 'trc'];
+
+const fileOf = (parts, name, type = 'application/octet-stream') => new File(parts, name, { type });
+const possible = file => { try { return !!navigator.canShare?.({ files: [file] }); } catch { return false; } };
+
+/** Puts a file among the downloads. */
+export function download(file) {
+  const address = URL.createObjectURL(file), link = make('a', { href: address, download: file.name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(address), 60_000);
+}
+
+/**
+ * Gives a file to another app, or to the downloads: "shared", "stored" or null
+ * when somebody changed their mind. Some browsers hand on only kinds of files
+ * that they know. text is the same content in letters, and a text file may go.
+ */
+export async function giveFile(bytes, name, text) {
+  const file = fileOf([bytes], name), written = fileOf([text], `${name}.txt`, 'text/plain'), shared = [file, written].find(possible);
+  if (shared) try {
+    await navigator.share({ files: [shared] });
+    return 'shared';
+  } catch (error) { if (error.name === 'AbortError') return null; }
+  download(file);
+  return 'stored';
+}
+/** The file of one phone. The name keeps the files of several phones apart. */
+export const giveTrack = bytes => giveFile(bytes, `rangle-${Math.random().toString(36).slice(2, 6)}.rgk`, `k=${lettersOf(bytes)}`);
+
+export class Sender {
+  /** engine writes the formats for other programs. onSent() is called when something was handed over. */
+  constructor({ speech, engine, onSent }) {
+    Object.assign(this, { speech, engine, onSent });
+    $('consent').addEventListener('change', () => this.allow());
+    $('send-link').addEventListener('click', () => { void this.share(); });
+    $('send-copy').addEventListener('click', () => { void this.copy(); });
+    $('send-file').addEventListener('click', () => { void this.file(); });
+    $('formats').append(...FORMATS.map(format => make('button', { type: 'button', textContent: format.toUpperCase(), onclick: () => { void this.export(format); } })));
+  }
+  /** movements is a list of files. Whoever agreed did so for these movements, so another one asks again. */
+  open(movements, marks) {
+    const same = this.movements?.length === movements.length && movements.every((bytes, i) => bytes === this.movements[i]);
+    Object.assign(this, { movements, marks });
+    if (!same) $('consent').checked = false;
+    this.link = `${location.origin}${location.pathname}#${fragmentOf(movements, marks)}`;
+    $('link').hidden = true;
+    $('link').value = this.link;
+    $('send-link').hidden = !navigator.share;
+    $('send-copy').classList.toggle('main', !navigator.share);
+    $('send-other').hidden = movements.length > 1;
+    say($('send-said'), '');
+    this.write();
+    this.allow();
+    $('send').showModal();
+  }
+  write() {
+    if (!this.link) return;
+    const long = this.link.length > LONG_LINK;
+    say($('send-size'), `${this.speech.say('send.size', { letters: this.link.length })}${long ? ` ${this.speech.say('send.long')}` : ''}`);
+    $('send-file').classList.toggle('main', long);
+  }
+  allow() { for (const button of $('send').querySelectorAll('button:not(#send-close)')) button.disabled = !$('consent').checked; }
+  tell(key) { say($('send-said'), key ? this.speech.say(key) : ''); }
+
+  async share() {
+    try {
+      await navigator.share({ text: this.speech.say('send.message'), url: this.link });
+      this.onSent();
+    } catch (error) { if (error.name !== 'AbortError') await this.copy(); }
+  }
+  async copy() {
+    try {
+      await navigator.clipboard.writeText(this.link);
+      this.tell('send.copied');
+      this.onSent();
+    } catch {
+      $('link').hidden = false;
+      $('link').select();
+      this.tell('send.byHand');
+    }
+  }
+  async file() {
+    const [first, second] = this.movements, one = !second && !this.marks.length;
+    const way = await giveFile(one ? first : encodePack(this.movements, this.marks), one ? 'rangle-movement.rgm' : 'rangle-movements.rgp', this.link);
+    if (way === 'stored') this.tell('send.stored');
+    if (way) this.onSent();
+  }
+  async export(format) {
+    try {
+      download(fileOf([await this.engine.export(this.movements[0], format)], `rangle-movement.${format}`));
+      this.tell('send.stored');
+    } catch (error) { say($('send-said'), this.speech.sorry(error)); }
+  }
+}

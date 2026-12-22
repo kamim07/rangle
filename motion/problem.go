@@ -97,7 +97,7 @@ var Reasons = map[string]Words{
 	"narrow_angle": {"", "カメラ同士の角度が小さく、奥行きの精度が下がっています",
 		"The cameras stand close together, so depth is less accurate."},
 	"mirror_exchanged": {"", "本人と鏡の像が逆の順で届いたため、入れ替えて計算しました",
-		"The person and the reflection came in the wrong order and were exchanged."},
+		"The person and the reflection came the other way round and were exchanged."},
 	"mirror_angle": {"", "鏡を見る角度が浅すぎるか正面に近すぎるため、奥行きの精度が下がっています",
 		"The phone looks along the mirror or straight at it, so depth is less accurate."},
 	"size_unknown": {"", "身長が未入力のため、大きさは目安です",

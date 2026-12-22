@@ -13,7 +13,7 @@ func TestMotionPagesAndPoseFiles(t *testing.T) {
 	config := fixture(t)
 	// A model starts like the ZIP archive it is; guessing would call it one.
 	files := map[string]string{
-		"capture.html": "<html>capture</html>", "motion.html": "<html>motion</html>", "delivery.html": "<html>delivery</html>",
+		"capture.html": "<html>capture</html>", "anywhere.html": "<html>anywhere</html>", "motion.html": "<html>motion</html>", "delivery.html": "<html>delivery</html>",
 		"nested/capture.html": "<html>other</html>", "motion.html.txt": "text",
 		"viewer/pose/vision_bundle.js": "export {};", "viewer/pose/vision.wasm": "\x00asm\x01\x00\x00\x00", "viewer/pose/pose.task": "PK\x03\x04model",
 		"viewer/capture-worker.js": "var w;", "viewer/engine-worker.js": "var e;", "viewer/engine.js": "var e;", "viewer/engine/engine.wasm": "\x00asm\x01\x00\x00\x00", "viewer/engine/wasm_exec.js": "var g;", "motion-offline.js": "var o;", "viewer/capture.js": "var c;", "viewer/pose/runtime.js": "var a;", "viewer/pose/LICENSE": "license", "viewer/other.task": "PK\x03\x04model",
@@ -32,6 +32,7 @@ func TestMotionPagesAndPoseFiles(t *testing.T) {
 		target, kind, policy, permissions string
 	}{
 		{"/demo/capture.html", "text/html; charset=utf-8", policy, camera},
+		{"/demo/anywhere.html", "text/html; charset=utf-8", policy, camera},
 		{"/demo/motion.html", "text/html; charset=utf-8", policy, ""},
 		{"/demo/viewer/capture-worker.js", "text/javascript; charset=utf-8", policy, ""},
 		{"/demo/viewer/engine-worker.js", "text/javascript; charset=utf-8", policy, ""},

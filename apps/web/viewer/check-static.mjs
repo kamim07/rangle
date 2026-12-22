@@ -138,7 +138,7 @@ try {
   const first = await solve(bare);
   expect('solves', first.size > 100, `${first.size} bytes, ${first.error} mm, ${first.ms} ms with loading`);
   if (withPose) expect('the pose worker refuses to run unconfined, as before', await pose(bare) === 'not_confined');
-  const replay = await visit(plain, '');
+  const replay = await visit(plain, 'motion.html');
   await replay.waitForSelector('canvas');
   expect('the replay page plays, and offers nothing to delete', await replay.isHidden('#stored'));
   await plain.close();
@@ -199,7 +199,7 @@ try {
   expect('the service worker is there', (await begin(two)) !== null);
   expect('solves', (await solve(two)).bytes === first.bytes);
   if (withPose) expect('the pose model runs', await pose(two) === 'open');
-  const again = await visit(context, '');
+  const again = await visit(context, 'motion.html');
   await again.waitForSelector('canvas');
   await again.waitForSelector('#stored:not([hidden])');
   expect('the replay page plays and says what is stored', true, await again.textContent('#stored-text'));

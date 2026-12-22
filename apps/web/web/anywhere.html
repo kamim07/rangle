@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>rangle</title>
+  <style>
+    :root{color-scheme:dark;font-family:system-ui,sans-serif;font-size:106.25%;background:#101010;color:#f7f7f2;line-height:1.5;overflow-wrap:anywhere;word-break:auto-phrase;--line:#2c2622;--edge:#8d837b;--quiet:#cfc8c1;--card:#181513;--hot:#ff6500}
+    *{box-sizing:border-box}[hidden]{display:none!important}
+    body{margin:0;min-height:100vh;min-height:100dvh;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+    header{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;overflow-wrap:normal;padding:6px 16px;border-bottom:1px solid var(--line);min-height:60px}
+    header strong{font-size:1.125rem}header label{margin-inline-start:auto}
+    main{max-width:1200px;margin:0 auto;padding:16px 16px 56px}
+    h1{font-size:1.5rem;line-height:1.25;margin:0 0 8px}h2{font-size:1.25rem;line-height:1.3;margin:0 0 10px}h3{font-size:1.0625rem;margin:0 0 6px}p{margin:0 0 10px}:is(h1,h2,h3):focus{outline:none}
+    .quiet{color:var(--quiet);font-size:.9375rem}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}.card>:last-child{margin-bottom:0}
+    .screen{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.narrow{max-width:620px;margin:0 auto}
+    button,select,input:not([type=checkbox]),textarea{font:inherit;color:inherit;background:#25201d;border:1px solid var(--edge);border-radius:12px;padding:10px 16px;min-height:48px;max-width:100%}
+    button{cursor:pointer;display:inline-flex;gap:10px;align-items:center;justify-content:center;text-align:center}button:disabled{opacity:.45;cursor:default}
+    .main{background:var(--hot);border-color:var(--hot);color:#101010;font-weight:700;min-height:60px;font-size:1.125rem}
+    .bare{background:none;border-color:transparent;padding-inline:10px;min-width:48px}
+    :is(button,select,input,textarea,a,summary):focus-visible,label:has(:focus-visible){outline:3px solid #fff;outline-offset:2px}label :focus-visible{outline:none}
+    .sign{width:1.5em;height:1.5em;flex:none}[dir=rtl] #back .sign{transform:scaleX(-1)}
+    .row{display:flex;flex-wrap:wrap;gap:10px}.row>*{flex:1 1 auto}.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+    input[type=checkbox]{width:28px;height:28px;margin:0;accent-color:var(--hot);flex:none}
+    .tick{display:flex;gap:12px;align-items:center;padding:10px 12px;border:2px solid var(--edge);border-radius:12px;cursor:pointer;font-weight:600}
+    label.field{display:grid;gap:4px;justify-items:start}label.field>:last-child{width:100%}
+    ul,ol{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:10px}:is(ul,ol):empty{display:none}
+    details>summary{cursor:pointer;list-style:none;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:600}summary::before{content:"";border:6px solid transparent;border-inline-start-color:currentColor;border-inline-end:0}[open]>summary::before{transform:rotate(90deg)}[dir=rtl] [open]>summary::before{transform:rotate(-90deg)}
+    dl{display:grid;grid-template-columns:fit-content(60%) 1fr;gap:6px 14px;margin:0 0 10px}dt{color:var(--quiet)}dd{margin:0}
+    progress{width:100%;height:14px;accent-color:var(--hot)}@media (prefers-reduced-motion:reduce){progress:indeterminate{visibility:hidden}}
+    dialog{background:var(--card);color:inherit;border:1px solid var(--edge);border-radius:16px;padding:18px;width:min(560px,calc(100vw - 20px));max-height:calc(100dvh - 20px)}dialog::backdrop{background:#000b}dialog>form{display:grid;gap:12px}dialog p{margin:0}
+    #sorry{border:2px solid var(--hot);margin-bottom:16px}#said:empty{display:none}
+    #said{position:fixed;inset-inline:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:5;max-width:560px;margin:0 auto;background:#f7f7f2;color:#101010;font-weight:600;border-radius:12px;padding:12px 16px;box-shadow:0 4px 24px #000}
+    #late{padding:16px;animation:late 5s step-end}@keyframes late{from{visibility:hidden}}
+    /* start */
+    #hero{height:clamp(200px,33vh,420px);background:none}
+    .choice{justify-content:flex-start;text-align:start;gap:14px;min-height:72px;padding:12px 18px}.choice .sign{width:2em;height:2em}.choice b,.choice small{display:block}.choice small{font-weight:400;font-size:.875rem}
+    .kept{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}.kept button:first-child{justify-content:flex-start;text-align:start;padding:8px 12px}.kept small{display:block;color:var(--quiet)}
+    .thumb{width:3.5rem;height:3.5rem;flex:none}
+    @media (min-width:900px),(min-width:640px) and (max-height:559.9px){#start{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start;gap:24px}#hero{height:min(66vh,560px)}}
+    /* how to record */
+    .drawing{display:block;width:100%;max-height:44vh;background:#101010;border-radius:10px;margin-bottom:12px}
+    #how-example{margin:0;align-items:center;gap:14px}#how-example>*{flex:none}
+    .ways{display:grid;gap:16px}.ways .card>button{width:100%}@media (min-width:760px){.ways{grid-template-columns:1fr 1fr}.ways .card{display:grid;grid-template-rows:auto auto 1fr auto}}
+    /* camera */
+    #view{position:relative;background:#000;border-radius:14px;overflow:hidden;width:100%;aspect-ratio:4/3;max-height:min(56dvh,640px);container-type:size;box-shadow:0 0 0 1px var(--line)}
+    #view video,#view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#camera[data-phase=recording] #view{box-shadow:0 0 0 6px #f22}
+    #big{position:absolute;inset:0;display:grid;place-items:center;font-size:52cqmin;line-height:1;font-weight:800;font-variant-numeric:tabular-nums;text-shadow:0 0 24px #000,0 0 6px #000;pointer-events:none}
+    #chips{display:flex;gap:8px;flex-wrap:wrap}
+    .chip{display:flex;gap:6px;align-items:center;background:#101010e0;border:2px solid var(--body);color:var(--body);border-radius:999px;padding:3px 12px;font-weight:700;font-size:.9375rem}#chip-mirror{border-style:dashed}.chip .state{display:flex;color:#fff}
+    #advice{font-size:1.25rem;font-weight:700;margin:0;min-height:1.5em}#advice[data-good]{color:#8fe3a5}
+    #settings{display:grid;grid-template-columns:1fr 1fr;gap:10px}#settings:has([hidden]){grid-template-columns:1fr}
+    #plan-time{font-size:2.5rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1;margin:0}
+    #go,#plan,#halt{width:100%;min-height:72px;font-size:1.375rem}
+    @media (orientation:landscape) and (min-width:560px){#camera{grid-template-columns:minmax(0,1fr) minmax(240px,34%);align-items:start}#view{max-height:calc(100dvh - 24px);position:sticky;top:12px}}
+    /* one movement and two */
+    #one,#pair{gap:12px}.figure{background:#101010;border-radius:14px;border:1px solid var(--line);height:min(58svh,560px);min-height:300px;overflow:hidden}
+    .found{width:100%;justify-content:flex-start;text-align:start;display:grid;gap:2px;justify-items:start}.found small{color:var(--quiet)}.found[aria-pressed=true]{border-color:#ffe04a;box-shadow:inset 0 0 0 1px #ffe04a}.found b{font-size:1.0625rem}
+    .marked{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}.number{display:inline-grid;place-items:center;min-width:1.7em;height:1.7em;border-radius:50%;background:#b79cff;color:#101010;font-weight:800;margin-inline-end:8px}
+    /* Marks come first when there are any; the form for a new one comes after what was found. */
+    #pair-marks[data-empty]{order:1}#pair-marks[data-empty]~:is(button,.row,details){order:2}
+    @media (max-width:899.9px) and (min-height:560px){#pair .figure{position:sticky;top:0;z-index:2;height:min(46svh,420px)}}
+    @media (min-width:900px),(min-width:640px) and (max-height:559.9px){#one,#pair{grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr);align-items:start}#one>h1,#pair>h1{grid-column:1/-1;margin:0}#one .figure,#pair .figure{position:sticky;top:12px;height:calc(100dvh - 150px);max-height:760px}}
+    /* A phone held sideways: the figure gets the whole height under the bar at the top. */
+    @media (max-height:559.9px) and (min-width:640px){header{min-height:0;padding-block:4px}main{padding-top:8px}#one>h1,#pair>h1{font-size:1.125rem;grid-column:2;grid-row:1}#one .figure,#pair .figure{grid-column:1;grid-row:1/span 2;top:8px;height:calc(100dvh - 74px);min-height:240px}#one>.stack,#pair>.stack{grid-column:2;grid-row:2}}
+    .slot{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:center}.slot .thumb,.slot .blank{width:5rem;height:5rem;grid-row:span 2}.blank{border:2px dashed var(--edge);border-radius:12px}.slot .row{grid-column:1/-1}.slot~p{margin:14px 0 0}
+    .shelf{display:flex;gap:8px;overflow-x:auto;padding:4px}.shelf button{padding:6px;flex:none}
+    @media (min-width:760px){.slots{display:grid;grid-template-columns:1fr 1fr;gap:16px}}
+    #link{width:100%;font-size:.8125rem}
+    @media (forced-colors:active){.main,#said{border:2px solid ButtonText}.found[aria-pressed=true]{outline:3px solid Highlight}.drawing,.thumb,.chip,.number{forced-color-adjust:none}.chip{background:#101010}#sorry{border-color:Highlight}}
+  </style>
+</head>
+<body>
+  <header>
+    <button id="back" class="bare" type="button" hidden></button>
+    <strong>rangle</strong>
+    <label><select id="language" data-label="app.language"></select></label>
+  </header>
+  <main id="main" hidden>
+    <div id="sorry" class="card" role="alert" hidden><h2 data-t="trouble.title"></h2><p id="sorry-text"></p><button id="sorry-close" type="button" data-t="app.close"></button></div>
+
+    <section id="start" class="screen" hidden>
+      <div><div id="hero"></div><p class="quiet" data-t="start.sample"></p></div>
+      <div class="stack">
+        <h1 data-t="app.title" tabindex="-1"></h1>
+        <p data-t="start.lead"></p>
+        <button id="to-how" class="main choice" type="button" data-sign="record"><span><b data-t="start.record"></b><small data-t="start.record.hint"></small></span></button>
+        <button id="to-open" class="choice" type="button" data-sign="open"><b data-t="start.open"></b></button>
+        <button id="to-choose" class="choice" type="button" data-sign="compare"><b data-t="start.compare"></b></button>
+        <p class="quiet" data-t="start.private"></p>
+        <section id="saved" class="card" hidden><h2 data-t="saved.title"></h2><ul id="saved-list"></ul></section>
+        <section id="stored" class="card" hidden><h2 data-t="stored.title"></h2><p id="stored-text"></p><progress id="stored-progress" hidden></progress>
+          <div class="row"><button id="keep" type="button" data-t="stored.keep" hidden></button><button id="drop" type="button" data-t="stored.drop" hidden></button><button id="drop-all" class="bare" type="button" data-t="stored.dropAll"></button></div></section>
+      </div>
+    </section>
+
+    <section id="how" class="screen" hidden>
+      <h1 data-t="how.title" tabindex="-1"></h1>
+      <p id="how-example" class="card row" hidden></p>
+      <div class="ways">
+        <div class="card"><h2 data-t="how.mirror"></h2><div id="draw-mirror"></div><div><p id="how-phone"></p><p id="how-person"></p></div><button id="film-mirror" class="main" type="button" data-t="how.mirror.go"></button></div>
+        <div class="card"><h2 data-t="how.phones"></h2><div id="draw-phones"></div><div><p data-t="how.phones.place"></p><p data-t="how.phones.then"></p></div>
+          <div class="stack"><button id="film-alone" class="main" type="button" data-t="how.phones.film"></button><button id="to-gather" type="button" data-t="how.phones.gather"></button></div></div>
+      </div>
+    </section>
+
+    <section id="camera" class="screen" hidden>
+      <div id="view"><video id="video" muted playsinline></video><canvas id="joints"></canvas>
+        <div id="big" role="timer"></div></div>
+      <div class="stack">
+        <div id="chips"><span id="chip-person" class="chip"><span class="mark"></span><span data-t="live.person"></span><span class="state"></span></span><span id="chip-mirror" class="chip"><span class="mark"></span><span data-t="live.mirror"></span><span class="state"></span></span></div>
+        <p id="advice" role="status"></p>
+        <div id="opening" class="stack"><p id="opening-text"></p><progress id="opening-progress"></progress></div>
+        <div id="controls" class="stack" hidden>
+          <div id="settings"><label class="field" id="delay-field"><span data-t="live.delay"></span><select id="delay"></select></label><label class="field"><span data-t="live.length"></span><select id="length"></select></label></div>
+          <button id="go" class="main" type="button" data-t="live.go"></button>
+          <button id="plan" class="main" type="button" data-t="live.plan"></button>
+          <p id="tones" class="quiet" data-t="live.tones"></p>
+          <p id="jump" data-t="live.jump"></p>
+          <button id="height-change" class="bare" type="button"></button>
+        </div>
+        <div id="running" class="stack" hidden>
+          <p id="running-text" role="status"></p>
+          <div id="planned" class="stack" hidden><p id="plan-time"></p><p class="quiet" data-t="live.clock"></p><button id="later" type="button" data-t="live.later"></button></div>
+          <button id="halt" type="button" data-t="live.stop"></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="track" class="screen narrow" hidden>
+      <div class="card stack"><h1 data-t="track.title" tabindex="-1"></h1><p data-t="track.text"></p>
+        <button id="track-share" class="main" type="button" data-sign="send"><span data-t="track.share"></span></button>
+        <button id="track-keep" type="button" data-t="track.keep"></button><button id="track-again" type="button" data-t="view.again"></button></div>
+    </section>
+
+    <section id="gather" class="screen narrow" hidden>
+      <div class="card stack"><h1 data-t="gather.title" tabindex="-1"></h1><p data-t="gather.text"></p><ul id="gather-list"></ul>
+        <button id="gather-add" type="button" data-sign="open"><span data-t="gather.add"></span></button><input id="gather-files" type="file" multiple hidden>
+        <button id="gather-go" class="main" type="button" data-t="gather.go" disabled></button></div>
+    </section>
+
+    <section id="open" class="screen narrow" hidden>
+      <div class="card stack"><h1 data-t="open.title" tabindex="-1"></h1>
+        <button id="open-file" class="main" type="button" data-sign="open"><span data-t="open.file"></span></button><input id="open-files" type="file" hidden>
+        <form id="paste" class="stack"><label class="field"><span data-t="open.paste"></span><textarea id="paste-text" rows="3" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></label><button data-t="open.go"></button></form></div>
+    </section>
+
+    <section id="choose" class="screen" hidden>
+      <h1 data-t="pair.choose" tabindex="-1"></h1>
+      <div class="slots stack"><div id="slot-example" class="card"></div><div id="slot-attempt" class="card"></div></div>
+      <button id="choose-go" class="main" type="button" data-t="pair.go" disabled></button>
+    </section>
+
+    <section id="one" class="screen" hidden>
+      <h1 id="one-title" tabindex="-1"></h1>
+      <div id="one-player" class="figure"></div>
+      <div class="stack">
+        <p id="one-unknown" class="quiet" data-t="view.unknown"></p>
+        <ul id="one-notes"></ul>
+        <button id="one-with" class="main" type="button" data-sign="compare"><span data-t="view.with"></span></button>
+        <button id="one-try" class="main" type="button" data-sign="record"><span data-t="view.try"></span></button>
+        <div class="row"><button id="one-send" type="button" data-sign="send"><span data-t="view.send"></span></button><button id="one-save" type="button" data-sign="save"><span data-t="view.save"></span></button>
+          <button id="one-example" type="button" data-sign="person"><span data-t="view.example"></span></button><button id="one-again" type="button" data-sign="again"><span data-t="view.again"></span></button></div>
+        <div id="one-marks" class="card"></div>
+        <details class="card"><summary data-t="app.details"></summary><dl id="one-facts"></dl><p id="one-body"></p><p data-t="facts.guess"></p><p class="one-history" data-t="send.history"></p></details>
+      </div>
+    </section>
+
+    <section id="pair" class="screen" hidden>
+      <h1 data-t="pair.title" tabindex="-1"></h1>
+      <div id="pair-player" class="figure"></div>
+      <div class="stack">
+        <div id="pair-refused" class="card" role="alert" hidden><h2 data-t="pair.refused"></h2><p id="pair-why"></p><div class="row"><button id="see-example" type="button" data-t="pair.example"></button><button id="see-attempt" type="button" data-t="pair.attempt"></button></div></div>
+        <div id="pair-marks" class="card"></div>
+        <div id="pair-found" class="card"><h2 data-t="pair.found"></h2><p id="pair-none" data-t="pair.none"></p><ol id="pair-list"></ol><button id="pair-whole" type="button" data-t="pair.whole" hidden></button><p class="quiet" id="pair-judge" data-t="pair.judge"></p></div>
+        <div id="pair-tempo" class="card"><h2 data-t="pair.tempo"></h2><ol id="tempo-list"></ol></div>
+        <ul id="pair-notes"></ul>
+        <button id="pair-send" class="main" type="button" data-sign="send"><span id="pair-send-text"></span></button>
+        <div class="row"><button id="pair-save" type="button" data-sign="save"><span data-t="view.save"></span></button><button id="pair-again" type="button" data-sign="again"><span data-t="view.again"></span></button></div>
+        <details class="card"><summary data-t="app.details"></summary><p id="pair-unseen"></p><p data-t="facts.guess"></p><p class="one-history" data-t="send.history"></p></details>
+      </div>
+    </section>
+
+    <section id="working" class="screen narrow" hidden><div class="card stack"><h2 id="working-text" role="status"></h2><progress id="working-progress"></progress><p class="quiet" data-t="calc.stay"></p><button id="working-stop" type="button" data-t="app.cancel"></button></div></section>
+  </main>
+  <p id="said" role="status"></p>
+
+  <dialog id="ask"><form method="dialog"><p id="ask-text"></p><div class="row"><button id="ask-no" value="no" data-t="app.cancel"></button><button id="ask-yes" value="yes" class="main"></button></div></form></dialog>
+  <dialog id="height"><form><h2><label for="height-field" data-t="height.title"></label></h2><p class="row" dir="ltr"><input id="height-field" type="text" inputmode="numeric" size="4" maxlength="5" autocomplete="off" required aria-describedby="height-why height-wrong"><span data-t="height.unit" style="align-self:center"></span></p>
+    <p id="height-wrong" role="alert"></p><p id="height-why" class="quiet" data-t="height.why"></p><div class="row"><button id="height-no" type="button" data-t="app.cancel"></button><button class="main" data-t="height.next"></button></div></form></dialog>
+  <dialog id="send"><form method="dialog"><h2 data-t="send.title"></h2><p data-t="send.warn"></p><label class="tick"><input id="consent" type="checkbox"><span data-t="send.consent"></span></label>
+    <button id="send-link" type="button" class="main" data-sign="send"><span data-t="send.link"></span></button>
+    <div class="row"><button id="send-copy" type="button" data-t="send.copy"></button><button id="send-file" type="button" data-t="send.file"></button></div>
+    <input id="link" readonly dir="ltr" data-label="send.copy" hidden><p id="send-said" role="status"></p><p id="send-size" class="quiet"></p><p class="quiet" data-t="send.inside"></p>
+    <details id="send-other"><summary data-t="send.other"></summary><div id="formats" class="row"></div></details>
+    <button id="send-close" data-t="app.close"></button></form></dialog>
+  <p id="late">表示されないときは、ページを読み込み直してください。 / If nothing appears, load the page again.</p>
+  <noscript><p style="padding:16px">JavaScript が必要です。 / JavaScript is needed.</p></noscript>
+  <script type="module" src="./viewer/any.js"></script>
+</body>
+</html>

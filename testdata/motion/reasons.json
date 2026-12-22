@@ -39,7 +39,7 @@
   },
   "mirror_exchanged": {
     "ja": "本人と鏡の像が逆の順で届いたため、入れ替えて計算しました",
-    "en": "The person and the reflection came in the wrong order and were exchanged."
+    "en": "The person and the reflection came the other way round and were exchanged."
   },
   "mirror_order": {
     "code": "geometry_not_found",
