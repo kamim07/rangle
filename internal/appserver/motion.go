@@ -3,6 +3,7 @@ package appserver
 import (
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -13,22 +14,23 @@ import (
 const motionPolicy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data: blob:; " +
 	"media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 
-const posePrefix = "/demo/viewer/pose/"
+// Folders with compiled programs: the pose library and the solver.
+var programFolders = []string{"/demo/viewer/pose/", "/demo/viewer/engine/"}
 
-// motionHeaders completes the answer for the page that uses the camera and its
-// worker, for the page that is opened with a personal link, and for the pose
-// library's files.
+// motionHeaders completes the answer for the page that uses the camera, for the
+// page that is opened with a personal link, for the workers of both, and for the
+// files that these load.
 func motionHeaders(header http.Header, url string) {
 	switch url {
 	case "/demo/capture.html":
 		header.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
 		fallthrough
-	case "/demo/motion.html", "/demo/viewer/capture-worker.js":
+	case "/demo/motion.html", "/demo/viewer/capture-worker.js", "/demo/viewer/engine-worker.js":
 		header.Set("Content-Security-Policy", motionPolicy)
 		header.Set("Referrer-Policy", "no-referrer")
 		return
 	}
-	if !strings.HasPrefix(url, posePrefix) {
+	if !slices.ContainsFunc(programFolders, func(folder string) bool { return strings.HasPrefix(url, folder) }) {
 		return
 	}
 	// Browsers check these types before they run a module or compile while
