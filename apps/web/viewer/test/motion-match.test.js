@@ -100,6 +100,14 @@ test('nobody points at a joint that was not seen, and a guess is called one', ()
   assert.equal(gap(), null);
 });
 
+test('what only the teacher does is played at its own speed', () => {
+  // Forty frames that the learner leaves out, and five of a short wait.
+  const list = [...Array.from({ length: 11 }, (_, i) => [i, i]), ...Array.from({ length: 40 }, (_, i) => [11 + i, 10]), ...Array.from({ length: 11 }, (_, i) => [51 + i, 11 + i]), ...Array.from({ length: 5 }, (_, i) => [62 + i, 21])];
+  const { at } = new Match(teacher, learner, list);
+  assert.ok(Math.abs(at[45] - at[15] - 1) < 0.01, `a second of the teacher took ${at[45] - at[15]} s`);
+  assert.ok(at.at(-1) - at.at(-4) < 0.1, 'nobody waits for a moment that is over soon');
+});
+
 test('a list that is no list of moments is refused, and odd ones that are can be played', () => {
   for (const list of [[], [[0, 0], [2, 1], [1, 2]], [[0, 0], [1, 5], [2, 4]], [[0, 0], [teacher.frames, 3]], [[0, -1]], [[0.5, 1]], [[0, NaN]]]) assert.throws(() => new Match(teacher, learner, list), RangeError, JSON.stringify(list));
   // The learner stands still while the teacher goes on; then both pause; then only one moment.

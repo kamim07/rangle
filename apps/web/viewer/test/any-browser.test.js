@@ -253,6 +253,35 @@ test('what is saved stays, is listed, and can be deleted', options, async () => 
   await leave(page);
 });
 
+test('what only one of the two does, the pace, and what the comparison is silent about are shown', options, async () => {
+  const found = JSON.parse(await readFile(new URL('any/comparison.json', import.meta.url)));
+  const limits = found.limits.map(limit => /elbow|hand/.test(limit.joint) ? { ...limit, percent: 23 } : limit);
+  /** The page with what the solver is made to answer. */
+  const compare = async change => {
+    const page = await visit();
+    await page.context().route('**/comparison.json', route => route.fulfill({ json: { ...found, findings: [], tempo: [], limits, notes: [], ...change } }));
+    await page.goto(`${site.home}?#${fragmentOf([example, attempt])}`);
+    await shown(page, 'pair');
+    return page;
+  };
+  let page = await compare({ pace: { percent: -40, limit: 5 }, only: [{ teacher: [20, 60], learner: [20, 20] }], notes: ['joints_unseen', 'ends_unseen'] });
+  assert.match(await page.textContent('#only-list'), /0\.7\ss to 2\.0\ss.*Only in the example, for 1\.3\ss/);
+  assert.match(await page.textContent('#pair-pace'), /All of it is 40% slower/);
+  assert.ok(await page.isHidden('#pair-parts'));
+  assert.match(await page.textContent('#pair-none'), /^Where both did the same, no difference/);
+  assert.match(await page.innerText('#pair-found'), /Compared for less than half of the time: Left elbow \(23%\) and Right elbow \(23%\)/);
+  assert.match(await page.textContent('#pair-unseen'), /Left hand and Right hand/);
+  await page.click('#only-list button');
+  assert.equal(await page.getAttribute('#only-list button', 'aria-pressed'), 'true');
+  await leave(page);
+  page = await compare({ notes: ['little_compared', 'body_unseen'] });
+  assert.doesNotMatch(await page.innerText('#pair-found'), /No difference|no difference/);
+  assert.match(await page.textContent('#pair-none'), /Too little of the body was measured/);
+  assert.match(await page.textContent('#pair-notes'), /was not seen for a part of the time/);
+  assert.deepEqual(await page.$$eval('#pair-only,#pair-tempo', cards => cards.map(({ hidden }) => hidden)), [true, true]);
+  await leave(page);
+});
+
 test('strange links and files do no harm', options, async () => {
   const text = '<img src=x onerror="globalThis.hurt=1">\u202egnp.exe';
   const page = await visit(fragmentOf([example, attempt], [{ joint: 5, frame: 3, text }]));

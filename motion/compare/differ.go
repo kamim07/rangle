@@ -18,6 +18,7 @@ type series struct {
 	value          []vec   // learner minus teacher; what is not a direction uses the first entry
 	known          []bool
 	speed          []float64 // of the faster of the two, metres per second
+	loose          []float64 // by how much the limit grows at each instant, nil for not at all
 }
 
 // How large a difference has to be before it can be told from an error. The
@@ -25,31 +26,34 @@ type series struct {
 // performance as seen by other phones, so that every difference in them is an
 // error (docs/motion-compare.md, go test -compare.dancers).
 const (
-	quickly = 0.5   // power by which a longer window lowers the limit of a height
-	slowly  = 0.35  // and of everything else, whose errors last longer
-	fast    = 5.0   // metres per second at which the limit doubles
-	usual   = 0.045 // claimed error for which the table holds
-	finest  = 0.040 // below this a claim says nothing about the largest errors
-	broken  = 4.0   // growth of the limit when a joint was not measured at all around
-	around  = 0.25  // seconds before and after a window that count for it
-	covered = 0.7   // share of a window in which a joint has to be measured
-	nearby  = 2.0   // seconds before and after from which the floor is taken
+	quickly     = 0.5   // power by which a longer window lowers the limit of a height
+	slowly      = 0.35  // and of everything else, whose errors last longer
+	fast        = 5.0   // metres per second at which the limit doubles
+	usual       = 0.045 // metres of claimed error up to which the table holds
+	enoughTime  = 10.0  // seconds of matched movement up to which it holds
+	lengthening = 0.25  // power by which longer recordings raise the limit
+	broken      = 4.0   // growth of the limit when a joint was not measured at all around
+	around      = 0.25  // seconds before and after a window that count for it
+	covered     = 0.7   // share of a window in which a joint has to be measured
+	nearby      = 2.0   // seconds before and after from which the floor is taken
+	standing    = 0.25  // metres above the floor of its own recording that a foot may be to stand on it
 )
 
 var windows = [...]float64{0.3, 0.6, 1.2} // seconds over which a difference is averaged
 
 // base are the limits for a joint that both saw without a break and that hardly
-// moves, over the shortest window: metres and degrees. Hands and feet, head and
-// nose were hardly ever measured in those recordings. They take the limits of
-// wrist, ankle and shoulder, enlarged as far as the errors of artificial athletes
-// and of a laboratory recording are larger there.
+// moves, over the shortest window: metres, and degrees for a bend of 45. Every one
+// is passed by about the same share of comparisons. Hands and feet, head and nose
+// were hardly ever measured in those recordings. They take the limits of wrist,
+// ankle and shoulder, enlarged as far as the errors of artificial athletes and of a
+// laboratory recording are larger there.
 type base struct{ height, place, degrees float64 }
 
 var limits = map[string]base{
-	"head": {0.12, 0.275, 0}, "nose": {0.20, 0.275, 0}, "shoulder": {0.10, 0.22, 0},
-	"elbow": {0.09, 0.27, 56}, "wrist": {0.105, 0.34, 0}, "hand": {0.13, 0.34, 0},
-	"knee": {0.125, 0.24, 27}, "ankle": {0.12, 0.22, 0}, "heel": {0.12, 0.24, 0}, "toe": {0.12, 0.24, 0},
-	"hips": {0.09, 0.165, 36},
+	"head": {0.12, 0.29, 0}, "nose": {0.20, 0.29, 0}, "shoulder": {0.092, 0.23, 0},
+	"elbow": {0.08, 0.30, 64}, "wrist": {0.113, 0.33, 0}, "hand": {0.14, 0.34, 0},
+	"knee": {0.134, 0.253, 28}, "ankle": {0.132, 0.275, 0}, "heel": {0.132, 0.30, 0}, "toe": {0.132, 0.30, 0},
+	"hips": {0.096, 0.172, 28},
 }
 
 // No smaller difference is shown however long it lasts. This is a margin, not a
@@ -68,7 +72,7 @@ const (
 func differences(found []match) []series {
 	n := len(found)
 	dt := found[1].at - found[0].at
-	floor := floorGaps(found, dt)
+	floor, level := floorGaps(found, dt)
 	heading := headings(found, dt)
 	// Where a wait begins and ends is only known to a step.
 	settled := slices.Repeat([]bool{true}, n)
@@ -80,6 +84,7 @@ func differences(found []match) []series {
 			}
 		}
 	}
+	whole := speeds(found, func(p *pose) (vec, bool) { return p.hips, p.here() })
 	var all []series
 	add := func(joint, measure, limb string, limit, least float64, speed []float64, value func(m *match, i int) (vec, bool)) {
 		s := series{joint: joint, measure: measure, limb: limb, limit: limit, least: least, settling: slowly, value: make([]vec, n), known: make([]bool, n), speed: speed}
@@ -109,37 +114,46 @@ func differences(found []match) []series {
 			out = -1
 		}
 		leg := j >= motion.LeftKnee
-		limit, speed := limits[part], speeds(found, j)
-		add(name, "height", limb, limit.height, leastPlace, speed, func(m *match, i int) (vec, bool) {
+		limit, speed := limits[part], speeds(found, func(p *pose) (vec, bool) { return p.at[j], p.state[j] != motion.Missing })
+		upwards := speed
+		if leg { // whose height is not measured from the hips, so it moves with them
+			upwards = make([]float64, n)
+			for i := range upwards {
+				upwards[i] = max(speed[i], whole[i])
+			}
+		}
+		add(name, "height", limb, limit.height, leastPlace, upwards, func(m *match, i int) (vec, bool) {
 			gap := m.b.at[j][2] - m.a.at[j][2]
 			if leg {
 				gap += m.b.hips[2] - m.a.hips[2] - floor[i]
 			}
-			return vec{gap}, both(&m.a, &m.b, j)
+			return vec{gap}, both(&m.a, &m.b, j) && (level || !leg)
 		})
 		add(name, "place", limb, limit.place, leastPlace, speed, func(m *match, i int) (vec, bool) {
 			gap := m.b.at[j].sub(m.a.at[j]).turned(-heading[i][0], heading[i][1])
 			return vec{gap[0], out * gap[1]}, both(&m.a, &m.b, j)
 		})
 		if limit.degrees > 0 {
-			add(name, "bend", limb, limit.degrees, leastBend, speeds(found, j+2), func(m *match, _ int) (vec, bool) {
-				upper := j - 2
-				return vec{bend(&m.b, j) - bend(&m.a, j)}, both(&m.a, &m.b, upper) && both(&m.a, &m.b, j) && both(&m.a, &m.b, j+2)
+			loose := make([]float64, n)
+			add(name, "bend", limb, limit.degrees, leastBend, speeds(found, func(p *pose) (vec, bool) { return p.at[j+2], p.state[j+2] != motion.Missing }), func(m *match, i int) (vec, bool) {
+				upper, a, b := j-2, bend(&m.a, j), bend(&m.b, j)
+				loose[i] = looseness(a, b)
+				return vec{b - a}, both(&m.a, &m.b, upper) && both(&m.a, &m.b, j) && both(&m.a, &m.b, j+2)
 			})
+			all[len(all)-1].loose = loose
 		}
 	}
-	still := make([]float64, n)
 	hips := func(m *match) bool { return both(&m.a, &m.b, motion.LeftHip) && both(&m.a, &m.b, motion.RightHip) }
-	add("hips", "height", "body", limits["hips"].height, leastPlace, still, func(m *match, i int) (vec, bool) {
-		return vec{m.b.hips[2] - m.a.hips[2] - floor[i]}, hips(m)
+	add("hips", "height", "body", limits["hips"].height, leastPlace, whole, func(m *match, i int) (vec, bool) {
+		return vec{m.b.hips[2] - m.a.hips[2] - floor[i]}, level && hips(m)
 	})
 	turn, shift := common(found)
 	sin, cos := math.Sincos(turn)
-	add("hips", "place", "body", limits["hips"].place, leastPlace, still, func(m *match, i int) (vec, bool) {
+	add("hips", "place", "body", limits["hips"].place, leastPlace, whole, func(m *match, i int) (vec, bool) {
 		gap := m.b.hips.turned(sin, cos).add(shift).sub(m.a.hips).turned(-heading[i][0], heading[i][1])
 		return vec{gap[0], gap[1]}, hips(m)
 	})
-	add("hips", "turn", "body", limits["hips"].degrees, leastBend, still, func(m *match, _ int) (vec, bool) {
+	add("hips", "turn", "body", limits["hips"].degrees, leastBend, whole, func(m *match, _ int) (vec, bool) {
 		// The learner was turned by m.turn to face like the teacher, so it had
 		// turned that much less.
 		return vec{math.Remainder(turn-m.turn, 2*math.Pi) * 180 / math.Pi}, hips(m)
@@ -150,23 +164,30 @@ func differences(found []match) []series {
 var limbs = map[string]string{"head": "trunk", "nose": "trunk", "shoulder": "trunk", "elbow": "_arm", "wrist": "_arm", "hand": "_arm",
 	"knee": "_leg", "ankle": "_leg", "heel": "_leg", "toe": "_leg"}
 
-// floorGaps are how much higher the floor of the learner was found to be: the
-// height of the foot the teacher stands on, in most of the moments nearby. A
-// floor that was found slightly tilted is another one at the other end.
-func floorGaps(found []match, dt float64) []float64 {
+// floorGaps are how much higher the floor of the learner was found to be, and
+// whether that can be told: the difference between the lower feet of both, in
+// most of the moments nearby in which both stand. The two may stand on different
+// legs, so both feet have to be seen. A floor that was found slightly tilted is
+// another one at the other end.
+func floorGaps(found []match, dt float64) (floor []float64, told bool) {
 	gaps := make([]float64, len(found))
+	var all []float64
 	for i := range found {
 		m := &found[i]
-		z := math.Inf(1)
-		gaps[i] = math.NaN()
+		lowA, lowB, seen := math.Inf(1), math.Inf(1), [2]bool{}
 		for j := motion.LeftAnkle; j < motion.Joints; j++ {
-			if both(&m.a, &m.b, j) && m.a.at[j][2] < z {
-				z = m.a.at[j][2]
-				gaps[i] = m.b.at[j][2] + m.b.hips[2] - z - m.a.hips[2]
+			if both(&m.a, &m.b, j) {
+				lowA, lowB, seen[j&1] = min(lowA, m.a.at[j][2]+m.a.hips[2]), min(lowB, m.b.at[j][2]+m.b.hips[2]), true
 			}
+		}
+		gaps[i] = math.NaN()
+		if seen[0] && seen[1] && max(lowA, lowB) < standing {
+			gaps[i] = lowB - lowA
+			all = append(all, gaps[i])
 		}
 	}
 	reach := int(nearby / dt)
+	usual := median(all)
 	out := make([]float64, len(found))
 	var part []float64
 	for i := range found {
@@ -176,9 +197,11 @@ func floorGaps(found []match, dt float64) []float64 {
 				part = append(part, gap)
 			}
 		}
-		out[i] = median(part)
+		if out[i] = usual; len(part) > 0 {
+			out[i] = median(part)
+		}
 	}
-	return out
+	return out, len(all) > 0
 }
 
 // headings are sine and cosine of the way the teacher faces, taken from hips and
@@ -242,20 +265,49 @@ func bend(p *pose, j int) float64 {
 	return math.Acos(min(max(u.dot(v)/max(u.norm()*v.norm(), 1e-9), -1), 1)) * 180 / math.Pi
 }
 
-// speeds of a joint as seen from the hips, of whoever is faster.
-func speeds(found []match, j int) []float64 {
+// looseness is by how much a bend is known worse than one of 45 degrees. A limb
+// that is a bit too short in the measurement looks bent, and most of all when it
+// is nearly straight: its length changes with the sine of half the bend.
+func looseness(a, b float64) float64 {
+	half := func(degrees float64) float64 { return math.Sin(degrees / 2 * math.Pi / 180) }
+	return half(45) / max(half((a+b)/2), half(30))
+}
+
+// speeds of a place on the body, of whoever is faster.
+func speeds(found []match, place func(p *pose) (vec, bool)) []float64 {
 	out := make([]float64, len(found))
 	dt := found[1].at - found[0].at
+	speed := func(p, q *pose, seconds float64) float64 {
+		from, known := place(p)
+		to, too := place(q)
+		if !known || !too {
+			return 0
+		}
+		return to.sub(from).norm() / seconds
+	}
 	for i := 1; i < len(found)-1; i++ {
 		p, q := &found[i-1], &found[i+1]
-		if p.a.state[j] != motion.Missing && q.a.state[j] != motion.Missing {
-			out[i] = q.a.at[j].sub(p.a.at[j]).norm() / (2 * dt)
-		}
-		if p.b.state[j] != motion.Missing && q.b.state[j] != motion.Missing {
-			out[i] = max(out[i], q.b.at[j].sub(p.b.at[j]).norm()/max(q.time-p.time, dt/4))
-		}
+		out[i] = max(speed(&p.a, &q.a, 2*dt), speed(&p.b, &q.b, max(q.time-p.time, dt/4)))
 	}
 	return out
+}
+
+// strictness is by how much the limits are larger than those of the table: for
+// recordings that claim larger errors, for longer ones, and for a learner who does
+// it faster, because a window of the teacher's time is a shorter one then. The
+// error of a difference is that of both recordings together.
+func strictness(a, b *person, found []match, tempo float64) float64 {
+	claimed := math.Hypot(max(a.error/usual, 1), max(b.error/usual, 1)) / math.Sqrt2
+	return claimed * growth(found) * math.Pow(max(1/tempo, 1), slowly)
+}
+
+// growth makes up for the length. Every second is another chance to be wrong. The
+// share of comparisons with an error above the limits falls with about the fourth
+// power of the limits, so limits that grow with the fourth root of the time keep it
+// the same.
+func growth(found []match) float64 {
+	seconds := found[len(found)-1].at - found[0].at
+	return math.Pow(max(seconds, enoughTime)/enoughTime, lengthening)
 }
 
 // judged is a series averaged over one window around every instant.
@@ -266,15 +318,15 @@ type judged struct {
 }
 
 // judge averages the known part of a series around every instant and works out
-// the limit for it. mistake is the claimed error of both movements together.
-func (s *series) judge(known []bool, seconds, dt, mistake float64) judged {
+// the limit for it. scale is by how much both recordings enlarge it.
+func (s *series) judge(known []bool, seconds, dt, scale float64) judged {
 	n := len(s.value)
-	half := int(math.Round(seconds/dt)) / 2
+	half := halfOf(seconds, dt)
 	margin := int(math.Round(around / dt))
 	out := judged{make([]vec, n), make([]float64, n), make([]float64, n)}
-	base := s.limit * math.Pow(windows[0]/seconds, s.settling) * math.Sqrt(max(mistake, finest)/usual)
+	base := s.limit * math.Pow(windows[0]/seconds, s.settling) * scale
 	var sum vec
-	inside, near, quick := 0.0, 0.0, 0.0
+	inside, near, quick, loose := 0.0, 0.0, 0.0, 0.0
 	is := func(i int) bool { return i >= 0 && i < n && known[i] }
 	for i := -half - margin; i < n; i++ {
 		if is(i + half + margin) {
@@ -285,9 +337,15 @@ func (s *series) judge(known []bool, seconds, dt, mistake float64) judged {
 		}
 		if k := i + half; is(k) {
 			sum, inside, quick = sum.add(s.value[k]), inside+1, quick+s.speed[k]*s.speed[k]
+			if s.loose != nil {
+				loose += s.loose[k]
+			}
 		}
 		if k := i - half - 1; is(k) {
 			sum, inside, quick = sum.sub(s.value[k]), inside-1, quick-s.speed[k]*s.speed[k]
+			if s.loose != nil {
+				loose -= s.loose[k]
+			}
 		}
 		if i < 0 {
 			continue
@@ -298,7 +356,11 @@ func (s *series) judge(known []bool, seconds, dt, mistake float64) judged {
 		}
 		unseen := 1 - near/float64(2*(half+margin)+1)
 		out.size[i] = sum.mul(1 / inside)
-		out.limit[i] = max(base*(1+math.Sqrt(max(quick, 0)/inside)/fast)*(1+broken*unseen), s.least)
+		limit := base * (1 + math.Sqrt(max(quick, 0)/inside)/fast) * (1 + broken*unseen)
+		if s.loose != nil {
+			limit *= loose / inside
+		}
+		out.limit[i] = max(limit, s.least)
 		out.ratio[i] = out.size[i].norm() / out.limit[i]
 	}
 	return out
