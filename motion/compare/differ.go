@@ -47,9 +47,9 @@ type base struct{ height, place, degrees float64 }
 
 var limits = map[string]base{
 	"head": {0.12, 0.275, 0}, "nose": {0.20, 0.275, 0}, "shoulder": {0.10, 0.22, 0},
-	"elbow": {0.09, 0.26, 56}, "wrist": {0.105, 0.34, 0}, "hand": {0.13, 0.34, 0},
+	"elbow": {0.09, 0.27, 56}, "wrist": {0.105, 0.34, 0}, "hand": {0.13, 0.34, 0},
 	"knee": {0.125, 0.24, 27}, "ankle": {0.12, 0.22, 0}, "heel": {0.12, 0.24, 0}, "toe": {0.12, 0.24, 0},
-	"hips": {0.09, 0.155, 36},
+	"hips": {0.09, 0.165, 36},
 }
 
 // No smaller difference is shown however long it lasts. Two people of different

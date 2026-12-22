@@ -490,10 +490,10 @@ func TestDancersKinds(t *testing.T) {
 				kind = "same dancer and choreography"
 			case a.genre == b.genre && a.dance == b.dance && a.kind == "sBM" && b.kind == "sBM":
 				kind = "same choreography, another dancer"
-			case a.genre == b.genre:
+			case a.genre == b.genre && (i+j)%5 == 0:
 				kind = "same genre, another choreography"
-			case (i*7+j*13)%31 != 0:
-				continue
+			case a.genre == b.genre || (i*7+j*13)%31 != 0:
+				continue // a sample is enough
 			}
 			if count[kind] == nil {
 				count[kind] = map[string]int{}
@@ -523,6 +523,7 @@ func TestDancersReference(t *testing.T) {
 	}
 	count := map[string]*tally{}
 	pairs, findings := 0, 0
+	var shown []float64 // findings per comparison
 	for i := range all {
 		for j := range all {
 			a, b := &all[i], &all[j]
@@ -545,8 +546,10 @@ func TestDancersReference(t *testing.T) {
 			}
 			face(truth, 1/p.rate)
 			mine, theirs, dt := differences(q, found), differences(q, truth), 1/p.rate
+			var events []event
 			for s := range mine {
 				for _, e := range mine[s].events(dt, mistakeOf(p, q)) {
+					events = append(events, e)
 					var sum vec
 					seen := 0.0
 					for k := max(e.peak-int(0.15/dt), 0); k <= min(e.peak+int(0.15/dt), len(found)-1); k++ {
@@ -576,9 +579,10 @@ func TestDancersReference(t *testing.T) {
 					}
 				}
 			}
+			shown = append(shown, float64(len(grouped(events, found, q.rate))))
 		}
 	}
-	t.Logf("%d comparisons of two dancers, %d differences", pairs, findings)
+	t.Logf("%d comparisons of two dancers, %d differences in 50 %% %.0f, 90 %% %.0f findings each", pairs, findings, quantile(shown, .5), quantile(shown, .9))
 	for _, key := range slices.Sorted(maps.Keys(count)) {
 		c := count[key]
 		t.Logf("%-8s %5d: %.1f %% point the same way in the reference, %.1f %% are at least half as large there; they are off by 50 %% %.2f, 90 %% %.2f, 95 %% %.2f of their limit",

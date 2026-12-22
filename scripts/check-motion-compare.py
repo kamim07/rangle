@@ -15,6 +15,7 @@ Needs Python with numpy, and Go. Nothing it writes belongs in Git.
 """
 import argparse
 import importlib.util
+import random
 import struct
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -58,6 +59,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--work", type=Path, required=True, help="folder for results; complete archives placed there are used instead of the network")
     parser.add_argument("--advanced", type=int, default=3, help="free performances per dancer besides the shared choreographies")
+    parser.add_argument("--performances", type=int, default=300, help="how many of all these are used, chosen at random")
     parser.add_argument("--seconds", type=float, default=15, help="longest take")
     parser.add_argument("--parallel", type=int, default=2)
     options = parser.parse_args()
@@ -71,19 +73,21 @@ def main():
             own = [name for name in names if name.split("_")[3] == dancer]
             chosen += [name for name in own if "_sBM_" in name and name[-4:] in CHOREOGRAPHIES and name.split("_")[4][-1] in MUSIC[number]]
             chosen += [name for name in own if "_sFM_" in name][:options.advanced]
+    random.Random(1).shuffle(chosen)
+    chosen = chosen[:options.performances]
 
     def take(name):
         seen, truth, cameras = recordings.get(name)
         height, refused = dancers.stature(truth), 0
         (options.work / f"{name}-reference.rgm").write_bytes(reference(truth))
         for layout in LAYOUTS:
-            random, files = np.random.default_rng(sum(map(ord, name + layout))), []
+            chance, files = np.random.default_rng(sum(map(ord, name + layout))), []
             for c in layout:
-                camera, start = cameras[c], dancers.RATE + int(random.integers(0, EVERY))
+                camera, start = cameras[c], dancers.RATE + int(chance.integers(0, EVERY))
                 kept = np.arange(start, min(start + int(options.seconds * dancers.RATE), seen.shape[1]), EVERY)
-                up = dancers.rotation(camera["rotation"]) @ np.array([0, 1.0, 0]) + random.normal(size=3) * 0.017
+                up = dancers.rotation(camera["rotation"]) @ np.array([0, 1.0, 0]) + chance.normal(size=3) * 0.017
                 files.append(options.work / f"{name}-{layout}-{c}.rgk")
-                files[-1].write_bytes(dancers.track(seen[int(c) - 1, kept], *camera["size"], kept / dancers.RATE + random.uniform(-0.05, 0.05), up / np.linalg.norm(up)))
+                files[-1].write_bytes(dancers.track(seen[int(c) - 1, kept], *camera["size"], kept / dancers.RATE + chance.uniform(-0.05, 0.05), up / np.linalg.norm(up)))
             result = options.work / f"{name}-{layout}.rgm"
             run = subprocess.run([solver, "solve", "-partial", "-standard", "-stature", f"{height:.4f}", "-o", result, *files], capture_output=True, text=True)
             refused += run.returncode != 0

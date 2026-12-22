@@ -16,6 +16,7 @@ const (
 	stretch = 2         // steps before and after an instant that belong to it
 	alike   = 0.22      // metres from which on two instants speak against each other
 	steep   = 2         // how many times faster or slower a part may be
+	guess   = 0.2       // weight of a joint that was filled in
 	detour  = alike / 2 // price in metres of leaving the common speed, per step: waiting is no likeness
 	waiting = 4         // steps that one stands still while the other goes on, to call it a wait
 )
@@ -33,7 +34,7 @@ func (o *overlap) add(p overlap) {
 }
 
 func (o overlap) distance() float64 {
-	if o.weight < stretch*float32(len(outline)) {
+	if o.weight < stretch*float32(len(outline))/2 {
 		return alike // too little is known to speak for or against
 	}
 	return math.Sqrt(max(float64(o.square)-2*math.Hypot(float64(o.cos), float64(o.sin)), 0) / float64(o.weight))
@@ -45,12 +46,16 @@ func lay(a, b *pose) overlap {
 		if a.state[j] == motion.Missing || b.state[j] == motion.Missing {
 			continue
 		}
+		w := 1.0
+		if !both(a, b, j) {
+			w = guess
+		}
 		p, q := &a.at[j], &b.at[j]
 		up := p[2] - q[2]
-		o.cos += float32(q[0]*p[0] + q[1]*p[1])
-		o.sin += float32(q[0]*p[1] - q[1]*p[0])
-		o.square += float32(p[0]*p[0] + p[1]*p[1] + q[0]*q[0] + q[1]*q[1] + up*up)
-		o.weight++
+		o.cos += float32(w * (q[0]*p[0] + q[1]*p[1]))
+		o.sin += float32(w * (q[0]*p[1] - q[1]*p[0]))
+		o.square += float32(w * (p[0]*p[0] + p[1]*p[1] + q[0]*q[0] + q[1]*q[1] + up*up))
+		o.weight += float32(w)
 	}
 	return o
 }
