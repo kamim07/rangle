@@ -36,9 +36,17 @@ export const REASONS = Object.freeze({
     "ja": "本人と鏡の像が逆の順で届いたため、入れ替えて計算しました",
     "en": "The person and the reflection came the other way round and were exchanged."
   },
+  "mirror_mixed": {
+    "ja": "記録の一部で、本人と鏡の像が入れ替わって届きました。その部分を元に戻して計算しています",
+    "en": "For a part of the recording the person and the reflection came exchanged. That part was put right."
+  },
   "mirror_order": {
     "ja": "鏡に近すぎて、本人と鏡の像の区別がつきません。鏡から1歩以上離れて撮ってください",
     "en": "The person is too close to the mirror to be told apart from the reflection. Stand at least one step away from it."
+  },
+  "mirror_short": {
+    "ja": "撮れている時間が短すぎます。本人と鏡の像が両方映っている所で、3秒以上撮ってください",
+    "en": "The recording is too short. Record at least three seconds while the person and the reflection are both in the picture."
   },
   "mirror_sides": {
     "ja": "左右の見分けがつきません。別の人が映らないようにして鏡から1歩以上離れ、本人か鏡の像の全身が正面か背中から映る位置へ端末を動かしてください",

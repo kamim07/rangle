@@ -108,6 +108,9 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	if options.Mirror {
 		return solveMirror(ctx, tracks, options)
 	}
+	if err := onePhone(ctx, tracks, options); err != nil {
+		return nil, nil, err
+	}
 	return solve(ctx, tracks, options)
 }
 
@@ -191,6 +194,9 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 		return nil, nil, ctx.Err()
 	}
 	if err != nil {
+		if options.Mirror && flipped(ctx, nil, tracks, origin, times, stature) {
+			return nil, nil, errFlipped
+		}
 		return nil, nil, explain(err, views)
 	}
 	for round := range 4 {
@@ -203,7 +209,13 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 		return nil, nil, problem("no_sides")
 	}
 	if options.Mirror {
-		if err := a.inFront(); err != nil {
+		if a.strange(times) {
+			return nil, nil, a.whyStrange()
+		}
+		if flipped(ctx, a, tracks, origin, times, stature) {
+			return nil, nil, errFlipped
+		}
+		if err := a.inFront(tracks, origin); err != nil {
 			return nil, nil, err
 		}
 	} else if a.tooAlike() {
@@ -306,11 +318,20 @@ func (p *placer) place() (*adjustment, float64, error) {
 	if p.err == errSameView || p.err == errAlong || p.err == errStraight {
 		return nil, 0, p.err
 	}
+	// Exchanging the sides of one view turns a person into a reflection. Without
+	// a first answer to compare with, whatever then comes out would be believed.
+	// So the detector itself must have changed its mind often.
+	if p.err != nil && mirrored(p.views) && len(p.suspects) == 0 {
+		return nil, 0, p.err
+	}
 	if len(p.suspects) > 0 || len(p.views) == 2 {
 		p.chooseSides()
 	}
 	if p.err != nil || len(p.suspects) == 0 && p.poor(p.cost) {
 		return p.best, p.cost, p.err
+	}
+	if mirrored(p.views) && p.other == nil && p.answer != 0 && p.poor(p.cost) {
+		return nil, 0, problem("no_sides")
 	}
 	if p.otherCost < ambiguousSides*p.cost && (p.other == nil || figureGap(p.best.points, p.other.points) > ambiguousGap) {
 		return nil, 0, problem("no_sides")

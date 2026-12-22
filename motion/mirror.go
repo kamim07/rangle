@@ -315,26 +315,15 @@ func round2(v float64) float64 { return math.Round(v*100) / 100 }
 var (
 	errAlong    = problem("mirror_along")
 	errStraight = problem("mirror_straight")
-	errBehind   = errors.New("the person is behind the mirror")
 )
 
-// The geometry is the same when person and reflection are exchanged, but then
-// the person is behind the mirror, and the movement is that of the reflection:
-// a right-handed throw becomes a left-handed one. So the side has to be
-// certain. In 164 takes of real dancers the distance was right within 0.08
-// metres in 95 of 100 and within 0.15 in all, and nobody's hips come closer to a
-// mirror than nearMirror.
+// nearMirror is the least distance in metres between the hips and a mirror. The
+// geometry is the same when person and reflection are exchanged, but then the
+// person is behind the mirror, and the movement is that of the reflection: a
+// right-handed throw becomes a left-handed one. So the side has to be certain.
+// In 164 takes of real dancers the distance was right within 0.08 metres in 95
+// of 100 and within 0.15 in all.
 const nearMirror = 0.15
-
-func (a *adjustment) inFront() error {
-	switch near := a.mirror().PersonM; {
-	case near <= -nearMirror:
-		return errBehind
-	case near < nearMirror:
-		return problem("mirror_order")
-	}
-	return nil
-}
 
 // solveMirror solves the tracks of a person and of a reflection, and exchanges
 // them if they came in the wrong order.
@@ -348,18 +337,26 @@ func solveMirror(ctx context.Context, tracks []*Track, options Options) (*Motion
 		}
 	}
 	person, reflection := *tracks[0], *tracks[1]
-	if person.Width != reflection.Width || person.Height != reflection.Height || person.Up != reflection.Up {
+	if !samePictures(&person, &reflection) {
 		return nil, nil, trackError("person and reflection are not from the same pictures")
 	}
 	// One clock is never apart from itself.
 	person.ClockSigma, reflection.ClockSigma, options.FreeClocks = 0, 0, false
+	exchanged, mixed := false, false
 	m, report, err := solve(ctx, []*Track{&person, unflip(&reflection)}, options)
-	exchanged := err == errBehind
-	if exchanged {
-		person, reflection = reflection, person
+	for range crossedRounds {
+		wrong, ok := err.(*mixedUp)
+		if !ok {
+			break
+		}
+		// If most is exchanged, the files came in the wrong order.
+		share := wrong.share()
+		exchanged = exchanged != (share > 0.5)
+		mixed = mixed || share != 1
+		person, reflection = wrong.giveBack(&person, &reflection)
 		m, report, err = solve(ctx, []*Track{&person, unflip(&reflection)}, options)
 	}
-	if err == errBehind { // it cannot be behind both ways
+	if _, ok := err.(*mixedUp); ok {
 		err = problem("mirror_unfit")
 	}
 	var p *Problem
@@ -369,32 +366,56 @@ func solveMirror(ctx context.Context, tracks []*Track, options Options) (*Motion
 	if err == nil && exchanged {
 		report.note("mirror_exchanged")
 	}
+	if err == nil && mixed {
+		report.note("mirror_mixed")
+	}
 	return m, report, err
+}
+
+// badAngle names the direction in which a phone has to be moved, if it has to be.
+func badAngle(m *MirrorReport) *Problem {
+	switch {
+	case m.AngleDegrees < narrowAngle:
+		return errAlong
+	case m.AngleDegrees > 180-narrowAngle:
+		return errStraight
+	}
+	return nil
 }
 
 // atMirror says the same to somebody who has one phone and a mirror.
 func atMirror(p *Problem, report *Report, person, reflection *Track) *Problem {
+	if (p.Reason == "large_error" || p.Reason == "little_measured") && report != nil {
+		// Where the phone looks straight at the mirror, the person also hides the
+		// reflection.
+		if bad := badAngle(report.Mirror); bad != nil {
+			return bad
+		}
+	}
 	switch p.Reason {
 	case "no_sides":
 		return problem("mirror_sides")
 	case "no_places", "views_differ", "two_shapes":
 		return problem("mirror_unfit")
 	case "short_overlap", "rarely_whole", "little_measured", "no_feet":
+		if p.Reason == "short_overlap" && max(person.last(), reflection.last())-min(person.Frames[0].Time, reflection.Frames[0].Time) < shortTake {
+			return problem("mirror_short")
+		}
 		if sightingsOf(person) < sightingsOf(reflection) {
 			return problem("person_cut")
 		}
 		return problem("reflection_cut")
 	case "large_error":
-		switch angle := report.Mirror.AngleDegrees; {
-		case angle < narrowAngle:
-			return errAlong
-		case angle > 180-narrowAngle:
-			return errStraight
-		}
 		return problem("reflection_small")
 	}
 	return p
 }
+
+// shortTake is a length in seconds that leaves too little to measure even if
+// both bodies are seen all the time.
+const shortTake = 1.5
+
+func (t *Track) last() float64 { return t.Frames[len(t.Frames)-1].Time }
 
 func sightingsOf(t *Track) int {
 	n := 0
