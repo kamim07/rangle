@@ -2,6 +2,7 @@ package motion
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -47,6 +48,30 @@ func (v *view) exchange(half, from, to int) {
 			v.xy[k][p[0]], v.xy[k][p[1]] = v.xy[k][p[1]], v.xy[k][p[0]]
 			v.conf[k][p[0]], v.conf[k][p[1]] = v.conf[k][p[1]], v.conf[k][p[0]]
 		}
+	}
+}
+
+// labels keeps the sides of some views as they are, to return to them.
+type labels struct {
+	views []*view
+	kept  []view
+}
+
+func remember(views []*view) *labels {
+	l := &labels{views: views, kept: make([]view, len(views))}
+	for i, v := range views {
+		l.kept[i] = *v
+		l.kept[i].xy, l.kept[i].conf = slices.Clone(v.xy), slices.Clone(v.conf)
+		for half := range halves {
+			l.kept[i].stretches[half], l.kept[i].exchanged[half] = slices.Clone(v.stretches[half]), slices.Clone(v.exchanged[half])
+		}
+	}
+	return l
+}
+
+func (l *labels) restore() {
+	for i, v := range l.views {
+		*v = l.kept[i]
 	}
 }
 

@@ -32,7 +32,16 @@ type Athlete struct {
 	Stature float64
 	phase   [12]float64
 	style   [6]float64
+	build   build
 }
+
+// build holds shares of the body height.
+type build struct{ hips, shoulders, trunk, neck, upperArm, forearm, thigh, shank float64 }
+
+// average is what detectors showed of 30 dancers (AIST++, medians). Every
+// athlete differs from it by up to 7 percent per part, as people do, so a solver
+// cannot profit from knowing the body it is tested with.
+var average = build{hips: 0.122, shoulders: 0.209, trunk: 0.320, neck: 0.121, upperArm: 0.168, forearm: 0.147, thigh: 0.232, shank: 0.232}
 
 func NewAthlete(move Move, stature float64, seed uint64) *Athlete {
 	r := rand.New(rand.NewPCG(seed, 71))
@@ -43,6 +52,16 @@ func NewAthlete(move Move, stature float64, seed uint64) *Athlete {
 	for i := range a.style {
 		a.style[i] = 0.85 + 0.3*r.Float64()
 	}
+	b := average
+	for _, part := range []*float64{&b.hips, &b.shoulders, &b.trunk, &b.neck, &b.upperArm, &b.forearm, &b.thigh, &b.shank} {
+		*part *= 0.93 + 0.14*r.Float64()
+	}
+	// Legs, trunk and neck still have to add up to the height.
+	tall := (average.trunk + average.neck + average.thigh + average.shank) / (b.trunk + b.neck + b.thigh + b.shank)
+	for _, part := range []*float64{&b.trunk, &b.neck, &b.thigh, &b.shank} {
+		*part *= tall
+	}
+	a.build = b
 	return a
 }
 
@@ -149,29 +168,29 @@ func (a *Athlete) limbs(t float64) limbs {
 
 // At returns the 20 joint positions at time t in metres, z up.
 func (a *Athlete) At(t float64) [motion.Joints][3]float64 {
-	h := a.Stature
+	h, b := a.Stature, a.build
 	l := a.limbs(t)
-	pelvis := add(vec{l.root[0], l.root[1], l.root[2]}, vec{0, 0, 0.523 * h})
+	pelvis := add(vec{l.root[0], l.root[1], l.root[2]}, vec{0, 0, (b.thigh + b.shank + 0.035) * h})
 	var q [motion.Joints][3]float64
 	from := func(o vec, m mat, v vec) vec { return add(o, apply(m, scale(v, h))) }
-	q[motion.LeftHip], q[motion.RightHip] = from(pelvis, l.body, vec{0, 0.0575, 0}), from(pelvis, l.body, vec{0, -0.0575, 0})
+	q[motion.LeftHip], q[motion.RightHip] = from(pelvis, l.body, vec{0, b.hips / 2, 0}), from(pelvis, l.body, vec{0, -b.hips / 2, 0})
 	chest := mul(l.body, l.chest)
-	neckAt := from(pelvis, l.body, vec{0, 0, 0.288})
-	q[motion.LeftShoulder], q[motion.RightShoulder] = from(neckAt, chest, vec{0, 0.10, 0}), from(neckAt, chest, vec{0, -0.10, 0})
+	neckAt := from(pelvis, l.body, vec{0, 0, b.trunk})
+	q[motion.LeftShoulder], q[motion.RightShoulder] = from(neckAt, chest, vec{0, b.shoulders / 2, 0}), from(neckAt, chest, vec{0, -b.shoulders / 2, 0})
 	head := mul(chest, l.head)
-	q[motion.Head] = from(neckAt, chest, vec{0.012, 0, 0.13})
+	q[motion.Head] = from(neckAt, chest, vec{0.012, 0, b.neck})
 	q[motion.Nose] = from(q[motion.Head], head, vec{0.060, 0, 0.004})
 	for side, sign := range [2]float64{1, -1} {
 		j := func(left int) int { return left + side }
 		arm := mul(chest, mul(ry(-l.armSwing[side]), rx(sign*l.armOut[side])))
-		q[j(motion.LeftElbow)] = from(q[j(motion.LeftShoulder)], arm, vec{0, 0, -0.172})
+		q[j(motion.LeftElbow)] = from(q[j(motion.LeftShoulder)], arm, vec{0, 0, -b.upperArm})
 		fore := mul(arm, ry(-l.elbow[side]))
-		q[j(motion.LeftWrist)] = from(q[j(motion.LeftElbow)], fore, vec{0, 0, -0.150})
+		q[j(motion.LeftWrist)] = from(q[j(motion.LeftElbow)], fore, vec{0, 0, -b.forearm})
 		q[j(motion.LeftHand)] = from(q[j(motion.LeftWrist)], fore, vec{0.008, 0, -0.049})
 		leg := mul(l.body, mul(ry(-l.hipSwing[side]), rx(sign*l.hipOut[side])))
-		q[j(motion.LeftKnee)] = from(q[j(motion.LeftHip)], leg, vec{0, 0, -0.245})
+		q[j(motion.LeftKnee)] = from(q[j(motion.LeftHip)], leg, vec{0, 0, -b.thigh})
 		calf := mul(leg, ry(l.knee[side]))
-		q[j(motion.LeftAnkle)] = from(q[j(motion.LeftKnee)], calf, vec{0, 0, -0.243})
+		q[j(motion.LeftAnkle)] = from(q[j(motion.LeftKnee)], calf, vec{0, 0, -b.shank})
 		sole := mul(calf, ry(l.ankle[side]))
 		q[j(motion.LeftHeel)] = from(q[j(motion.LeftAnkle)], sole, vec{-0.026, 0, -0.030})
 		q[j(motion.LeftToe)] = from(q[j(motion.LeftAnkle)], sole, vec{0.089, sign * 0.012, -0.030})

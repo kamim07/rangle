@@ -1,6 +1,7 @@
 package motion_test
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"sort"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Hosi121/rangle/internal/motion"
 	"github.com/Hosi121/rangle/internal/motion/motiontest"
@@ -187,6 +189,51 @@ func TestWithoutFeetThereIsNoFloor(t *testing.T) {
 		if _, _, err := motion.Solve(tracks, motion.Options{Stature: stature, Partial: partial}); !errors.As(err, &refusal) || refusal.Code != motion.CodeCoverage {
 			t.Errorf("partial %v: a person without feet was placed on a floor: %v", partial, err)
 		}
+	}
+}
+
+// A bystander who is closer to one phone, or a phone that somebody moved, must
+// not cost the whole recording, and must not go unnoticed.
+func TestOnePhoneFilmsSomebodyElse(t *testing.T) {
+	const stature, seconds = 1.7, 4.2
+	for seed := uint64(1); seed <= 2; seed++ {
+		phones := motiontest.Place([]float64{0, 80, 170, 260}, 4.6, seed)
+		a := motiontest.NewAthlete(motiontest.Run, stature, seed)
+		tracks := motiontest.Film(a, phones, seconds, motiontest.Typical, seed)
+		tracks[1] = motiontest.Film(motiontest.NewAthlete(motiontest.Throw, 1.6, seed+50), phones, seconds, motiontest.Typical, seed)[1]
+		m, report, err := motion.Solve(tracks, motion.Options{Stature: stature})
+		if err != nil {
+			t.Fatal(seed, err)
+		}
+		if mean, _ := compare(m, a, startOf(m, a, seconds)); mean > 45 || m.Cameras != 3 || len(report.Cameras) != 3 || len(report.Warnings) != 1 {
+			t.Errorf("seed %d: error %.0f mm with %d phones, warnings %q", seed, mean, m.Cameras, report.Warnings)
+		}
+		// Of three phones the two that remain here face each other, which is not
+		// enough. The reason named must be the phone, not the arrangement.
+		var refusal *motion.Problem
+		if _, _, err := motion.Solve(tracks[:3], motion.Options{Stature: stature}); !errors.As(err, &refusal) || refusal.Code != motion.CodeFit {
+			t.Errorf("seed %d, three phones: %v", seed, err)
+		}
+	}
+}
+
+// Recordings that do not fit together take longest, so they must end when
+// nobody waits any more.
+func TestSolveStopsWhenAsked(t *testing.T) {
+	const seconds = 4.2
+	phones := motiontest.Place([]float64{0, 80, 170, 260}, 4.6, 1)
+	tracks := make([]*motion.Track, len(phones))
+	for i := range tracks {
+		tracks[i] = motiontest.Film(motiontest.NewAthlete(motiontest.Moves[i], 1.7, uint64(i)), phones, seconds, motiontest.Typical, 1)[i]
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if _, _, err := motion.SolveContext(ctx, tracks, motion.Options{Stature: 1.7}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Error(err)
+	}
+	if spent := time.Since(started); spent > 5*time.Second {
+		t.Errorf("stopped only after %v", spent)
 	}
 }
 

@@ -51,25 +51,29 @@ func middle(left, right int) [2]int { return [2]int{left, right} }
 // segment, so left and right are forced to agree.
 type segment struct {
 	name string
-	// share of standing height. Coarse adult proportions: a weak prior while
-	// solving, and the exact proportions of the published standard body.
+	// share of standing height on the published standard body.
 	share float64
+	// usual share in what detectors report for real people, the weak prior while
+	// solving. Detectors put hips and shoulders deeper inside the body, so they
+	// see a longer trunk and shorter legs. These are medians of 30 dancers and
+	// agree with other footage and another detector (docs/motion-accuracy.md).
+	usual float64
 	links [][2][2]int
 }
 
 var segments = [...]segment{
-	{"upper_arm", 0.172, [][2][2]int{{one(LeftShoulder), one(LeftElbow)}, {one(RightShoulder), one(RightElbow)}}},
-	{"forearm", 0.150, [][2][2]int{{one(LeftElbow), one(LeftWrist)}, {one(RightElbow), one(RightWrist)}}},
-	{"hand", 0.050, [][2][2]int{{one(LeftWrist), one(LeftHand)}, {one(RightWrist), one(RightHand)}}},
-	{"thigh", 0.245, [][2][2]int{{one(LeftHip), one(LeftKnee)}, {one(RightHip), one(RightKnee)}}},
-	{"shank", 0.243, [][2][2]int{{one(LeftKnee), one(LeftAnkle)}, {one(RightKnee), one(RightAnkle)}}},
-	{"heel", 0.040, [][2][2]int{{one(LeftAnkle), one(LeftHeel)}, {one(RightAnkle), one(RightHeel)}}},
-	{"foot", 0.095, [][2][2]int{{one(LeftAnkle), one(LeftToe)}, {one(RightAnkle), one(RightToe)}}},
-	{"shoulders", 0.200, [][2][2]int{{one(LeftShoulder), one(RightShoulder)}}},
-	{"hips", 0.115, [][2][2]int{{one(LeftHip), one(RightHip)}}},
-	{"trunk", 0.288, [][2][2]int{{middle(LeftHip, RightHip), middle(LeftShoulder, RightShoulder)}}},
-	{"neck", 0.130, [][2][2]int{{middle(LeftShoulder, RightShoulder), one(Head)}}},
-	{"face", 0.060, [][2][2]int{{one(Head), one(Nose)}}},
+	{"upper_arm", 0.172, 0.168, [][2][2]int{{one(LeftShoulder), one(LeftElbow)}, {one(RightShoulder), one(RightElbow)}}},
+	{"forearm", 0.150, 0.147, [][2][2]int{{one(LeftElbow), one(LeftWrist)}, {one(RightElbow), one(RightWrist)}}},
+	{"hand", 0.050, 0.050, [][2][2]int{{one(LeftWrist), one(LeftHand)}, {one(RightWrist), one(RightHand)}}},
+	{"thigh", 0.245, 0.232, [][2][2]int{{one(LeftHip), one(LeftKnee)}, {one(RightHip), one(RightKnee)}}},
+	{"shank", 0.243, 0.232, [][2][2]int{{one(LeftKnee), one(LeftAnkle)}, {one(RightKnee), one(RightAnkle)}}},
+	{"heel", 0.040, 0.040, [][2][2]int{{one(LeftAnkle), one(LeftHeel)}, {one(RightAnkle), one(RightHeel)}}},
+	{"foot", 0.095, 0.095, [][2][2]int{{one(LeftAnkle), one(LeftToe)}, {one(RightAnkle), one(RightToe)}}},
+	{"shoulders", 0.200, 0.209, [][2][2]int{{one(LeftShoulder), one(RightShoulder)}}},
+	{"hips", 0.115, 0.122, [][2][2]int{{one(LeftHip), one(RightHip)}}},
+	{"trunk", 0.288, 0.320, [][2][2]int{{middle(LeftHip, RightHip), middle(LeftShoulder, RightShoulder)}}},
+	{"neck", 0.130, 0.121, [][2][2]int{{middle(LeftShoulder, RightShoulder), one(Head)}}},
+	{"face", 0.060, 0.064, [][2][2]int{{one(Head), one(Nose)}}},
 }
 
 const (
@@ -108,6 +112,15 @@ func bodyOf(stature float64) lengths {
 	var out lengths
 	for i, s := range segments {
 		out[i] = s.share * stature
+	}
+	return out
+}
+
+// usualBody is what to expect of somebody of this height before looking.
+func usualBody(stature float64) lengths {
+	var out lengths
+	for i, s := range segments {
+		out[i] = s.usual * stature
 	}
 	return out
 }

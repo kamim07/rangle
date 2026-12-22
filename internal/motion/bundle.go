@@ -451,7 +451,7 @@ func (a *adjustment) measureBody() {
 				continue
 			}
 			p, q := l.ends(func(j int) vec3 { return a.points[i][j] })
-			logs[l.segment] = append(logs[l.segment], math.Log(max(p.distance(q), 1e-3)/(segments[l.segment].share*a.stature)))
+			logs[l.segment] = append(logs[l.segment], math.Log(max(p.distance(q), 1e-3)/(segments[l.segment].usual*a.stature)))
 		}
 	}
 	var ratio lengths
@@ -468,7 +468,7 @@ func (a *adjustment) measureBody() {
 		mean /= share
 	}
 	for s := range segments {
-		a.body[s] = segments[s].share * a.stature * math.Exp(ratio[s]-mean)
+		a.body[s] = segments[s].usual * a.stature * math.Exp(ratio[s]-mean)
 	}
 }
 

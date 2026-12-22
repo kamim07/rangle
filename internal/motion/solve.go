@@ -1,6 +1,7 @@
 package motion
 
 import (
+	"context"
 	"math"
 	"sort"
 )
@@ -22,6 +23,7 @@ type Options struct {
 
 // Report explains how far a result can be trusted.
 type Report struct {
+	// Cameras are the phones that were used, in the order of the tracks.
 	Cameras []CameraReport `json:"cameras"`
 	Seconds float64        `json:"seconds"`
 	// ErrorMM is the typical joint position error predicted from the agreement
@@ -49,6 +51,7 @@ type CameraReport struct {
 const (
 	calibrationFrames = 72
 	searchFrames      = 40
+	poseWindow        = 240
 	minSeconds        = 1.0
 
 	maxFit         = 20.0 // image units
@@ -71,6 +74,13 @@ const (
 // Solve turns joint tracks of one person into a motion. It fails with a
 // *Problem that the operator can act on rather than return a doubtful motion.
 func Solve(tracks []*Track, options Options) (*Motion, *Report, error) {
+	return SolveContext(context.Background(), tracks, options)
+}
+
+// SolveContext is Solve for callers that may lose interest. Recordings that do
+// not fit together take much longer than good ones; it stops within a fraction
+// of a second after ctx has ended and returns the error of ctx.
+func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motion, *Report, error) {
 	if len(tracks) < 2 {
 		return nil, nil, problem(CodeCameras, "カメラが2台以上必要です")
 	}
@@ -119,7 +129,10 @@ func Solve(tracks []*Track, options Options) (*Motion, *Report, error) {
 		return nil, nil, trackError("more than %d frames at this rate", MaxMotionFrames)
 	}
 
-	a, err := placement(views, times, stature)
+	a, used, err := placement(ctx, views, times, stature)
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -129,109 +142,231 @@ func Solve(tracks []*Track, options Options) (*Motion, *Report, error) {
 	}
 	a.run(12)
 	solved := &rig{cameras: a.cameras, points: a.points, seen: a.sharedJoints()}
-	if handedness(solved) <= 0 {
+	if handedness(solved) < sureHanded {
 		return nil, nil, problem(CodeGeometry, "左右の見分けがつきません。全身が正面または背中から映る位置へ1台を動かしてください")
 	}
-	return finish(views, times, a, options, rate, stature)
-}
-
-// placement finds the phones, and repairs the views in which the detector had
-// exchanged left and right.
-func placement(views []*view, times []float64, stature float64) (*adjustment, error) {
-	busy := busiest(views, times)
-	try := func() (*adjustment, float64, error) {
-		starts, err := firstRigs(views, thin(busy, searchFrames))
-		if err != nil {
-			return nil, math.Inf(1), err
-		}
-		return bestPlacement(views, starts, thin(busy, calibrationFrames), stature)
-	}
-	var suspects []*view
-	for _, v := range views {
-		if v.uncertain {
-			suspects = append(suspects, v)
-		}
-	}
-	// A choice has two bits per suspect: exchange its arms, exchange its legs.
-	turn := func(choice int) {
-		for i, v := range suspects {
-			for half := range halves {
-				if choice>>(2*i+half)&1 == 1 {
-					v.exchange(half, 0, len(v.times))
-				}
-			}
-		}
-	}
-	// turned solves one choice. Views whose sides are doubtful contribute only
-	// their longest consistent stretch.
-	turned := func(choice int) (*adjustment, float64, error) {
-		turn(choice)
-		defer turn(choice)
-		for _, v := range suspects {
-			if v.uncertain {
-				defer v.certain()()
-			}
-		}
-		return try()
-	}
-	best, cost, err := turned(0)
-	answer := 0
-	var other *adjustment
-	otherCost := math.Inf(1)
-	consider := func(choice int) {
-		a, c, e := turned(choice)
-		if c < clearlyBetter*cost {
-			best, cost, err, answer, other, otherCost = a, c, e, choice, best, cost
-		} else if c < otherCost {
-			other, otherCost = a, c
-		}
-	}
-	poor := func() bool { return cost > poorFit*sightings(views, thin(busy, calibrationFrames)) }
-
-	// Where a detector changed its mind often, its majority may be the wrong
-	// side. When the pictures do not fit together, any single view may be.
-	const whole = 3
-	switch n := len(suspects); {
-	case n == 1:
-		consider(whole)
-	case n > 1:
-		consider(whole)
-		consider(whole << 2)
-		consider(whole | whole<<2)
-	case poor():
-		suspects = views
-		for i := range views {
-			consider(whole << (2 * i))
-		}
-	}
-	if len(suspects) > 0 && poor() {
-		// Arms and legs may each be consistent and still contradict each other.
-		for bit, start := 0, answer; bit < 2*len(suspects); bit++ {
-			consider(start ^ 1<<bit)
-		}
+	m, report, err := finish(ctx, used, times, a, options, rate, stature)
+	if len(used) == len(views) || ctx.Err() != nil {
+		return m, report, err
 	}
 	if err != nil {
-		return nil, err
+		return nil, report, problem(CodeFit, "1台の見え方が合わず、残りの端末だけでは足りません。途中で動いたか、別の人を追った可能性があります")
 	}
-	if otherCost < ambiguousSides*cost && (other == nil || figureGap(best.points, other.points) > ambiguousGap) {
-		return nil, problem(CodeGeometry, "左右の見分けがつきません。全身が正面または背中から映る位置へ1台を動かしてください")
-	}
-	turn(answer)
+	report.Warnings = append(report.Warnings, "1台は、ほかの端末と見え方が合わないため使いませんでした。途中で動いたか、別の人を追った可能性があります")
+	return m, report, nil
+}
 
-	repaired := len(suspects) > 0
+// placement finds the phones and repairs the views in which the detector had
+// exchanged left and right. It returns the views it used: a phone that followed
+// somebody else is left out when the others agree without it.
+func placement(ctx context.Context, views []*view, times []float64, stature float64) (*adjustment, []*view, error) {
+	p := &placer{ctx: ctx, views: views, busy: busiest(views, times), stature: stature}
+	labels := remember(views)
+	best, cost, err := p.place()
+	if len(views) >= 3 && (err != nil || p.poor(cost)) {
+		// Whatever is wrong with one phone, the others fit without it.
+		labels.restore()
+		if a, rest := p.withoutOne(); a != nil {
+			p.views, best, err = rest, a, nil
+			best, cost = p.settle(a, a.cost(a.cameras, a.points), false)
+		}
+	}
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case p.poor(cost):
+		return nil, nil, problem(CodeFit, disagreeing)
+	}
+	return best, p.views, nil
+}
+
+const disagreeing = "カメラ同士の見え方が一致しません。途中で端末が動いたか、別の人を追っています"
+
+// placer compares placements that differ in which sides are exchanged.
+type placer struct {
+	ctx      context.Context
+	views    []*view
+	suspects []*view // views whose detector changed its mind too often
+	busy     []float64
+	stature  float64
+
+	best, other     *adjustment
+	cost, otherCost float64
+	answer          int
+	err             error
+}
+
+// place solves all views together and tries other sides where that may help.
+func (p *placer) place() (*adjustment, float64, error) {
+	for _, v := range p.views {
+		if v.uncertain {
+			p.suspects = append(p.suspects, v)
+		}
+	}
+	p.best, p.cost, p.err = p.turned(0)
+	p.otherCost = math.Inf(1)
+	if len(p.suspects) > 0 || len(p.views) == 2 {
+		p.chooseSides()
+	}
+	if p.err != nil || len(p.suspects) == 0 && p.poor(p.cost) {
+		return p.best, p.cost, p.err
+	}
+	if p.otherCost < ambiguousSides*p.cost && (p.other == nil || figureGap(p.best.points, p.other.points) > ambiguousGap) {
+		return nil, 0, problem(CodeGeometry, "左右の見分けがつきません。全身が正面または背中から映る位置へ1台を動かしてください")
+	}
+	p.turn(p.answer)
+	best, cost := p.settle(p.best, p.cost, len(p.suspects) > 0)
+	return best, cost, nil
+}
+
+// settle lets the phones vote on every stretch and solves again while that
+// changes anything, or once in any case if again is set.
+func (p *placer) settle(best *adjustment, cost float64, again bool) (*adjustment, float64) {
 	best.look(best.cameras)
 	for range 3 {
-		if settleSides(views, best.cameras, best.body)+settleFigure(views, best.cameras) == 0 && !repaired {
+		if settleSides(p.views, best.cameras, best.body)+settleFigure(p.views, best.cameras) == 0 && !again {
 			break
 		}
-		repaired = false
-		if a, _, e := try(); e == nil {
-			best = a
+		again = false
+		if a, c, err := p.try(p.views); err == nil {
+			best, cost = a, c
 		} else {
 			best.look(best.cameras)
 		}
 	}
-	return best, nil
+	return best, cost
+}
+
+func (p *placer) try(views []*view) (*adjustment, float64, error) {
+	starts, err := firstRigs(p.ctx, views, thin(p.busy, searchFrames))
+	if err != nil {
+		return nil, math.Inf(1), err
+	}
+	return bestPlacement(p.ctx, views, starts, thin(p.busy, calibrationFrames), p.stature)
+}
+
+// poor tells that the pictures do not fit together, whatever the reason.
+func (p *placer) poor(cost float64) bool { return cost > poorFit*p.seen(p.views) }
+
+func (p *placer) seen(views []*view) float64 {
+	return sightings(views, thin(p.busy, calibrationFrames))
+}
+
+// turn exchanges sides. A choice has two bits per suspect: exchange its arms,
+// exchange its legs.
+func (p *placer) turn(choice int) {
+	for i, v := range p.suspects {
+		for half := range halves {
+			if choice>>(2*i+half)&1 == 1 {
+				v.exchange(half, 0, len(v.times))
+			}
+		}
+	}
+}
+
+// turned solves one choice. Views whose sides are doubtful contribute only
+// their longest consistent stretch.
+func (p *placer) turned(choice int) (*adjustment, float64, error) {
+	p.turn(choice)
+	defer p.turn(choice)
+	for _, v := range p.suspects {
+		if v.uncertain {
+			defer v.certain()()
+		}
+	}
+	return p.try(p.views)
+}
+
+func (p *placer) consider(choice int) {
+	a, c, e := p.turned(choice)
+	if c < clearlyBetter*p.cost {
+		p.best, p.cost, p.err, p.answer, p.other, p.otherCost = a, c, e, choice, p.best, p.cost
+	} else if c < p.otherCost {
+		p.other, p.otherCost = a, c
+	}
+}
+
+func (p *placer) chooseSides() {
+	// Where a detector changed its mind often, its majority may be the wrong
+	// side. When the pictures do not fit together, any single view may be.
+	const whole = 3
+	switch n := len(p.suspects); {
+	case n == 1:
+		p.consider(whole)
+	case n > 1:
+		p.consider(whole)
+		p.consider(whole << 2)
+		p.consider(whole | whole<<2)
+	case p.poor(p.cost):
+		p.suspects = p.views
+		for i := range p.views {
+			p.consider(whole << (2 * i))
+		}
+	}
+	if len(p.suspects) > 0 && p.poor(p.cost) {
+		// Arms and legs may each be consistent and still contradict each other.
+		for bit, start := 0, p.answer; bit < 2*len(p.suspects); bit++ {
+			p.consider(start ^ 1<<bit)
+		}
+	}
+}
+
+// withoutOne looks for a phone without which all others agree. That phone either
+// showed left and right exchanged throughout, and is then put right and used, or
+// it filmed somebody else or was moved, and is left out.
+func (p *placer) withoutOne() (*adjustment, []*view) {
+	var best *adjustment
+	odd, first, second := -1, math.Inf(1), math.Inf(1) // cost per sighting
+	for k := range p.views {
+		rest := without(p.views, k)
+		a, cost, err := p.try(rest)
+		if err != nil {
+			continue
+		}
+		if cost /= p.seen(rest); cost < first {
+			best, odd, first, second = a, k, cost, first
+		} else {
+			second = min(second, cost)
+		}
+	}
+	if best == nil || first > poorFit || first > clearlyBetter*second {
+		return nil, nil
+	}
+	v, rest := p.views[odd], without(p.views, odd)
+	base, _ := assemble(rest, best.cameras, everyone(len(rest)), best.times)
+	if base == nil {
+		return nil, nil
+	}
+	turn := func(choice int) {
+		for half := range halves {
+			if choice>>half&1 == 1 {
+				v.exchange(half, 0, len(v.times))
+			}
+		}
+	}
+	choice, closest := 0, math.Inf(1)
+	var place camera
+	for c := range 4 {
+		turn(c)
+		if placed, spread, ok := attach(v, levelled(v.up), base, best.times); ok && spread < closest {
+			choice, closest, place = c, spread, placed
+		}
+		turn(c)
+	}
+	if !math.IsInf(closest, 1) {
+		turn(choice)
+		cameras := append([]camera(nil), best.cameras[:odd]...)
+		cameras = append(append(cameras, place), best.cameras[odd:]...)
+		if a, cost, err := bestPlacement(p.ctx, p.views, []*rig{{cameras: cameras}}, best.times, p.stature); err == nil && cost < poorFit*p.seen(p.views) {
+			return a, p.views
+		}
+		turn(choice)
+	}
+	return best, rest
+}
+
+func without(views []*view, k int) []*view {
+	return append(append([]*view(nil), views[:k]...), views[k+1:]...)
 }
 
 // sightings is the total confidence of everything the phones saw.
@@ -252,17 +387,20 @@ func sightings(views []*view, times []float64) float64 {
 // bestPlacement refines every candidate and keeps the one that explains the
 // sightings best. When a clearly different figure explains them almost as well,
 // the phones simply have not seen enough, and guessing would be dishonest.
-func bestPlacement(views []*view, starts []*rig, times []float64, stature float64) (*adjustment, float64, error) {
+func bestPlacement(ctx context.Context, views []*view, starts []*rig, times []float64, stature float64) (*adjustment, float64, error) {
 	var best, second *adjustment
 	bestCost, secondCost := math.Inf(1), math.Inf(1)
 	for _, start := range starts {
+		if ctx.Err() != nil {
+			return nil, math.Inf(1), ctx.Err()
+		}
 		sameClock(start.cameras)
 		r, _ := assemble(views, start.cameras, everyone(len(views)), times)
 		if r == nil {
 			continue
 		}
 		setScale(r, stature)
-		a := newAdjustment(views, times, r.cameras, dense(r.points, r.seen), bodyOf(stature), stature, false)
+		a := newAdjustment(views, times, r.cameras, dense(r.points, r.seen), usualBody(stature), stature, false)
 		a.run(6)
 		a.measureBody()
 		cost := a.run(6)
@@ -319,6 +457,9 @@ const (
 	ambiguousSides = 1.2
 	// poorFit is the cost per sighting from which on something must be wrong.
 	poorFit = 0.9
+	// sureHanded is the least evidence that a figure is not its own mirror image.
+	// Real recordings of dancers show 0.11 and more.
+	sureHanded = 0.05
 )
 
 // figureGap is the median distance between two versions of the same figure
@@ -411,7 +552,7 @@ func setScale(r *rig, stature float64) {
 			}
 			p, q := l.ends(func(j int) vec3 { return r.points[i][j] })
 			if d := p.distance(q); d > 1e-6 {
-				logs = append(logs, math.Log(segments[l.segment].share*stature/d))
+				logs = append(logs, math.Log(segments[l.segment].usual*stature/d))
 			}
 		}
 	}
@@ -465,17 +606,41 @@ func dense(points [][Joints]vec3, seen [][Joints]bool) [][Joints]vec3 {
 	return out
 }
 
-func finish(views []*view, times []float64, calibrated *adjustment, options Options, rate, stature float64) (*Motion, *Report, error) {
+// finish solves the poses at all times between the phones, whose places are now
+// known, and judges the result.
+func finish(ctx context.Context, views []*view, times []float64, calibrated *adjustment, options Options, rate, stature float64) (*Motion, *Report, error) {
 	cameras := calibrated.cameras
 	r, _ := assemble(views, cameras, everyone(len(views)), times)
 	if r == nil {
 		return nil, nil, problem(CodeCoverage, "全身が2台以上に映っている時間が足りません")
 	}
-	a := newAdjustment(views, times, cameras, dense(r.points, r.seen), calibrated.body, stature, true)
-	a.run(15)
+	points := dense(r.points, r.seen)
+	fits, support := make([][]float64, len(cameras)), make([][Joints]int, 0, len(times))
+	spread := make([][Joints]float64, len(times))
+	// Poses do not depend on each other here, so a long recording is solved in
+	// pieces and needs no more memory than a short one.
+	for from := 0; from < len(times); from += poseWindow {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		to := min(from+poseWindow, len(times))
+		a := newAdjustment(views, times[from:to], cameras, points[from:to], calibrated.body, stature, true)
+		a.run(15)
+		f, s := a.agreement()
+		for c := range fits {
+			fits[c] = append(fits[c], f[c]...)
+		}
+		for i := range s {
+			for j, n := range s[i] {
+				if n >= 2 {
+					spread[from+i][j] = a.spread(i, j)
+				}
+			}
+		}
+		support = append(support, s...)
+	}
 
 	report := &Report{Seconds: float64(len(times)-1) / rate, SizeKnown: options.Stature != 0, ParallaxDegrees: math.Round(r.parallax), Warnings: []string{}}
-	fits, support := a.agreement()
 	noise := 0.0
 	for c := range cameras {
 		noise = max(noise, median(append([]float64(nil), fits[c]...)))
@@ -488,9 +653,9 @@ func finish(views []*view, times []float64, calibrated *adjustment, options Opti
 	for j := range Joints {
 		in := track3{at: make([]vec3, len(times)), variance: make([]float64, len(times))}
 		for i := range times {
-			in.at[i], in.variance[i] = a.points[i][j], math.Inf(1)
+			in.at[i], in.variance[i] = points[i][j], math.Inf(1)
 			if support[i][j] >= 2 {
-				in.variance[i] = max(a.spread(i, j)*inflate*inflate, 1e-6)
+				in.variance[i] = max(spread[i][j]*inflate*inflate, 1e-6)
 			}
 		}
 		smooth[j] = in.settle(1 / rate)
@@ -746,7 +911,7 @@ const soleHeight = 0.02
 func accept(r *Report, fits [][]float64, covered int) error {
 	for c := range r.Cameras {
 		if len(fits[c]) == 0 || !(r.Cameras[c].FitPixels <= maxFit) {
-			return problem(CodeFit, "カメラ同士の見え方が一致しません。途中で端末が動いたか、別の人を追っています")
+			return problem(CodeFit, disagreeing)
 		}
 	}
 	if covered < minMeasured {

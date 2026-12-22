@@ -1,6 +1,7 @@
 package motion
 
 import (
+	"context"
 	"math"
 	"sort"
 )
@@ -197,7 +198,7 @@ const maxRigs = 3
 
 // firstRigs returns the most plausible, clearly different placements of all
 // phones, best first.
-func firstRigs(views []*view, times []float64) ([]*rig, error) {
+func firstRigs(ctx context.Context, views []*view, times []float64) ([]*rig, error) {
 	level := make([]mat3, len(views))
 	for i, v := range views {
 		level[i] = levelled(v.up)
@@ -210,6 +211,9 @@ func firstRigs(views []*view, times []float64) ([]*rig, error) {
 	flat, mirrored := false, false
 	for a := range views {
 		for b := a + 1; b < len(views); b++ {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			for _, g := range searchPair(views, level, a, b, times) {
 				for _, sign := range [2]float64{1, -1} {
 					s := g
@@ -241,7 +245,7 @@ func firstRigs(views []*view, times []float64) ([]*rig, error) {
 	}
 	var found []graded
 	for i, c := range queue {
-		if i == 5 {
+		if i == 5 || ctx.Err() != nil {
 			break
 		}
 		if r := grow(views, level, c.guess, times); r != nil && handedness(r) >= 0 {
@@ -500,7 +504,8 @@ func attach(v *view, level mat3, base *rig, times []float64) (camera, float64, b
 
 // handedness is positive for a real body and negative for its mirror image.
 // A depth-reversed solution reprojects almost as well as the true one, but it
-// puts the nose behind the head and bends the knees backwards.
+// puts the nose behind the head, bends the knees backwards and turns the toes
+// to the heels. The less a person moves, the more depends on this.
 func handedness(r *rig) float64 {
 	var nose, knees, toes []float64
 	for i := range r.points {
@@ -516,8 +521,13 @@ func handedness(r *rig) float64 {
 		if size < 1e-9 || facing == (vec3{}) {
 			continue
 		}
-		if s[Head] && s[Nose] {
+		switch {
+		case s[Head] && s[Nose]:
 			nose = append(nose, p[Nose].sub(p[Head]).dot(facing)/size)
+		case s[Nose]:
+			// Two phones rarely see both ears, but the nose is also in front of
+			// the chest.
+			nose = append(nose, p[Nose].sub(chest).dot(facing)/size)
 		}
 		for _, leg := range [2][5]int{{LeftHip, LeftKnee, LeftAnkle, LeftHeel, LeftToe}, {RightHip, RightKnee, RightAnkle, RightHeel, RightToe}} {
 			if s[leg[0]] && s[leg[1]] && s[leg[2]] {
