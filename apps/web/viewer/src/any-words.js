@@ -147,6 +147,8 @@ export const WORDS = Object.freeze({
   'facts.guess': { note: 'In the details about a movement', ja: '斜線の部分は測れていません。前後の動きから補っています。', en: 'Hatched parts were not measured. They were filled in from the moments before and after.' },
   'note.cut': { note: 'Remark on a recording that can be used', ja: '全身が見えていない時間がありました。', en: 'The whole body was not seen all the time.' },
   'note.crowd': { note: 'Remark on a recording that can be used', ja: 'ほかの人も映っていました。本人の動きになっているか確かめてください。', en: 'Somebody else was in the picture. Check that this is the right person.' },
+  'note.mixed': { note: 'Remark on a recording at a mirror that can be used', ja: '本人と鏡の像が画面の中で近づきすぎた時間がありました。本人の動きになっているか確かめてください。', en: 'You and your reflection were very close together in the picture for some time. Check that this is your own movement.' },
+  'note.unwatched': { note: 'The same: this phone has no motion sensor, or its use was not allowed', ja: 'このスマホは、記録中に動いたかどうかを測れません。動いた場合は撮り直してください。', en: 'This phone cannot tell whether it moved during the recording. If it did, record again.' },
 
   // ---- opening
   'open.title': { note: 'Heading of the screen that opens files and links', ja: 'ファイルやリンクを開く', en: 'Open a file or link' },

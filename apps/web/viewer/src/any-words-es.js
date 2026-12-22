@@ -141,6 +141,8 @@ export const words = Object.freeze({
   'facts.guess': 'Las partes rayadas no se midieron. Se completaron a partir de los momentos anteriores y posteriores.',
   'note.cut': 'El cuerpo no se vio entero todo el tiempo.',
   'note.crowd': 'Había alguien más en la imagen. Compruebe que esta sea la persona que quería grabar.',
+  'note.mixed': 'La persona y el reflejo estuvieron muy juntos en la imagen durante un tiempo. Compruebe que este sea el movimiento de la persona.',
+  'note.unwatched': 'Este teléfono no puede medir si se movió durante la grabación. Si se movió, grabe otra vez.',
 
   // ---- opening
   'open.title': 'Abrir un archivo o enlace',
@@ -351,7 +353,9 @@ export const words = Object.freeze({
   'reason.mirror_along': 'El teléfono mira a lo largo del espejo, y el reflejo muestra casi el mismo lado de la persona. Aleje el teléfono de la pared del espejo hasta que lo vea en diagonal: a unos 3 m del espejo y a unos 3 m de la persona, hacia un lado.',
   'reason.mirror_angle': 'El teléfono mira a lo largo del espejo o directamente hacia él, así que la profundidad es menos precisa.',
   'reason.mirror_exchanged': 'La persona y el reflejo llegaron en orden inverso y se intercambiaron.',
+  'reason.mirror_mixed': 'Durante una parte de la grabación, el reflejo llegó en lugar de la persona y la persona en lugar del reflejo. Esa parte se puso en su orden.',
   'reason.mirror_order': 'La persona está demasiado cerca del espejo para distinguirla de su reflejo. Colóquese al menos a un paso del espejo.',
+  'reason.mirror_short': 'La grabación es demasiado corta. Grabe al menos tres segundos con la persona y el reflejo en la imagen.',
   'reason.mirror_sides': 'No se distingue la izquierda de la derecha. Que no haya nadie más en la imagen; colóquese al menos a un paso del espejo y mueva el teléfono a donde vea a la persona o su reflejo de frente o de espaldas.',
   'reason.mirror_straight': 'El teléfono mira directamente hacia el espejo, así que no se puede medir la profundidad. Muévalo hacia un lado hasta que vea el espejo en diagonal: a unos 3 m del espejo y a unos 3 m de la persona, hacia un lado.',
   'reason.mirror_unfit': 'El reflejo no coincide con la persona. Compruebe que el espejo sea plano, que el teléfono no se haya movido y que no haya nadie más en la imagen.',

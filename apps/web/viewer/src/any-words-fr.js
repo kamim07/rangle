@@ -144,6 +144,8 @@ const plain = {
   'facts.guess': 'Les parties hachurées n’ont pas été mesurées. Elles ont été complétées à partir des instants d’avant et d’après.',
   'note.cut': 'Le corps entier n’a pas été visible tout le temps.',
   'note.crowd': 'Il y avait quelqu’un d’autre dans l’image. Vérifiez que c’est bien la personne que vous vouliez filmer.',
+  'note.mixed': 'La personne filmée et son reflet ont été très proches dans l’image pendant un moment. Vérifiez que c’est bien le mouvement de la personne.',
+  'note.unwatched': 'Ce téléphone ne peut pas mesurer s’il a bougé pendant l’enregistrement. S’il a bougé, filmez à nouveau.',
 
   // ---- opening
   'open.title': 'Ouvrir un fichier ou un lien',
@@ -354,7 +356,9 @@ const plain = {
   'reason.mirror_along': 'Le téléphone regarde le long du miroir, et le reflet montre presque le même côté de la personne. Éloignez le téléphone du mur du miroir jusqu’à voir le miroir de biais : à environ 3 m du miroir et, sur le côté, à environ 3 m de la personne.',
   'reason.mirror_angle': 'Le téléphone regarde le long du miroir ou droit vers lui ; la profondeur est donc moins précise.',
   'reason.mirror_exchanged': 'La personne et le reflet sont arrivés dans l’ordre inverse et ont été échangés.',
+  'reason.mirror_mixed': 'Pendant une partie de l’enregistrement, le reflet est arrivé à la place de la personne et inversement. Cette partie a été remise dans l’ordre.',
   'reason.mirror_order': 'La personne est trop près du miroir pour qu’on la distingue de son reflet. Placez-vous à au moins un pas du miroir.',
+  'reason.mirror_short': 'L’enregistrement est trop court. Filmez au moins trois secondes avec la personne et le reflet dans l’image.',
   'reason.mirror_sides': 'Impossible de distinguer la gauche de la droite. Ne laissez personne d’autre dans l’image, placez-vous à au moins un pas du miroir et déplacez le téléphone là où il voit la personne ou le reflet de face ou de dos.',
   'reason.mirror_straight': 'Le téléphone regarde droit vers le miroir ; la profondeur ne peut donc pas être mesurée. Déplacez-le sur le côté jusqu’à voir le miroir de biais : à environ 3 m du miroir et, sur le côté, à environ 3 m de la personne.',
   'reason.mirror_unfit': 'Le reflet ne concorde pas avec la personne. Vérifiez que le miroir est plat, que le téléphone n’a pas bougé et qu’il n’y a personne d’autre dans l’image.',

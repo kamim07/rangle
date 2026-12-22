@@ -131,6 +131,8 @@ export const words = Object.freeze({
   'facts.guess': 'Bagian berarsir tidak terukur. Bagian itu diisi dari saat-saat sebelum dan sesudahnya.',
   'note.cut': 'Ada saat ketika seluruh tubuh tidak terlihat.',
   'note.crowd': 'Ada orang lain dalam gambar. Pastikan ini gerakan orang yang dimaksud.',
+  'note.mixed': 'Selama beberapa waktu, orang dan pantulannya sangat berdekatan dalam gambar. Pastikan ini gerakan orangnya.',
+  'note.unwatched': 'Ponsel ini tidak dapat mengukur apakah ia bergerak saat merekam. Jika bergerak, rekam ulang.',
 
   'open.title': 'Buka file atau tautan',
   'open.file': 'Pilih file',
@@ -287,7 +289,9 @@ export const words = Object.freeze({
   'reason.mirror_along': 'Ponsel melihat menyusuri cermin, jadi pantulan memperlihatkan sisi orang yang hampir sama. Jauhkan ponsel dari dinding bercermin, ke tempat yang melihat cermin secara miring: sekitar 3 m dari cermin dan 3 m di samping orang.',
   'reason.mirror_angle': 'Ponsel melihat menyusuri cermin atau lurus ke cermin, jadi kedalaman kurang teliti.',
   'reason.mirror_exchanged': 'Urutan orang dan pantulan terbalik, jadi keduanya ditukar.',
+  'reason.mirror_mixed': 'Pada sebagian rekaman, orang dan pantulannya tertukar. Bagian itu sudah dikembalikan ke urutannya.',
   'reason.mirror_order': 'Orang terlalu dekat dengan cermin sehingga tidak dapat dibedakan dari pantulannya. Berdirilah paling sedikit satu langkah dari cermin.',
+  'reason.mirror_short': 'Rekaman terlalu singkat. Rekamlah paling sedikit tiga detik dengan orang dan pantulannya di dalam gambar.',
   'reason.mirror_sides': 'Kiri dan kanan tidak dapat dibedakan. Pastikan tidak ada orang lain dalam gambar, berdirilah paling sedikit satu langkah dari cermin, dan pindahkan ponsel ke tempat yang melihat orang atau pantulannya dari depan atau belakang.',
   'reason.mirror_straight': 'Ponsel melihat lurus ke cermin, jadi kedalaman tidak dapat diukur. Geser ke samping, ke tempat yang melihat cermin secara miring: sekitar 3 m dari cermin dan 3 m di samping orang.',
   'reason.mirror_unfit': 'Pantulan tidak cocok dengan orangnya. Pastikan cermin datar, ponsel tidak bergerak, dan tidak ada orang lain dalam gambar.',

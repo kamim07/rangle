@@ -62,6 +62,12 @@ test('one recording at a mirror gives two files: the person, then the reflection
   assert.equal(open, 0, 'every picture is closed');
 });
 
+test('a recording in which the two often meet carries a remark', async () => {
+  // In every fifth picture a detector finds only one of them, halfway between both.
+  const between = i => [own[i].map((p, j) => p && other[i][j] && [(p[0] + other[i][j][0]) / 2, (p[1] + other[i][j][1]) / 2, p[2]])];
+  assert.deepEqual(files(await film(i => i % 30 < 6 ? between(i) : both(i))).notes, ['mixed']);
+});
+
 test('the first recording waits for its own pictures to choose the chip, the next one does not', async () => {
   const first = await film(both);
   assert.equal(first.during, 0);
