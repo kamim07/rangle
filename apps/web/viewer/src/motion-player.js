@@ -15,7 +15,7 @@ const VIEWS = [['front', 'seeFront', 0, 0.12], ['left', 'seeLeft', Math.PI / 2, 
 // Some detectors report no hands; then the wrists leave the trail.
 const TRAILS = [[J.leftHand, COLOURS.left, J.leftWrist], [J.rightHand, COLOURS.right, J.rightWrist], [J.leftAnkle, COLOURS.left], [J.rightAnkle, COLOURS.right]];
 
-const STYLE = `
+export const STYLE = `
 :host{display:block;position:relative;contain:layout;height:min(480px,90vh);min-height:220px;min-width:max(90px,min(200px,20%));max-width:100%;overflow:hidden;color:#f0f2ed;background:#101010;font:14px/1.5 system-ui,sans-serif}
 *{box-sizing:border-box}.all{position:absolute;inset:0;container-type:size;display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1fr)}
 .stage{position:relative}.width{display:block;width:480px;max-width:100%;height:0;visibility:hidden}.pane,.pane canvas{position:absolute;inset:0;width:100%;height:100%}.pane{cursor:grab}.pane:active{cursor:grabbing}
@@ -53,13 +53,19 @@ export const make = (tag, properties = {}, ...children) => {
  * and vertical swipes scroll the page around it, and horizontal drags turn it.
  */
 export class MotionPlayer extends Playback {
+  // What a player for something else than one figure replaces.
   static words = PLAYER_WORDS;
+  static style = STYLE;
+  static Renderer = FigureRenderer;
+  static joints = JOINT_NAMES;
+  static trails = true;
+
   constructor(element, { compactControls = false, captive = false, words } = {}) {
     super();
     this.element = element;
     this.root = element.shadowRoot ?? element.attachShadow({ mode: 'open' });
     this.captive = captive;
-    this.trails = !compactControls;
+    this.trails = this.constructor.trails && !compactControls;
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.selected = -1;
     this.reason = '';
@@ -67,7 +73,7 @@ export class MotionPlayer extends Playback {
     this.pose = new Float32Array(BONES.length * 12);
     this.support = new Float32Array(BONES.length);
     this.abort = new AbortController();
-    this.renderer = new FigureRenderer(() => { this.explain(); this.changed(); });
+    this.renderer = new this.constructor.Renderer(() => { this.explain(); this.changed(); });
     this.build(compactControls);
     this.camera = new OrbitCamera(this.pane, () => { this.markView(null); this.changed(); }, captive);
     document.addEventListener('visibilitychange', () => { this.before = null; }, { signal: this.abort.signal });
@@ -110,7 +116,7 @@ export class MotionPlayer extends Playback {
     this.marks = make('div', { className: 'marks' });
     // No live region: it changes with every picture. The slider tells the time to screen readers.
     this.clock = make('div', { className: 'clock' }, make('span'), make('span', { dir: 'ltr' }, make('bdi'), make('bdi', { className: 'total' })), make('span'));
-    const speed = this.name(make('select', {}, ...SPEEDS.map(n => this.name(make('option', { value: 1 / n }), `speed${n}`))), null, 'speed');
+    const speed = this.speeds = this.name(make('select', {}, ...SPEEDS.map(n => this.name(make('option', { value: 1 / n }), `speed${n}`))), null, 'speed');
     speed.addEventListener('change', () => { this.speed = Number(speed.value); });
     const trail = this.button('showTrails', () => { this.trails = !this.trails; trail.setAttribute('aria-pressed', String(this.trails)); this.changed(); }, 'trails');
     trail.setAttribute('aria-pressed', String(this.trails));
@@ -124,9 +130,9 @@ export class MotionPlayer extends Playback {
     this.root.replaceChildren(this.all, make('canvas', { className: 'width' }));
     try {
       const sheet = new CSSStyleSheet();
-      sheet.replaceSync(STYLE);
+      sheet.replaceSync(this.constructor.style);
       this.root.adoptedStyleSheets = [sheet];
-    } catch { this.root.append(make('style', { textContent: STYLE })); }   // Safari before 16.4
+    } catch { this.root.append(make('style', { textContent: this.constructor.style })); }   // Safari before 16.4
     this.element.addEventListener('keydown', event => this.key(event), { signal: this.abort.signal });
     // A tap chooses a joint; a drag turns the view.
     let start;
@@ -154,6 +160,10 @@ export class MotionPlayer extends Playback {
     this.describe();
     this.explain();
     this.measure();
+  }
+  setSpeed(speed) {
+    this.speed = speed;
+    this.speeds.value = speed;
   }
   /** Tells a screen reader what the picture is and which keys it takes. */
   describe() { this.canvas.setAttribute('aria-label', fill(this.words.figure, { ctrl: this.captive ? '' : 'Ctrl+' })); }
@@ -221,7 +231,6 @@ export class MotionPlayer extends Playback {
   show(motion, { autoplay = !this.calm } = {}) {
     if (!this.blind && !this.renderer.gl && !canDraw()) this.giveUp();
     this.open(motion);
-    this.trailing = TRAILS.map(([joint, tint, instead = joint]) => [everSeen(motion, joint) ? joint : instead, tint]);
     this.camera.room = this.ready.room;
     this.selected = this.told = -1;
     this.slider.max = motion.frames - 1;
@@ -247,8 +256,8 @@ export class MotionPlayer extends Playback {
   view(name, instant = this.calm, turn = 0) {
     const row = VIEWS.find(row => row[0] === name);
     if (!this.ready || !row) return;
-    const { joints } = sampleAt(this.ready, this.time);
-    this.camera.goTo({ azimuth: facingOf(joints[J.leftHip], joints[J.rightHip]) + row[2] + turn, height: row[3] }, instant);
+    const { joints } = this.moment();
+    this.camera.goTo({ azimuth: facingOf(joints[J.leftHip], joints[J.rightHip]) + row[2] + turn, height: row[3], ...this.focus }, instant);
     this.markView(name);
     this.changed();
   }
@@ -264,13 +273,15 @@ export class MotionPlayer extends Playback {
     this.selected = joint;
     this.changed();
   }
+  /** What is to be seen at the present time. */
+  moment() { return { ...sampleAt(this.ready, this.time), seconds: Math.min(this.time, this.motion.duration), total: this.motion.duration }; }
   /** Pixels in the picture and metres from the eye, or null for what lies behind it. */
   project(point, matrix) {
     const v = [0, 1, 2, 3].map(r => matrix[r] * point[0] + matrix[4 + r] * point[1] + matrix[8 + r] * point[2] + matrix[12 + r]);
     return v[3] > 0 ? [(v[0] / v[3] + 1) / 2 * this.canvas.clientWidth, (1 - v[1] / v[3]) / 2 * this.canvas.clientHeight, v[3]] : null;
   }
-  spots() {
-    const { matrix } = this.camera.matrices(this.canvas.clientWidth / this.canvas.clientHeight), { joints, known } = sampleAt(this.ready, this.time);
+  spots({ joints, known } = this.moment()) {
+    const { matrix } = this.camera.matrices(this.canvas.clientWidth / this.canvas.clientHeight);
     return Array.from(known, (state, j) => state ? this.project(joints[j], matrix) : null);
   }
   pick(event) {
@@ -289,35 +300,40 @@ export class MotionPlayer extends Playback {
     if (!this.ready || this.stopped) return;
     // What nobody can see stands still, but still says where it is.
     if (this.visible) this.advance(now);
-    const turning = this.visible && this.camera.step(now), { frame } = this.paint(this.visible);
-    if (frame !== this.told) { this.told = frame; this.dispatchEvent(new CustomEvent('time', { detail: { frame } })); }
+    const turning = this.visible && this.camera.step(now), { frame, detail = { frame } } = this.paint(this.visible);
+    if (frame !== this.told) { this.told = frame; this.dispatchEvent(new CustomEvent('time', { detail })); }
     if (this.visible && (this.playing || turning)) this.changed();
   }
   /** Puts the present moment on the screen: the figure, the clock and the ring. */
   paint(figure) {
-    const { motion, time } = this, shown = sampleAt(this.ready, time);
+    const shown = this.moment();
     this.camera.centre = shown.centre;
-    if (figure) {
-      this.drawn = true;
-      poseBones(shown.joints, this.pose);
-      supportOf(shown.known, this.support);
-      this.renderer.draw({ camera: this.camera, pose: this.pose, known: this.support, centre: shown.centre, colours: COLOURS, trails: this.trails ? this.trailsAt(time) : [] });
-    }
+    if (figure) { this.drawn = true; this.render(shown); }
     this.slider.value = shown.frame;
-    this.slider.setAttribute('aria-valuetext', fill(this.words.seconds, { time: this.number.format(shown.frame / motion.frameRate) }));
-    const [now, total] = this.clock.children[1].children;
-    now.textContent = this.number.format(Math.min(time, motion.duration));
-    total.textContent = ` / ${this.number.format(motion.duration)}`;
-    const at = this.selected >= 0 && this.spots()[this.selected];
+    const [now, total] = this.clock.children[1].children, time = now.textContent = this.number.format(shown.seconds);
+    this.slider.setAttribute('aria-valuetext', fill(this.words.seconds, { time }));
+    total.textContent = ` / ${this.number.format(shown.total)}`;
+    const at = this.selected >= 0 && this.spots(shown)[this.selected];
     this.spot.hidden = !at;
     if (at) {
       this.spot.style.transform = `translate(${at[0]}px,${at[1]}px)`;
       this.spot.classList.toggle('west', at[0] > this.canvas.clientWidth - 140);
-      this.spot.firstChild.textContent = fill(shown.known[this.selected] === MEASURED ? '{joint}' : this.words.estimated, { joint: this.words[JOINT_NAMES[this.selected]] });
+      this.spot.firstChild.textContent = fill(shown.known[this.selected] === MEASURED ? '{joint}' : this.words.estimated, { joint: this.words[this.constructor.joints[this.selected]] });
     }
     return shown;
   }
-  trailsAt(time) { return this.trailing.map(([joint, tint]) => ({ tint, points: trailAt(this.ready, joint, Math.min(time, this.motion.duration)) })); }
+  render({ joints, known, centre }) {
+    poseBones(joints, this.pose);
+    supportOf(known, this.support);
+    this.renderer.draw({ camera: this.camera, pose: this.pose, known: this.support, centre, colours: COLOURS, trails: this.trailsOf(this.ready, this.time) });
+  }
+  /** The ways of hands and feet up to a time, in one colour or in that of their side. */
+  trailsOf(ready, time, colour) {
+    if (!this.trails) return [];
+    const { motion } = ready;
+    ready.trailing ??= TRAILS.map(([joint, tint, instead = joint]) => [everSeen(motion, joint) ? joint : instead, tint]);
+    return ready.trailing.map(([joint, tint]) => ({ tint: colour ?? tint, points: trailAt(ready, joint, Math.min(time, motion.duration)) }));
+  }
 
   dispose() {
     this.stopped = true;

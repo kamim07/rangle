@@ -10,7 +10,7 @@ function rowsOf(points) {
   renderer.canvas = { width: 100, height: 100 };
   renderer.programs = { trail: { program: {}, names: {} } };
   renderer.gl = new Proxy({}, { get: (_, name) => name === 'bufferData' ? (_, data) => sent.push(...data) : name === name.toUpperCase() ? 1 : () => {} });
-  renderer.drawTrails([{ tint: '#ffffff', points }], new Float32Array(16));
+  renderer.drawTrails([{ tint: '#ffffff', points }], new Float32Array(16), [0, 0, 100, 100]);
   return Array.from({ length: sent.length / 10 }, (_, i) => sent.slice(i * 10, i * 10 + 10));
 }
 

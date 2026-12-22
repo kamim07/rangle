@@ -18,7 +18,10 @@ export class Playback extends EventTarget {
     this.time = 0;
   }
   get motion() { return this.ready?.motion; }
-  get frame() { return this.ready ? Math.min(Math.round(this.time * this.motion.frameRate), this.motion.frames - 1) : 0; }
+  timeOf(frame) { return frame / this.motion.frameRate; }
+  /** The frame nearest to a time. */
+  frameAt(time) { return Math.round(time * this.motion.frameRate); }
+  get frame() { return this.ready ? Math.min(this.frameAt(this.time), this.motion.frames - 1) : 0; }
 
   /** Called after every change; the player draws then. */
   changed() {}
@@ -32,7 +35,7 @@ export class Playback extends EventTarget {
   /** Stops on a recorded frame: what is seen, what the clock says and what a note is kept with are the same moment. */
   pause() {
     this.playing = false;
-    if (this.ready) this.time = this.frame / this.motion.frameRate;
+    if (this.ready) this.time = this.timeOf(this.frame);
     this.changed();
   }
   toggle() { if (this.playing) this.pause(); else this.play(); }
@@ -40,7 +43,7 @@ export class Playback extends EventTarget {
   seek(frame) {
     frame = Math.round(frame);
     if (!this.ready || Number.isNaN(frame)) return;
-    this.time = Math.min(Math.max(frame, 0), this.motion.frames - 1) / this.motion.frameRate;
+    this.time = this.timeOf(Math.min(Math.max(frame, 0), this.motion.frames - 1));
     this.changed();
   }
 

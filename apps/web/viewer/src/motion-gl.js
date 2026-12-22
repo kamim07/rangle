@@ -5,11 +5,11 @@ import { BONES, bodyMesh } from './motion-body.js';
  * library would be ten times larger than the page and the movement together.
  */
 
-const COMMON = `#version 300 es
+export const COMMON = `#version 300 es
 precision highp float;
 vec3 toScreen(vec3 c) { return pow(clamp(c / (c * 0.55 + 0.62), 0.0, 1.0), vec3(1.0 / 2.2)); }
 `;
-const SKIN = `
+export const SKIN = `
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in uvec4 bones;
@@ -243,11 +243,17 @@ export class FigureRenderer {
     return w / h;
   }
 
-  /** trails: [{ tint, points }] with the points of trailAt */
-  draw({ camera, pose, known, centre, trails = [], colours }) {
-    const gl = this.gl;
-    if (!gl || gl.isContextLost()) return;
-    const aspect = this.resize(), { matrix, eye } = camera.matrices(aspect), area = [centre[0] - 0.25, centre[1] - 0.2, 2.1];
+  draw({ camera, ...figure }) {
+    if (!this.gl || this.gl.isContextLost()) return;
+    const view = camera.matrices(this.resize());
+    this.stage(figure, view, [0, 0, this.canvas.width, this.canvas.height]);
+  }
+  /**
+   * Draws a figure on its floor into one box of the canvas, seen with the matrices of a camera.
+   * trails: [{ tint, points }] with the points of trailAt
+   */
+  stage({ pose, known, centre, trails = [], colours }, { matrix, eye }, box) {
+    const gl = this.gl, area = [centre[0] - 0.25, centre[1] - 0.2, 2.1];
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     // shadow picture
@@ -267,7 +273,7 @@ export class FigureRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.shadowMap);
     gl.generateMipmap(gl.TEXTURE_2D);
     // screen
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.viewport(...box);
     const back = [16 / 255, 16 / 255, 16 / 255];
     gl.clearColor(...back, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -290,15 +296,15 @@ export class FigureRenderer {
     gl.uniform3fv(names.base, linear(colours.base));
     gl.bindVertexArray(this.figure);
     gl.drawElements(gl.TRIANGLES, this.count, this.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
-    if (trails.length) this.drawTrails(trails, matrix);
+    if (trails.length) this.drawTrails(trails, matrix, box);
     gl.bindVertexArray(null);
   }
 
-  drawTrails(trails, matrix) {
+  drawTrails(trails, matrix, [, , width, height]) {
     const gl = this.gl, { program, names } = this.programs.trail;
     gl.useProgram(program);
     gl.uniformMatrix4fv(names.view, false, matrix);
-    gl.uniform2f(names.screen, this.canvas.width / 2, this.canvas.height / 2);
+    gl.uniform2f(names.screen, width / 2, height / 2);
     gl.uniform1f(names.wide, 2.4 * Math.min(devicePixelRatio || 1, 2));
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
