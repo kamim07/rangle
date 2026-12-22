@@ -23,16 +23,19 @@ ARG RANGLE_DEMO=false
 ARG RANGLE_PREVIEW_URL=
 ARG RANGLE_SCENE_URL=
 ARG RANGLE_LIVE_MEDIA_ORIGIN=
+ARG RANGLE_MOTION=false
 COPY apps/web/ ./
 COPY scripts/precompress-web.mjs scripts/precompress-web.test.mjs /src/scripts/
 RUN node --test /src/scripts/precompress-web.test.mjs \
     && npm run build --prefix viewer \
+    && if [ "${RANGLE_MOTION}" = true ]; then npm run fetch-pose --prefix viewer; else rm -rf web/viewer/pose; fi \
     && flutter --suppress-analytics build web --release --no-pub --no-web-resources-cdn \
        --dart-define=RANGLE_API_URL="${RANGLE_API_URL}" \
        --dart-define=RANGLE_DEMO="${RANGLE_DEMO}" \
        --dart-define=RANGLE_PREVIEW_URL="${RANGLE_PREVIEW_URL}" \
        --dart-define=RANGLE_SCENE_URL="${RANGLE_SCENE_URL}" \
        --dart-define=RANGLE_LIVE_MEDIA_ORIGIN="${RANGLE_LIVE_MEDIA_ORIGIN}" \
+       --dart-define=RANGLE_MOTION="${RANGLE_MOTION}" \
     && node /src/scripts/precompress-web.mjs build/web
 
 FROM golang:1.27.3-bookworm AS go-build

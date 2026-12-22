@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { patchTextureSizing } from './texture-sizing.mjs';
 
 const upstream = JSON.parse(await readFile(new URL('node_modules/@mkkellogg/gaussian-splats-3d/package.json', import.meta.url), 'utf8'));
@@ -28,3 +28,20 @@ await build({
 });
 if (patchedModules !== 1) throw new Error('GaussianSplats3D texture sizing patch was not applied exactly once');
 await writeFile(new URL('../web/viewer/THIRD_PARTY_LICENSES.txt', import.meta.url), notices.join('\n\n'));
+
+// Joint-only replay and capture. They share nothing with the Gaussian viewer,
+// so an old phone loads a small page instead of a splat renderer.
+await build({
+  entryPoints: { 'motion-view': 'src/motion-view.js', 'motion-embed': 'src/motion-embed.js', capture: 'src/capture-page.js', 'capture-worker': 'src/capture-worker.js' },
+  bundle: true, format: 'esm', minify: true, legalComments: 'eof', outdir: '../web/viewer',
+  external: ['./pose/*'],
+  banner: { js: '/*! three.js MIT notice: ./THIRD_PARTY_LICENSES.txt; MediaPipe Apache-2.0: ./pose/LICENSE and ./pose/NOTICE */' },
+});
+// The pose runtime is served from this origin: the page's security policy
+// allows no other. The model file itself is fetched by fetch-pose.mjs.
+const pose = new URL('../web/viewer/pose/', import.meta.url);
+await mkdir(pose, { recursive: true });
+for (const name of ['LICENSE', 'NOTICE', 'vision_bundle.mjs', 'wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm',
+  'wasm/vision_wasm_module_internal.js', 'wasm/vision_wasm_module_internal.wasm']) {
+  await copyFile(new URL(`node_modules/@mediapipe/tasks-vision/${name}`, import.meta.url), new URL(name.split('/').at(-1), pose));
+}

@@ -19,3 +19,12 @@ web/viewer/temporal-worker.js.LEGAL.txt
 web/viewer/THIRD_PARTY_LICENSES.txt
 .local/
 *.log
+web/viewer/motion-view.js
+web/viewer/motion-view.js.LEGAL.txt
+web/viewer/capture.js
+web/viewer/capture.js.LEGAL.txt
+web/viewer/capture-worker.js
+web/viewer/capture-worker.js.LEGAL.txt
+web/viewer/pose/
+web/viewer/motion-embed.js
+web/viewer/motion-embed.js.LEGAL.txt
