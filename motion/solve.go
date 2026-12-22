@@ -24,7 +24,9 @@ type Options struct {
 	// Mirror is for one phone that sees a person and the person's reflection in
 	// a flat mirror. It takes two tracks from the same pictures: the person, then
 	// the reflection as it appears, not flipped and with the sides as the
-	// detector named them. The result is the movement of the person.
+	// detector named them. The result is the movement of the person. Pictures that
+	// were flipped as a whole, as selfie views are, give the movement of the
+	// reflection, and nothing in the tracks tells.
 	Mirror bool
 }
 

@@ -320,8 +320,8 @@ var (
 // The geometry is the same when person and reflection are exchanged, but then
 // the person is behind the mirror, and the movement is that of the reflection:
 // a right-handed throw becomes a left-handed one. So the side has to be
-// certain. In 193 takes of real dancers the distance was right within 0.07
-// metres in 95 of 100 and within 0.14 in all, and nobody's hips come closer to a
+// certain. In 164 takes of real dancers the distance was right within 0.08
+// metres in 95 of 100 and within 0.15 in all, and nobody's hips come closer to a
 // mirror than nearMirror.
 const nearMirror = 0.15
 
