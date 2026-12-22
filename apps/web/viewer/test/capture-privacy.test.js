@@ -25,7 +25,7 @@ test('pictures are made in one place and requests leave from known places', () =
   // capture-api.js talks to the server; capture-pose.js reads the model file and tests the policy.
   assert.deepEqual(having(/\bfetch\(/), ['capture-api.js', 'capture-pose.js']);
   assert.deepEqual(having(/postMessage\(/), ['capture-detector.js', 'capture-worker.js']);
-  assert.deepEqual([...sources.get('capture-pose.js').matchAll(/fetch\(([^)]*\)?)/g)].map(match => match[1]), ["'data:,')", "at('pose_landmarker_full.task')"]);
+  assert.deepEqual([...sources.get('capture-pose.js').matchAll(/fetch\(([^)]*\)?)/g)].map(match => match[1]), ["'data:,')", "at(`pose_landmarker_${model}.task`)"]);
   for (const [name, text] of sources) assert.doesNotMatch(text, /https?:\/\/(?!www\.w3\.org\/2000\/svg)/, `${name} names another origin`);
 });
 

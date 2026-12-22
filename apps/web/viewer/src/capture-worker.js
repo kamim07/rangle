@@ -7,7 +7,7 @@ import { Pose, PoseError } from './capture-pose.js';
 let pose;
 
 const answers = {
-  async open() { pose = await Pose.open('module'); },
+  async open({ model }) { pose = await Pose.open('module', model); },
   detect({ images: [image] }) {
     const start = performance.now(), people = pose.detect(image);
     return { people, each: performance.now() - start };

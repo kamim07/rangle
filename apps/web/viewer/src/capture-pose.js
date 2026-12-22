@@ -29,17 +29,17 @@ export async function confined(scope = globalThis, patience = 1000) {
   try { await scope.fetch('data:,'); return false; } catch { return refused; }
 }
 
-async function readModel() {
-  const response = await fetch(at('pose_landmarker_full.task'), { credentials: 'omit' });
+async function readModel(model) {
+  const response = await fetch(at(`pose_landmarker_${model}.task`), { credentials: 'omit' });
   if (!response.ok) throw new PoseError('model_missing', '姿勢を読み取るためのファイルがサーバーにありません。管理者に連絡してください。');
   return new Uint8Array(await response.arrayBuffer());
 }
 
 export class Pose {
-  /** kind is "module" in a module worker and "script" on a page. */
-  static async open(kind) {
+  /** kind is "module" in a module worker and "script" on a page; model is "heavy" or "full". */
+  static async open(kind, model) {
     if (!await confined()) throw new PoseError('not_confined', 'この画面の安全設定を確認できないため、カメラを使えません。管理者に連絡してください。');
-    const [{ PoseLandmarker }, modelAssetBuffer] = await Promise.all([import('./pose/vision_bundle.mjs'), readModel()]);
+    const [{ PoseLandmarker }, modelAssetBuffer] = await Promise.all([import('./pose/vision_bundle.mjs'), readModel(model)]);
     const name = kind === 'module' ? 'vision_wasm_module_internal' : 'vision_wasm_internal';
     const pose = new Pose(), canvas = kind === 'module' ? new OffscreenCanvas(1, 1) : document.createElement('canvas');
     // Both chips receive the picture through a graphics context, and phones take

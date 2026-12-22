@@ -9,7 +9,14 @@ import { Pose, PoseError } from './capture-pose.js';
  */
 
 const SILENCE = 20000; // milliseconds after which a worker counts as broken
-const LOADING = 180000; // the first visit loads about 24 MB, perhaps over a mobile network
+const LOADING = 300000; // the first visit loads about 45 MB, perhaps over a mobile network
+/**
+ * Milliseconds per picture from which on the smaller model is the better one.
+ * The larger model is right more often: on public footage it lowered the error
+ * by a third, even with half the pictures. Beyond this limit it could not look
+ * at 15 pictures a second of a ten second recording in the time people wait.
+ */
+const TOO_SLOW = 280;
 
 class WorkerDetector {
   /** Calculation continues during a recording. */
@@ -28,7 +35,7 @@ class WorkerDetector {
     this.worker.addEventListener('error', () => this.close());
   }
 
-  ask(type, images = [], patience = SILENCE) {
+  ask(type, images = [], patience = SILENCE, more = {}) {
     if (this.closed) {
       for (const image of images) image.close();
       return Promise.reject(new PoseError('worker_gone', '計算が途中で止まりました。'));
@@ -37,11 +44,11 @@ class WorkerDetector {
       const id = ++this.count, timer = setTimeout(() => this.close(), patience);
       const settle = act => value => { clearTimeout(timer); act(value); };
       this.waiting.set(id, { resolve: settle(resolve), reject: settle(reject) });
-      this.worker.postMessage({ id, type, images }, images);
+      this.worker.postMessage({ id, type, images, ...more }, images);
     });
   }
 
-  open() { return this.ask('open', [], LOADING); }
+  open(model) { return this.ask('open', [], LOADING, { model }); }
   detect(image) { return this.ask('detect', [image]); }
   tune(images) { return this.ask('tune', images); }
 
@@ -56,7 +63,7 @@ class WorkerDetector {
 /** The fallback. Each picture blocks the page, so it breathes in between. */
 class PageDetector {
   parallel = false;
-  async open() { this.pose = await Pose.open('script'); }
+  async open(model) { this.pose = await Pose.open('script', model); }
   async run(images, act) {
     await new Promise(resolve => setTimeout(resolve, 0));
     try { return await act(); } catch (error) {
@@ -86,6 +93,7 @@ export class DetectorPool {
     this.cores = cores;
     this.make = make;
     this.members = [];
+    this.model = 'heavy';
     this.chip = 'CPU';
     this.each = 0; // milliseconds per picture and detector, middle of the last few
     this.recent = [];
@@ -108,7 +116,7 @@ export class DetectorPool {
   }
   async opened(parallel) {
     const detector = this.make(parallel);
-    try { await detector.open(); } catch (error) { detector.close(); throw error; }
+    try { await detector.open(this.model); } catch (error) { detector.close(); throw error; }
     if (!this.finished) return detector;
     detector.close();
     throw new PoseError('closed', '計算を止めました。');
@@ -121,11 +129,17 @@ export class DetectorPool {
     return people;
   }
 
-  /** Chooses the chip, then adds a second worker where that helps. */
+  /**
+   * Chooses the chip, then adds a second worker where that helps. True means
+   * that this device needed the smaller model and has to be tuned once more.
+   */
   tune(images) { return this.settled = this.settled.then(() => this.settle(images)); }
   async settle(images) {
     const [first] = this.members;
-    if (!first) return images.forEach(image => image.close());
+    if (!first) {
+      for (const image of images) image.close();
+      return false;
+    }
     try {
       const { chip, each } = await first.tune(images);
       Object.assign(this, { chip, each, recent: [each] });
@@ -135,6 +149,11 @@ export class DetectorPool {
       await this.open();
     }
     await this.pair();
+    if (this.model !== 'heavy' || this.pace <= TOO_SLOW) return false;
+    this.model = 'full';
+    for (const member of this.members.splice(0)) member.close();
+    await this.open();
+    return true;
   }
   async pair() {
     if (this.chip !== 'CPU' || !this.parallel || this.cores < 4 || this.members.length !== 1) return;

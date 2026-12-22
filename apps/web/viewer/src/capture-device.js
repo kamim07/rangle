@@ -163,8 +163,9 @@ export class DeviceRole {
     const { state, message } = this, words = $('status').textContent, wait = '計算の方法を選んでいます。数秒待ってください。';
     this.enter('waiting', wait);
     say($('status'), wait);
-    await this.pool.tune(this.samples.splice(0));
+    const again = await this.pool.tune(this.samples.splice(0));
     if (!this.running || this.broken || this.state !== 'waiting') return;
+    this.tuned = !again;
     this.enter(state, message);
     say($('status'), words);
   }
