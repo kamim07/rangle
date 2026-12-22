@@ -25,8 +25,8 @@ export const ENGINE_REASONS = Object.freeze({
     en: 'The calculation stopped half way. Close other apps or tabs and try again.' },
   engine_stopped: { ja: '計算を止めました', en: 'The calculation was stopped.' },
   invalid_request: { ja: '記録のファイルを読み取れませんでした', en: 'The recording could not be read.' },
-  invalid_options: { ja: '身長を確かめてください。70〜250cmの範囲で、メートルで渡します',
-    en: 'Check the height: 0.7 to 2.5 metres.' },
+  invalid_options: { ja: '身長を確かめてください。70〜250cmで入れてください',
+    en: 'Check the height. It has to be between 70 and 250 cm.' },
   not_available: { ja: 'この機能はまだ使えません', en: 'This is not available yet.' },
 });
 

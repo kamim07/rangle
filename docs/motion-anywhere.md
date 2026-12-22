@@ -79,13 +79,15 @@ npm ci && npm run fetch-pose && npm run build:static
 
 ## 言語を足す
 
-言葉はすべて`src/any-words.js`にあり、いまは日本語と英語がそろっている。次の命令で、説明付きの一覧が出る。
+日本語、英語、スペイン語、フランス語、ポルトガル語（ブラジル）、中国語（簡体字）、ヒンディー語、アラビア語、インドネシア語がある。**日本語以外は機械が書いたもので、母語の人は確かめていない。** 直せる人の指摘が最も助けになる。
+
+言葉の一覧は`src/any-words.js`（日本語と英語）と`src/any-words-言語.js`にある。ページは表示する言語だけを読み込み、端末には全部を保存する。次の命令で、説明付きの一覧が出る。
 
 ```bash
 node -e "import('./src/any-words.js').then(({ table }) => console.log(JSON.stringify(table(), null, 2)))"
 ```
 
-訳を`src/any-languages.js`に入れる。`{ }`の中の言葉はそのまま残す。抜けた項目や壊れた`{ }`は`npm test`が知らせる。訳のない項目は英語で出る。右から左へ書く言語では、並びが自動で逆になる。
+訳を`src/any-words-言語.js`に書き、`src/any-languages.js`に1行足す。`{ }`の中の言葉はそのまま残す。抜けた項目や壊れた`{ }`は`npm test`が知らせる。訳のない項目は英語で出る。右から左へ書く言語では、並びが自動で逆になる。
 
 計算側の文章（`testdata/motion/reasons.json`など）を変えたら、`node pack-reasons.mjs`を実行する。
 

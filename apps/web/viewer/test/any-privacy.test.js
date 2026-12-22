@@ -41,5 +41,5 @@ test('all words come from any-words.js', () => {
   // Signs, the name of the program and what is there before a script has run.
   const text = page.replace(/<style>.*?<\/style>|<noscript>.*?<\/noscript>|<p id="late">.*?<\/p>|<!--.*?-->|<[^>]+>/gs, ' ').replace(/\s+/g, ' ').trim();
   assert.equal(text, 'rangle rangle');
-  for (const [name, source] of sources) if (!/any-(words|reasons|languages)\.js/.test(name)) assert.doesNotMatch(source, /[\u3040-\u30ff\u4e00-\u9fff]/, name);
+  for (const [name, source] of sources) if (!/any-(words(-[\w-]+)?|reasons|languages)\.js/.test(name)) assert.doesNotMatch(source, /[\u3040-\u30ff\u4e00-\u9fff]/, name);
 });

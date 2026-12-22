@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { MORE } from '../src/any-languages.js';
+import { learn, learned, MORE } from '../src/any-languages.js';
 import { LANGUAGES, languageFor, Speech, table, WORDS } from '../src/any-words.js';
 import { PAIR_WORDS } from '../src/motion-pair.js';
 import { PLAYER_WORDS } from '../src/motion-words.js';
@@ -9,7 +9,7 @@ import { asModule, reasons } from '../pack-reasons.mjs';
 
 const read = path => readFile(new URL(path, import.meta.url), 'utf8');
 const all = table(), page = await read('../../web/anywhere.html');
-const names = (await readdir(new URL('../src/', import.meta.url))).filter(name => name.startsWith('any-') && !['any-words.js', 'any-reasons.js'].includes(name));
+const names = (await readdir(new URL('../src/', import.meta.url))).filter(name => name.startsWith('any-') && !/^any-(words|reasons)/.test(name));
 const sources = (await Promise.all(names.map(name => read(`../src/${name}`)))).join('\n');
 const braces = text => [...text.matchAll(/\{(\w+)\}/g)].map(([, name]) => name).sort();
 
@@ -21,12 +21,15 @@ test('every key has a note, Japanese and English with the same braces', () => {
   }
 });
 
-test('other languages have the same keys and braces', () => {
-  for (const [code, { name, words }] of Object.entries(MORE)) {
-    assert.ok(name, code);
-    assert.deepEqual(Object.keys(words).filter(key => !all[key]), [], `${code} has keys that nobody asks for`);
-    assert.deepEqual(Object.keys(WORDS).filter(key => !words[key]), [], `${code} lacks words`);
-    for (const [key, text] of Object.entries(words)) assert.deepEqual(braces(text), braces(all[key].en), `${code} ${key}`);
+test('other languages have the same keys and braces', async () => {
+  for (const [code, { name }] of Object.entries(MORE)) {
+    await learn(code);
+    const words = learned[code];
+    assert.ok(name && words, code);
+    // A solver that is newer than this page may have more reasons; their words may be here already.
+    assert.deepEqual(Object.keys(words).filter(key => !all[key] && !key.startsWith('reason.')), [], `${code} has keys that nobody asks for`);
+    assert.deepEqual(Object.keys(all).filter(key => !words[key]), [], `${code} lacks words`);
+    for (const [key, text] of Object.entries(words)) assert.deepEqual(braces(text), braces(all[key]?.en ?? ''), `${code} ${key}`);
   }
 });
 
@@ -42,8 +45,9 @@ test('the page asks for no key that is not there, and no key waits in vain', () 
   assert.deepEqual(Object.keys(WORDS).filter(key => !used.has(key)), []);
 });
 
-test('the players get every word they have, in either language', () => {
-  for (const code of ['ja', 'en']) {
+test('the players get every word they have, in every language', async () => {
+  for (const code of Object.keys(LANGUAGES)) {
+    await learn(code);
     const words = new Speech(code), one = words.player(), two = words.player(true);
     assert.deepEqual(Object.keys(PLAYER_WORDS).filter(key => !one[key]), []);
     assert.deepEqual(Object.keys(PAIR_WORDS).filter(key => !two[key]), []);
@@ -77,7 +81,7 @@ test('numbers, units and days are written as in the language', () => {
   assert.equal(ar.direction, 'rtl');
   assert.equal(ja.direction, 'ltr');
   assert.match(ar.length(120), /١٢/);
-  assert.equal(ar.say('app.back'), 'Back', 'what is not translated is English');
+  assert.equal(new Speech('fa').say('app.back'), 'Back', 'what is not translated is English');
   assert.equal(ja.joint(-1), '全身');
   assert.equal(ja.joint(20), '腰');
   assert.throws(() => ja.say('no.such'), /no words/);

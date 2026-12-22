@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { MORE } from './src/any-languages.js';
 import { patchTextureSizing } from './texture-sizing.mjs';
 
 const upstream = JSON.parse(await readFile(new URL('node_modules/@mkkellogg/gaussian-splats-3d/package.json', import.meta.url), 'utf8'));
@@ -33,9 +34,11 @@ await writeFile(new URL('../web/viewer/THIRD_PARTY_LICENSES.txt', import.meta.ur
 // so an old phone loads a small page instead of a splat renderer.
 await build({
   entryPoints: { 'motion-view': 'src/motion-view.js', 'motion-embed': 'src/motion-embed.js', capture: 'src/capture-page.js', 'capture-worker': 'src/capture-worker.js',
-    engine: 'src/engine.js', 'engine-worker': 'src/engine-worker.js', offline: 'src/offline.js', any: 'src/any-page.js' },
+    engine: 'src/engine.js', 'engine-worker': 'src/engine-worker.js', offline: 'src/offline.js', any: 'src/any-page.js',
+    // A page loads only the language that it shows.
+    ...Object.fromEntries(Object.keys(MORE).map(code => [`any-words-${code}`, `src/any-words-${code}.js`])) },
   bundle: true, format: 'esm', minify: true, legalComments: 'eof', outdir: '../web/viewer',
-  external: ['./pose/*', './engine/*'],
+  external: ['./pose/*', './engine/*', './any-words-*'],
   banner: { js: '/*! three.js MIT notice: ./THIRD_PARTY_LICENSES.txt; MediaPipe Apache-2.0: ./pose/LICENSE and ./pose/NOTICE */' },
 });
 // The pose runtime is served from this origin: the page's security policy

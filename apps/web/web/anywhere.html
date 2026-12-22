@@ -13,6 +13,8 @@
     body{margin:0;min-height:100vh;min-height:100dvh;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
     header{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;overflow-wrap:normal;padding:6px 16px;border-bottom:1px solid var(--line);min-height:60px}
     header strong{font-size:1.125rem}header label{margin-inline-start:auto}
+    /* As wide as the language that is chosen, not as the longest one in the list, so that the header stays one line on a phone. */
+    #language{field-sizing:content}
     main{max-width:1200px;margin:0 auto;padding:16px 16px 56px}
     h1{font-size:1.5rem;line-height:1.25;margin:0 0 8px}h2{font-size:1.25rem;line-height:1.3;margin:0 0 10px}h3{font-size:1.0625rem;margin:0 0 6px}p{margin:0 0 10px}:is(h1,h2,h3):focus{outline:none}
     .quiet{color:var(--quiet);font-size:.9375rem}
@@ -190,7 +192,7 @@
   <p id="said" role="status"></p>
 
   <dialog id="ask"><form method="dialog"><p id="ask-text"></p><div class="row"><button id="ask-no" value="no" data-t="app.cancel"></button><button id="ask-yes" value="yes" class="main"></button></div></form></dialog>
-  <dialog id="height"><form><h2><label for="height-field" data-t="height.title"></label></h2><p class="row" dir="ltr"><input id="height-field" type="text" inputmode="numeric" size="4" maxlength="5" autocomplete="off" required aria-describedby="height-why height-wrong"><span data-t="height.unit" style="align-self:center"></span></p>
+  <dialog id="height"><form><h2><label for="height-field" data-t="height.title"></label></h2><p class="row"><input id="height-field" type="text" inputmode="numeric" size="4" maxlength="5" autocomplete="off" required aria-describedby="height-why height-wrong"><span data-t="height.unit" style="align-self:center"></span></p>
     <p id="height-feet" class="row" dir="ltr" hidden><select id="feet" data-label="height.title"></select><select id="inches" data-label="height.title"></select></p>
     <p id="height-wrong" role="alert"></p><p id="height-why" class="quiet" data-t="height.why"></p><div class="row"><button id="height-no" type="button" data-t="app.cancel"></button><button class="main" data-t="height.next"></button></div></form></dialog>
   <dialog id="send"><form method="dialog"><h2 data-t="send.title"></h2><p data-t="send.warn"></p><label class="tick"><input id="consent" type="checkbox"><span data-t="send.consent"></span></label>

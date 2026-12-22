@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { MORE } from './src/any-languages.js';
 
 /**
  * The files of the pages that work without a server, in the groups in which a
@@ -11,7 +12,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
  */
 export const GROUPS = {
   // Stored on the first visit. The first one is also what visitors of the folder see.
-  pages: ['anywhere.html', 'viewer/any.js', 'motion.html', 'motion-sample.rgm', 'viewer/motion-view.js', 'viewer/motion-embed.js', 'viewer/engine.js', 'viewer/engine-worker.js', 'viewer/offline.js'],
+  pages: ['anywhere.html', 'viewer/any.js', ...Object.keys(MORE).map(code => `viewer/any-words-${code}.js`),
+    'motion.html', 'motion-sample.rgm', 'viewer/motion-view.js', 'viewer/motion-embed.js', 'viewer/engine.js', 'viewer/engine-worker.js', 'viewer/offline.js'],
   // Stored when a page asks for it.
   engine: ['viewer/engine/engine.wasm', 'viewer/engine/wasm_exec.js'],
   pose: ['viewer/capture-worker.js', 'viewer/pose/vision_bundle.js', 'viewer/pose/vision_wasm_module_internal.js', 'viewer/pose/vision_wasm_module_internal.wasm',

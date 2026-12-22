@@ -1,4 +1,4 @@
-import { MORE } from './any-languages.js';
+import { learned, MORE } from './any-languages.js';
 import { REASONS } from './any-reasons.js';
 import { ENGINE_REASONS } from './engine.js';
 import { JOINT } from './motion-codec.js';
@@ -49,7 +49,7 @@ export const WORDS = Object.freeze({
   'stored.impossible': { note: 'The browser cannot store the programs, for example in a private window', ja: 'このブラウザの今の開き方では、プログラムを保存できません。使うには通信が要ります。', en: 'Opened like this, the browser cannot store the programs. A network is needed.' },
   'stored.keep': { note: 'Button that loads and stores the programs', ja: '保存する', en: 'Store them now' },
   'stored.drop': { note: 'Button that deletes the programs', ja: 'プログラムを消す', en: 'Delete the programs' },
-  'stored.dropAll': { note: 'Button that deletes the programs, all movements and all settings', ja: 'この端末にあるものを全部消す', en: 'Delete everything on this device' },
+  'stored.dropAll': { note: 'Button that deletes the programs, all movements and all settings', ja: 'このページが保存したものを全部消す', en: 'Delete everything this page has stored' },
   'stored.sure': { note: 'Question before everything is deleted', ja: 'プログラム、保存した動き、身長と言語の設定を消しますか。元に戻せません。', en: 'Delete the programs, all saved movements, the height and the language? This cannot be undone.' },
   'stored.gone': { note: 'Said after deleting', ja: '消しました。', en: 'Deleted.' },
   'stored.load': { note: 'While programs are loaded. {done} and {all} are for example 12 MB and 60 MB', ja: 'プログラムを読み込んでいます。{all}のうち{done}', en: 'Loading the programs: {done} of {all}' },
@@ -310,11 +310,12 @@ export class Speech {
   constructor(code, tags = []) {
     this.code = code;
     this.words = table();
-    this.own = MORE[code]?.words ?? {};
     this.direction = RIGHT_TO_LEFT.has(code) ? 'rtl' : 'ltr';
     this.tag = tags.find(tag => tag.toLowerCase().startsWith(`${code.toLowerCase()}-`)) ?? code;
   }
   has(key) { return Object.hasOwn(this.words, key); }
+  /** The words of any-languages.js, as soon as they were loaded. */
+  get own() { return learned[this.code] ?? {}; }
   /** The words of a key with its values. A number is written as in this language. */
   say(key, values = {}) {
     const text = this.own[key] ?? this.words[key]?.[this.code] ?? this.words[key]?.en;
@@ -349,6 +350,7 @@ export class Speech {
   percent(value) { return this.number(value / 100, { style: 'percent' }); }
   megabytes(bytes) { return this.unit(bytes / 1e6, 'megabyte', bytes < 1e7 ? 1 : 0); }
   date(time) { return new Intl.DateTimeFormat(this.tag, { dateStyle: 'medium', timeStyle: 'short' }).format(time); }
-  clock(time) { return new Intl.DateTimeFormat(this.tag, { timeStyle: 'medium' }).format(time); }
+  /** With 24 hours in every language: people compare it between phones, and these may speak different ones. */
+  clock(time) { return new Intl.DateTimeFormat(this.tag, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(time); }
   list(parts) { return Intl.ListFormat ? new Intl.ListFormat(this.tag, { type: 'conjunction' }).format(parts) : parts.join(', '); }
 }

@@ -1,6 +1,7 @@
 import { BODIES, drawMirror, drawPhones, sign, thumbnail } from './any-draw.js';
 import { AnyEngine } from './any-engine.js';
 import { differenceWords, tempoWords, timeWords, unseenJoints } from './any-findings.js';
+import { learn } from './any-languages.js';
 import { Marks } from './any-marks.js';
 import { parseMovement, readFile, readText } from './any-pack.js';
 import { nextMinute, Recorder } from './any-record.js';
@@ -637,7 +638,10 @@ function translate() {
   if ($('working').what) say($('working-text'), t($('working').what));
   if (!$('sorry').hidden) say($('sorry-text'), speech.sorry($('sorry').problem));
 }
-function speak(code) {
+async function speak(code) {
+  await learn(code);
+  // Somebody may have chosen another one while this one was loaded.
+  if ($('language').value !== code) return;
   speech = new Speech(code, tags);
   for (const one of [recorder, sender, marks.one, marks.pair]) one.speech = speech;
   translate();
@@ -654,7 +658,7 @@ function begin() {
   $('draw-mirror').append(drawMirror());
   $('draw-phones').append(drawPhones());
   $('language').append(...Object.entries(LANGUAGES).map(([code, name]) => new Option(name, code, false, code === speech.code)));
-  $('language').addEventListener('change', () => { remember({ language: $('language').value }); speak($('language').value); });
+  $('language').addEventListener('change', () => { remember({ language: $('language').value }); void speak($('language').value); });
   $('back').addEventListener('click', () => history.back());
   $('sorry-close').addEventListener('click', hush);
   $('to-how').addEventListener('click', () => { example = null; go('how'); });
@@ -675,4 +679,4 @@ function begin() {
     sorry(error instanceof Trouble ? error : new Trouble('link', {}, error));
   }
 }
-begin();
+void learn(speech.code).then(begin);
