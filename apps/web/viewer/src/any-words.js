@@ -26,7 +26,7 @@ export const WORDS = Object.freeze({
 
   // ---- start
   'start.lead': { note: 'Start screen: what the page is, in one sentence', ja: 'スマホ1台と鏡で動きを立体に記録し、手本と比べられます。', en: 'Record a movement in 3D with one phone and a mirror, and compare it with an example.' },
-  'start.private': { note: 'Start screen: what is kept', ja: '写真や映像は保存も送信もしません。ここで記録したもの、印を付けたもの、保存したものは、身長や設定といっしょにこの端末に残ります。自分で送らないかぎり、外へは出ません。', en: 'Pictures are neither saved nor sent. What you record, mark or save here stays on this device, with the height and your settings. None of it is sent unless you send it.' },
+  'start.private': { note: 'Start screen: what is kept', ja: '写真や映像は保存も送信もしません。ここで記録したものや印は、身長や設定といっしょにこの端末に残ります。自分で送らないかぎり、外へは出ません。', en: 'Pictures are neither saved nor sent. What you record, mark or save here stays on this device, with the height and your settings. None of it is sent unless you send it.' },
   'start.record': { note: 'Large button on the start screen', ja: '記録する', en: 'Record' },
   'start.record.hint': { note: 'Small line in that button', ja: 'スマホ1台と鏡、または2〜4台', en: 'One phone and a mirror, or 2 to 4 phones' },
   'start.open': { note: 'Large button on the start screen', ja: 'ファイルやリンクを開く', en: 'Open a file or link' },

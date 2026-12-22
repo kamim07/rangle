@@ -47,6 +47,7 @@ import { Offline } from './offline.js';
 const LENGTHS = [4, 6, 8, 10], DELAYS = [10, 5]; // seconds, the usual one first; three metres take longer than somebody thinks
 const TOGETHER = [10, 15]; // seconds that several phones record: their clocks differ, and what they have in common has to be long enough
 const MOST_PHONES = 4;
+const PROGRAMS = 60e6; // bytes that a device stores for recording, as long as the exact number is not known
 
 const known = recall(), tags = [...navigator.languages ?? [navigator.language ?? 'en']];
 let speech = new Speech(LANGUAGES[known.language] ? known.language : languageFor(tags), tags);
@@ -309,7 +310,7 @@ async function programs() {
 }
 /** Hands that to write. A slow first visit has to load the pages before anything is known, and meanwhile an estimate has to do. */
 function aboutPrograms(write) {
-  const guess = setTimeout(write, 1000, { possible: true, size: MEGABYTES * 1e6 });
+  const guess = setTimeout(write, 1000, { possible: true, size: PROGRAMS });
   void programs().then(now => { clearTimeout(guess); write(now); });
 }
 let dropped = false, deleted = false; // whether the programs were deleted on this page, or everything

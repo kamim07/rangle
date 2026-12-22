@@ -416,6 +416,40 @@ test('nothing that was recorded gets lost: not by leaving, not by stopping, not 
   await leave(page);
 });
 
+test('a recording waits for a solver that did not arrive, and an attempt keeps the example it was made for', options, async () => {
+  const page = await visit(fragmentOf([example]));
+  await shown(page, 'one');
+  await page.click('#one-try');
+  await page.context().route('**/engine-worker.js', route => route.abort());
+  await begin(page);
+  await sorry(page, /solver could not be loaded/);
+  assert.equal(await page.evaluate(() => document.querySelector('#how').hidden), false);
+  await page.context().unroute('**/engine-worker.js');
+  await page.click('#sorry-again');
+  await shown(page, 'one');
+  assert.deepEqual(await usual(page), ['one-with']);
+  await page.waitForFunction(() => document.querySelector('#one-state').textContent);
+  // The phone has closed the page meanwhile.
+  await page.goto(site.home);
+  await page.waitForSelector('#saved-list li');
+  assert.match(await page.textContent('#saved-list li'), /with its example/);
+  await page.click('#saved-list li button');
+  await shown(page, 'one');
+  await page.click('#one-with');
+  await shown(page, 'pair');
+  assert.deepEqual(await usual(page), ['pair-send'], 'the teacher waits for it');
+  assert.match(await page.textContent('#pair-unknown'), /who made it: Example$/);
+  // Words in the form belong to what is shown, also when somebody just goes back.
+  await page.click('#pair-marks summary');
+  await page.fill('#pair-marks input', 'like this?');
+  await page.goBack();
+  await shown(page, 'one');
+  assert.equal(await page.inputValue('#one-marks input'), '');
+  await page.goBack();
+  await page.waitForFunction(() => /Comparison.*Marks: 1/.test(document.querySelector('#saved-list').textContent));
+  await leave(page);
+});
+
 test('leaving in the middle of a recording asks, because its pictures are in memory only', options, async () => {
   const page = await visit();
   await page.click('#to-how');
