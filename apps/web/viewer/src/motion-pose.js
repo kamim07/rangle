@@ -124,6 +124,12 @@ export function sampleAt(ready, seconds) {
     centre: path[i].map((v, k) => v * (1 - u) + path[i + 1][k] * u), frame: Math.round(i + u) };
 }
 
+/** Only the places of some joints. */
+export function placesAt(ready, joints, seconds) {
+  const at = locate(ready.motion, seconds);
+  return joints.map(j => placeAt(ready, j, at));
+}
+
 /** Whether a joint has a place in at least one frame. */
 export const everSeen = ({ state }, joint) => state.some((s, i) => s !== MISSING && i % JOINTS === joint);
 
