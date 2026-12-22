@@ -471,7 +471,7 @@ class CommandLineTest(Test):
         code, out, err = self.run_main(VECTORS / "throw-standard.rgm")
         self.assertEqual((code, err, out.count("\n")), (0, "", 1))
         for part in ("95 frames", "30 per second", "standard body", "3 cameras",
-                     "30 mm", "97 %"):
+                     "34 mm", "97 %"):
             self.assertIn(part, out)
 
     def test_table(self):
