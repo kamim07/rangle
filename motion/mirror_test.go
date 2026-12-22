@@ -169,6 +169,26 @@ func TestMirrorSaysWhatToChange(t *testing.T) {
 	}
 }
 
+// With somebody who hardly moves, the same error of the detector in every
+// picture can make both views agree a little better with exchanged legs. The
+// first of these was then 95 mm off at a claim of 52.
+func TestMirrorKeepsTheSidesOfSomebodyWhoStands(t *testing.T) {
+	for _, seed := range []uint64{38, 0, 3} {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			b := usualMirror(motiontest.Stand, seed)
+			b.Bearing = 270
+			o := solveMirror(b.film())
+			if o.err != nil {
+				t.Fatal(o.err)
+			}
+			if o.mean > o.report.ErrorMM {
+				t.Errorf("mean error %.0f mm, claimed %.0f mm", o.mean, o.report.ErrorMM)
+			}
+		})
+	}
+}
+
 func TestMirrorNeedsTwoTracksOfOnePhone(t *testing.T) {
 	_, tracks := usualMirror(motiontest.Run, 1).film()
 	other := *tracks[1]
