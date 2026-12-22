@@ -19,6 +19,14 @@ void main() {
       config.createClipRepository(baseUri: appUri),
       isA<ApiClipRepository>(),
     );
+    expect(config.motionRecorder(baseUri: appUri), isNull);
+  });
+
+  test('the movement recorder is offered only when it is switched on', () {
+    expect(
+      const AppConfig(motion: true).motionRecorder(baseUri: appUri),
+      Uri.parse('https://app.rangle.test/demo/capture.html'),
+    );
   });
 
   test('missing or empty API URL requests the same-origin root feed', () async {

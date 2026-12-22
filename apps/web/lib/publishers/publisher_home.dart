@@ -22,6 +22,7 @@ class PublisherHome extends StatefulWidget {
     this.generation,
     this.live,
     this.liveFactory,
+    this.motionRecorder,
     super.key,
   });
   final PublisherApi api;
@@ -29,6 +30,9 @@ class PublisherHome extends StatefulWidget {
   final LiveApi? live;
   final ViewerFactory? liveFactory;
   final ValueChanged<Uri> onOpenResult;
+
+  /// The page that records movements, or null where that is not offered.
+  final Uri? motionRecorder;
   final VoidCallback? onPublicationChanged;
   @override
   State<PublisherHome> createState() => _PublisherHomeState();
@@ -56,6 +60,8 @@ class _PublisherHomeState extends State<PublisherHome> {
     setState(() => _busy = true);
     try {
       switch (action) {
+        case 'motion':
+          widget.onOpenResult(widget.motionRecorder!);
         case 'staff':
           await Navigator.of(context).push<void>(
             MaterialPageRoute(
@@ -129,6 +135,8 @@ class _PublisherHomeState extends State<PublisherHome> {
               icon: const Icon(Icons.manage_accounts_outlined),
               onSelected: _menu,
               itemBuilder: (_) => [
+                if (widget.motionRecorder != null)
+                  const PopupMenuItem(value: 'motion', child: Text('動きを記録')),
                 if (identity.canManageStaff)
                   const PopupMenuItem(value: 'staff', child: Text('担当者管理')),
                 const PopupMenuItem(value: 'password', child: Text('パスワード変更')),
