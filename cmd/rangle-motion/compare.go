@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/Hosi121/rangle/motion"
@@ -37,23 +38,44 @@ func compareMovements(args []string, out io.Writer) error {
 	if !*text {
 		return show(out, result)
 	}
-	_, err = io.WriteString(out, summary(result, both[0].FrameRate))
+	_, err = io.WriteString(out, summary(result, both[0].FrameRate, both[1].FrameRate))
 	return err
 }
 
 // summary says in words what the numbers of a comparison mean. Times are those
-// of the teacher.
-func summary(r *compare.Result, rate float64) string {
+// of the teacher, unless they say otherwise.
+func summary(r *compare.Result, rate, learner float64) string {
 	var b strings.Builder
 	at := func(frame int) float64 { return float64(frame) / rate }
-	first, last := r.Matches[0][0], r.Matches[len(r.Matches)-1][0]
-	fmt.Fprintf(&b, "compared: %.1f-%.1f s\n", at(first), at(last))
+	// What only one of them does at the ends is in the matches, but was not compared.
+	first, last := r.Matches[0], r.Matches[len(r.Matches)-1]
+	for _, o := range r.Only {
+		if o.Teacher[0] == first[0] && o.Learner[0] == first[1] {
+			first = [2]int{o.Teacher[1], o.Learner[1]}
+		}
+	}
+	for _, o := range slices.Backward(r.Only) {
+		if o.Teacher[1] == last[0] && o.Learner[1] == last[1] {
+			last = [2]int{o.Teacher[0], o.Learner[0]}
+		}
+	}
+	fmt.Fprintf(&b, "compared: %.1f-%.1f s\n", at(first[0]), at(last[0]))
+	if r.Pace != nil {
+		fmt.Fprintf(&b, "all of it %s (limit %d %%), parts compared with that:\n", either(r.Pace.Percent, "% faster", "% slower"), r.Pace.Limit)
+	}
 	for _, t := range r.Tempo {
 		if t.Wait != 0 {
 			fmt.Fprintf(&b, "%.1f s  waits %s\n", at(t.Teacher[0]), either(t.Wait, " ms longer", " ms less"))
 			continue
 		}
 		fmt.Fprintf(&b, "%.1f-%.1f s  %s (limit %d %%)\n", at(t.Teacher[0]), at(t.Teacher[1]), either(t.Percent, "% faster", "% slower"), t.Limit)
+	}
+	for _, o := range r.Only {
+		if o.Teacher[1] > o.Teacher[0] {
+			fmt.Fprintf(&b, "%.1f-%.1f s  only the teacher does this\n", at(o.Teacher[0]), at(o.Teacher[1]))
+		} else {
+			fmt.Fprintf(&b, "%.1f s  only the learner does what is at %.1f-%.1f s there\n", at(o.Teacher[0]), float64(o.Learner[0])/learner, float64(o.Learner[1])/learner)
+		}
 	}
 	for _, f := range r.Findings {
 		fmt.Fprintf(&b, "%.1f-%.1f s  %s\n", at(f.Teacher[0]), at(f.Teacher[1]), spoken(f.Limb))
@@ -63,6 +85,16 @@ func summary(r *compare.Result, rate float64) string {
 	}
 	for _, note := range r.Notes {
 		fmt.Fprintln(&b, compare.Reasons[note].English)
+	}
+	// Which joints the last sentences are about.
+	var few []string
+	for _, l := range r.Limits {
+		if l.Percent < 50 {
+			few = append(few, fmt.Sprintf("%s %d %%", spoken(l.Joint), l.Percent))
+		}
+	}
+	if len(few) > 0 {
+		fmt.Fprintf(&b, "compared for less than half of the time: %s\n", strings.Join(few, ", "))
 	}
 	return b.String()
 }

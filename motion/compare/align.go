@@ -12,13 +12,14 @@ import (
 // a short stretch of one movement on top of the other. A turn of its own for
 // every instant would hide a pirouette, so a stretch shares one.
 const (
-	step    = 1.0 / 15  // seconds between the instants that are looked at
-	stretch = 2         // steps before and after an instant that belong to it
-	alike   = 0.22      // metres from which on two instants speak against each other
-	steep   = 2         // how many times faster or slower a part may be
-	guess   = 0.2       // weight of a joint that was filled in
-	detour  = alike / 2 // price in metres of leaving the common speed, per step: waiting is no likeness
-	waiting = 4         // steps that one stands still while the other goes on, to call it a wait
+	step     = 1.0 / 15  // seconds between the instants that are looked at
+	stretch  = 2         // steps before and after an instant that belong to it
+	alike    = 0.22      // metres from which on two instants speak against each other
+	steep    = 2         // how many times faster or slower than the rest a part may be
+	guess    = 0.2       // weight of a joint that was filled in
+	detour   = alike / 2 // price in metres of leaving the common speed, per step: waiting is no likeness
+	stopping = 3 * alike // and of beginning to wait: who stands still looks alike whenever that is
+	waiting  = 4         // steps that one stands still while the other goes on, to call it a wait
 )
 
 // outline are the joints every detector knows.
@@ -60,104 +61,276 @@ func lay(a, b *pose) overlap {
 	return o
 }
 
-// alignment lists matched instants in steps, rising in both movements.
-type alignment struct {
+// tempos are the seconds a learner takes for one second of the teacher that are
+// tried when the movements do not fit at the same tempo. A path bridges what lies
+// between them. Practising at a third of the speed is nothing unusual, and nor is
+// a teacher who shows it slowly.
+var tempos = [...]float64{1.6, 1 / 1.6, 2.5, 1 / 2.5, 4, 1.0 / 4}
+
+// sampled is the movement at equal distances in time.
+func (p *person) sampled(every float64) []pose {
+	out := make([]pose, int(p.seconds()/every)+1)
+	for i := range out {
+		out[i] = p.when(float64(i) * every)
+	}
+	return out
+}
+
+// path is one stretch the movements have in common: matched instants in steps,
+// rising in both movements.
+type path struct {
 	pairs [][2]int
 	gain  float64
 	mean  float64 // distance
 }
 
-// align finds the longest common stretch: the path on which likeness outweighs
-// unlikeness most. It may begin and end anywhere, so seconds before and after
-// that only one movement has do not matter.
-func align(a, b *person) alignment {
-	sample := func(p *person) []pose {
-		out := make([]pose, int(p.seconds()/step)+1)
-		for i := range out {
-			out[i] = p.when(float64(i) * step)
-		}
-		return out
-	}
-	p, q := sample(a), sample(b)
-	n, m := len(p), len(q)
-	laid := make([]overlap, n*m)
-	for i := range p {
-		for j := range q {
-			laid[i*m+j] = lay(&p[i], &q[j])
-		}
-	}
-	distance := make([]float32, n*m)
-	for i := range n {
-		for j := range m {
-			var o overlap
-			for k := -stretch; k <= stretch; k++ {
-				if i+k >= 0 && i+k < n && j+k >= 0 && j+k < m {
-					o.add(laid[(i+k)*m+j+k])
-				}
+func (p path) first() [2]int { return p.pairs[0] }
+func (p path) last() [2]int  { return p.pairs[len(p.pairs)-1] }
+
+// alignment is what two movements have in common, in the order of time. main is
+// the stretch that says most for it.
+type alignment struct {
+	path         // main
+	paths []path // all of them
+	tempo float64
+	steps [2]float64 // seconds of a step of the teacher and of the learner
+}
+
+// distances says for every pair of instants how far the bodies are apart.
+type distances struct {
+	of   []float32
+	n, m int
+}
+
+func distancesOf(p, q []pose) distances {
+	d := distances{make([]float32, len(p)*len(q)), len(p), len(q)}
+	// Along a diagonal both go on together, so only the overlaps of one stretch
+	// have to be kept.
+	const long = 2*stretch + 1
+	for start := 1 - d.m; start < d.n; start++ {
+		var near [long]overlap
+		from := max(start, 0)
+		until := min(d.n, d.m+start)
+		for i := from; i < until+stretch; i++ {
+			near[i%long] = overlap{}
+			if i < until {
+				near[i%long] = lay(&p[i], &q[i-start])
 			}
-			distance[i*m+j] = float32(o.distance())
+			if at := i - stretch; at >= from {
+				var o overlap
+				for k := range long {
+					o.add(near[k])
+				}
+				d.of[at*d.m+at-start] = float32(o.distance())
+			}
 		}
 	}
-	best, from := make([]float32, n*m), make([]int8, n*m)
+	return d
+}
+
+// What a path did last: both went on, or one of the two waited for the other.
+const (
+	goes = iota
+	teacherGoes
+	learnerGoes
+	ways
+)
+
+// moves are the steps of a path in which both go on: by one, or one of them by two.
+var moves = [...][2]int{{1, 1}, {2, 1}, {1, 2}}
+
+// best finds the longest common stretch from one pair of instants to another: the
+// path on which likeness outweighs unlikeness most. It may begin and end
+// anywhere, so seconds before and after that only one movement has do not matter.
+func (d *distances) best(from, to [2]int) path {
+	n, m := to[0]-from[0], to[1]-from[1]
+	if n < 1 || m < 1 {
+		return path{}
+	}
+	// The gain up to every pair for each last step, and which step and last step
+	// before it lead there: 0 is the beginning.
+	var gain [ways][]float32
+	var way [ways][]int8
+	for w := range ways {
+		gain[w], way[w] = make([]float32, n*m), make([]int8, n*m)
+	}
+	const never = -1e9
 	end := 0
 	for i := range n {
+		row := d.of[(from[0]+i)*d.m+from[1]:]
 		for j := range m {
 			at := i*m + j
-			here := float32(max(alike-float64(distance[at]), -alike))
-			best[at] = max(here, 0)
-			for way := range moves {
-				di, dj := moves[way][0], moves[way][1]
-				if i < di || j < dj {
+			here := float32(max(alike-float64(row[j]), -alike))
+			gain[goes][at] = max(here, 0)
+			for k, move := range moves {
+				if i < move[0] || j < move[1] {
 					continue
 				}
-				if total := best[at-di*m-dj] + here*float32(di+dj)/2 - float32(max(di-dj, dj-di))*detour; total > best[at] {
-					best[at], from[at] = total, int8(way+1)
+				price := here*float32(move[0]+move[1])/2 - float32(k&1|k>>1)*detour
+				for w := range ways {
+					if total := gain[w][at-move[0]*m-move[1]] + price; total > gain[goes][at] {
+						gain[goes][at], way[goes][at] = total, int8(1+k*ways+w)
+					}
 				}
 			}
-			if best[at] > best[end] {
+			for w := teacherGoes; w <= learnerGoes; w++ {
+				gain[w][at] = never
+				before := at - m
+				if w == learnerGoes {
+					before = at - 1
+				}
+				if w == teacherGoes && i == 0 || w == learnerGoes && j == 0 {
+					continue
+				}
+				for last := range ways {
+					total := gain[last][before] + here/2 - detour
+					if last != w {
+						total -= stopping
+					}
+					if total > gain[w][at] {
+						gain[w][at], way[w][at] = total, int8(1+last)
+					}
+				}
+			}
+			if gain[goes][at] > gain[goes][end] {
 				end = at
 			}
 		}
 	}
-	out := alignment{gain: float64(best[end])}
-	for at := end; ; {
-		out.pairs = append(out.pairs, [2]int{at / m, at % m})
-		out.mean += float64(distance[at])
-		if from[at] == 0 {
+	out := path{gain: float64(gain[goes][end])}
+	for at, w := end, goes; ; {
+		pair := [2]int{from[0] + at/m, from[1] + at%m}
+		out.pairs = append(out.pairs, pair)
+		out.mean += float64(d.of[pair[0]*d.m+pair[1]])
+		step := int(way[w][at]) - 1
+		if step < 0 {
 			break
 		}
-		way := moves[from[at]-1]
-		at -= way[0]*m + way[1]
+		switch w {
+		case goes:
+			at -= moves[step/ways][0]*m + moves[step/ways][1]
+		case teacherGoes:
+			at -= m
+		case learnerGoes:
+			at--
+		}
+		w = step % ways
 	}
 	slices.Reverse(out.pairs)
 	out.mean /= float64(len(out.pairs))
 	return out
 }
 
+// again looks for more that is common before and after a stretch that was found:
+// somebody who did something else in between comes back to the same movement.
+func (d *distances) again(found path, from, to [2]int, deeper int) []path {
+	out := []path{found}
+	if deeper == 0 {
+		return out
+	}
+	first, last := found.first(), found.last()
+	if p := d.best(from, first); p.enough() {
+		out = append(d.again(p, from, first, deeper-1), out...)
+	}
+	last[0], last[1] = last[0]+1, last[1]+1
+	if p := d.best(last, to); p.enough() {
+		out = append(out, d.again(p, last, to, deeper-1)...)
+	}
+	return out
+}
+
+const (
+	returns = 1.5  // seconds that have to be alike again to say that both came back
+	surely  = 0.10 // metres between matched poses there, at most
+	folds   = 3    // how often a rest is looked through again
+)
+
+func (p path) enough() bool {
+	if len(p.pairs) == 0 || p.mean > surely {
+		return false
+	}
+	first, last := p.first(), p.last()
+	return float64(min(last[0]-first[0], last[1]-first[1]))*step >= returns
+}
+
+// align lays the movements side by side for a learner who takes tempo seconds for
+// one of the teacher. The steps of the slower one are longer.
+func align(a, b *person, tempo float64) alignment {
+	out := alignment{tempo: tempo, steps: [2]float64{step * max(1/tempo, 1), step * max(tempo, 1)}}
+	d := distancesOf(a.sampled(out.steps[0]), b.sampled(out.steps[1]))
+	out.path = d.best([2]int{}, [2]int{d.n, d.m})
+	out.paths = d.again(out.path, [2]int{}, [2]int{d.n, d.m}, folds)
+	return out
+}
+
+// steps both movements have, at most.
+func (a alignment) shorter(p, q *person) float64 {
+	return min(p.seconds()/a.steps[0], q.seconds()/a.steps[1])
+}
+
+// common is how many steps the main stretch has in both movements.
+func (a alignment) common() float64 {
+	first, last := a.first(), a.last()
+	return float64(min(last[0]-first[0], last[1]-first[1]))
+}
+
 // comparable tells whether enough of the movements is alike.
 func (a alignment) comparable(p, q *person) bool {
-	first, last := a.pairs[0], a.pairs[len(a.pairs)-1]
-	common := float64(min(last[0]-first[0], last[1]-first[1])) * step
-	return a.mean < sameKind && common >= max(shortest*0.8, commonPart*min(p.seconds(), q.seconds()))
+	return a.mean < sameKind && a.common()*step >= max(shortest*0.8, commonPart*a.shorter(p, q)*step)
 }
 
 const (
 	sameKind   = 0.14 // metres between matched poses on average
 	commonPart = 0.33 // of the shorter movement
 	mirrorGain = 1.25 // how much more alike the mirror image has to be
+	tempoGain  = 1.10 // and how much more alike the movements have to be at another tempo
 	shortest   = 1.0  // seconds
+	longest    = 60.5 // seconds, more than any phone records
 	fewest     = 10   // poses per second
 )
 
-// moves are the steps of a path: both go on by one, or one of them by two, or
-// one waits.
-var moves = [...][2]int{{1, 1}, {2, 1}, {1, 2}, {1, 0}, {0, 1}}
+// atBestTempo tries other tempos unless the movements fit well as they are.
+func atBestTempo(a, b *person) alignment {
+	out := align(a, b, 1)
+	if out.mean < surely && out.common() >= whole*max(a.seconds(), b.seconds())/step {
+		return out
+	}
+	for _, tempo := range tempos {
+		if other := align(a, b, tempo); other.gain > tempoGain*out.gain {
+			out = other
+		}
+	}
+	return out
+}
 
-// stretches cuts the path where one of the two waits. Between the cuts both move.
+// pathOf lays the movements side by side if that can be done.
+func pathOf(a, b *person) (alignment, error) {
+	rough := atBestTempo(a, b)
+	if rough.comparable(a, b) {
+		if other := align(a, b.opposite(), rough.tempo); other.gain <= mirrorGain*rough.gain || !other.comparable(a, b) {
+			return rough, nil
+		}
+		return rough, problem("mirrored")
+	}
+	if other := atBestTempo(a, b.opposite()); other.gain > mirrorGain*rough.gain && other.comparable(a, b) {
+		return rough, problem("mirrored")
+	}
+	return rough, problem("other_movement")
+}
+
+// stretches cuts the paths where one of the two waits. Between the cuts both move.
 func (a alignment) stretches() [][][2]int {
+	var out [][][2]int
+	for _, p := range a.paths {
+		out = append(out, p.stretches()...)
+	}
+	return out
+}
+
+func (p path) stretches() [][][2]int {
 	waits := func(i int) int { // 1 for the teacher, 2 for the learner
 		for side := range 2 {
-			if i > 0 && i < len(a.pairs) && a.pairs[i][side] == a.pairs[i-1][side] {
+			if i > 0 && i < len(p.pairs) && p.pairs[i][side] == p.pairs[i-1][side] {
 				return side + 1
 			}
 		}
@@ -165,15 +338,15 @@ func (a alignment) stretches() [][][2]int {
 	}
 	var out [][][2]int
 	from, since := 0, 0
-	for i := 1; i <= len(a.pairs); i++ {
-		if waits(i) == waits(i-1) && i < len(a.pairs) {
+	for i := 1; i <= len(p.pairs); i++ {
+		if waits(i) == waits(i-1) && i < len(p.pairs) {
 			continue
 		}
 		if waits(i-1) != 0 && i-since >= waiting {
-			out = append(out, a.pairs[from:since])
+			out = append(out, p.pairs[from:since])
 			from = i - 1
 		}
 		since = i
 	}
-	return append(out, a.pairs[from:])
+	return append(out, p.pairs[from:])
 }

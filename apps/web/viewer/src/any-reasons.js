@@ -132,21 +132,37 @@ export const REASONS = Object.freeze({
     "ja": "カメラ同士の見え方が一致しません。途中で端末が動いたか、別の人を追っています",
     "en": "The cameras do not agree. One was moved during the recording or followed somebody else."
   },
+  "body_unseen": {
+    "ja": "どちらかの体が写っていない時間がありました。その間のことは分かりません",
+    "en": "One of the two was not seen for a part of the time. Nothing can be told about it."
+  },
+  "ends_unseen": {
+    "ja": "手先・足先・頭のどれかは測れていません。そこに差があるかどうかは分かりません",
+    "en": "Hands, feet or head were hardly measured. Whether they differ cannot be told."
+  },
   "joints_unseen": {
-    "ja": "十分に測れなかった関節があります。その関節については、差があるかどうか分かりません",
-    "en": "Some joints were not measured well enough. Whether they differ cannot be told."
+    "ja": "腕や脚に、十分に測れなかった関節があります。その関節については、差があるかどうか分かりません",
+    "en": "Some joints of the arms or legs were not measured well enough. Whether they differ cannot be told."
+  },
+  "little_compared": {
+    "ja": "両方の記録で測れた部分が少なく、違いがあるかどうかは分かりません",
+    "en": "Too little of the body was measured in both recordings. Whether they differ cannot be told."
   },
   "mirrored": {
     "ja": "左右が逆の動きです。手本と同じ側の手足で動いて、撮り直してください",
     "en": "One movement is the mirror image of the other. Record it again with the same side as the teacher."
   },
   "nothing_larger": {
-    "ja": "測定の誤差より大きい差は見つかりませんでした。それより小さい差があるかどうかは分かりません",
-    "en": "No difference was larger than the error of measurement. Whether there are smaller ones cannot be told."
+    "ja": "比べられた範囲では、測定の誤差より大きい差は見つかりませんでした。それより小さい差があるかどうかは分かりません",
+    "en": "In what was compared, no difference was larger than the error of measurement. Whether there are smaller ones cannot be told."
   },
   "other_movement": {
     "ja": "2つの動きが違いすぎて、どの瞬間とどの瞬間を比べるべきか決められません。同じ動きの記録か確認してください",
     "en": "The two movements are too different to tell which moments belong together. Check that both recordings show the same movement."
+  },
+  "over_a_minute": {
+    "ja": "比べられるのは1分までの記録です。短く切り出してください",
+    "en": "Movements of up to one minute can be compared. Cut out a shorter part."
   },
   "part_only": {
     "ja": "同じ動きが見つかったのは一部だけです。残りは比べていません",
@@ -155,5 +171,9 @@ export const REASONS = Object.freeze({
   "too_short": {
     "ja": "動きが短すぎるか、1秒あたりのコマ数が少なすぎて比べられません。1秒以上、毎秒10コマ以上の記録を使ってください",
     "en": "A movement is too short or has too few poses per second to be compared. Use at least one second and ten poses per second."
+  },
+  "too_uncertain": {
+    "ja": "位置のずれが大きすぎる記録です。違いを見分けられないので比べません",
+    "en": "The places in one of the recordings can be so far off that no difference could be told."
   }
 });

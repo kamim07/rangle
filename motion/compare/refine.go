@@ -15,12 +15,12 @@ type match struct {
 	doubt float64 // variance of time
 	a, b  pose    // b is turned as a
 	turn  float64 // that was needed for it, radians
-	fresh bool    // one of the two waited before it
+	fresh bool    // what is common begins here, or begins again after a gap
 }
 
 const (
 	rounds     = 6
-	paceChange = 0.3  // how much the pace may change within a second (1 sigma)
+	paceChange = 0.3  // how much of the pace may change within a second (1 sigma)
 	lasting    = 1.0  // seconds for which the errors of detectors stay the same
 	together   = 0.13 // seconds before and after that share one turn
 )
@@ -31,7 +31,7 @@ const (
 func refine(a, b *person, rough alignment) []match {
 	var out []match
 	for _, pairs := range rough.stretches() {
-		part := follow(a, b, pairs)
+		part := follow(a, b, pairs, rough)
 		if len(part) < 2 {
 			continue
 		}
@@ -47,17 +47,17 @@ func refine(a, b *person, rough alignment) []match {
 	return out
 }
 
-func follow(a, b *person, pairs [][2]int) []match {
+func follow(a, b *person, pairs [][2]int, rough alignment) []match {
 	first, last := pairs[0], pairs[len(pairs)-1]
-	dt := 1 / a.rate
-	from, to := int(math.Ceil(float64(first[0])*step*a.rate-1e-9)), int(math.Floor(float64(last[0])*step*a.rate+1e-9))
+	dt, step := 1/a.rate, rough.steps
+	from, to := int(math.Ceil(float64(first[0])*step[0]*a.rate-1e-9)), int(math.Floor(float64(last[0])*step[0]*a.rate+1e-9))
 	if to-from < 1 {
 		return nil
 	}
 	out := make([]match, 0, to-from+1)
 	k := 0
 	for i := from; i <= to; i++ {
-		t := float64(i) * dt / step
+		t := float64(i) * dt / step[0]
 		for k+2 < len(pairs) && float64(pairs[k+1][0]) <= t {
 			k++
 		}
@@ -66,7 +66,7 @@ func follow(a, b *person, pairs [][2]int) []match {
 		if q[0] > p[0] {
 			u = (t - float64(p[0])) / float64(q[0]-p[0])
 		}
-		out = append(out, match{frame: i, at: float64(i) * dt, time: (float64(p[1]) + u*float64(q[1]-p[1])) * step})
+		out = append(out, match{frame: i, at: float64(i) * dt, time: (float64(p[1]) + u*float64(q[1]-p[1])) * step[1]})
 	}
 	noise := math.Hypot(a.error, b.error)/math.Sqrt(3) + 0.01
 	repeats := lasting * a.rate
@@ -74,10 +74,10 @@ func follow(a, b *person, pairs [][2]int) []match {
 	for range rounds {
 		pairUp(a, b, out)
 		for i := range out {
-			seen[i], sure[i] = out[i].timing(b, noise)
+			seen[i], sure[i] = out[i].timing(b, noise, max(rough.tempo, 1))
 			sure[i] /= repeats
 		}
-		steady(out, seen, sure, dt, b.seconds())
+		steady(out, seen, sure, dt, b.seconds(), rough.tempo)
 	}
 	pairUp(a, b, out)
 	return out
@@ -85,8 +85,9 @@ func follow(a, b *person, pairs [][2]int) []match {
 
 // timing reads the instant from the places: how much later or earlier the
 // learner has to be looked at for the two to agree. sure is the inverse variance.
-func (m *match) timing(b *person, noise float64) (time, sure float64) {
-	const h = 1.0 / 30
+// Whoever is slow has to be watched for longer to see the speed.
+func (m *match) timing(b *person, noise, slow float64) (time, sure float64) {
+	h := slow / 30
 	before, after := b.when(m.time-h), b.when(m.time+h)
 	sin, cos := math.Sincos(m.turn)
 	push := 0.0
@@ -104,17 +105,17 @@ func (m *match) timing(b *person, noise float64) (time, sure float64) {
 	if sure == 0 {
 		return m.time, 0
 	}
-	return m.time + min(max(push/sure, -0.1), 0.1), sure
+	return m.time + min(max(push/sure, -0.1*slow), 0.1*slow), sure
 }
 
 // steady passes a movement of nearly constant pace through the readings: a
 // Kalman filter forwards and the matching smoother backwards.
-func steady(out []match, seen, sure []float64, dt, end float64) {
+func steady(out []match, seen, sure []float64, dt, end, tempo float64) {
 	type state struct{ x, v, xx, xv, vv float64 }
 	n := len(out)
 	ahead, now := make([]state, n), make([]state, n)
-	s := state{x: out[0].time, v: (out[n-1].time - out[0].time) / max(float64(n-1)*dt, dt), xx: 1, vv: 0.25}
-	q := paceChange * paceChange
+	s := state{x: out[0].time, v: (out[n-1].time - out[0].time) / max(float64(n-1)*dt, dt), xx: tempo * tempo, vv: 0.25 * tempo * tempo}
+	q := paceChange * paceChange * tempo * tempo
 	for i := range out {
 		if i > 0 {
 			s = state{s.x + dt*s.v, s.v, s.xx + 2*dt*s.xv + dt*dt*s.vv + q*dt*dt*dt/3, s.xv + dt*s.vv + q*dt*dt/2, s.vv + q*dt}

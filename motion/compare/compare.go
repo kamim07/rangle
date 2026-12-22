@@ -12,6 +12,7 @@ package compare
 import (
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/Hosi121/rangle/motion"
 )
@@ -21,7 +22,8 @@ import (
 type Result struct {
 	// Matches pairs every frame of the teacher in the common part with the frame
 	// of the learner that shows the same instant. The numbers never fall; while one
-	// of the two waits, its number stays.
+	// of the two waits, its number stays, and also while the other one does
+	// something that Only names, before and after the common part as well.
 	Matches [][2]int `json:"matches"`
 	// Turns has one entry per match: by how many degrees to turn the learner
 	// about the vertical, counterclockwise from above, so that it lies on the
@@ -29,8 +31,13 @@ type Result struct {
 	Turns []int `json:"turns"`
 	// Findings are the differences that can be told, the clearest first.
 	Findings []Finding `json:"findings"`
-	// Tempo has the parts in which the learner is faster or slower, in time order.
+	// Pace is there when the learner is faster or slower for most of the time.
+	Pace *Pace `json:"pace,omitempty"`
+	// Tempo has the parts in which the learner is faster or slower than that, in
+	// time order.
 	Tempo []Tempo `json:"tempo"`
+	// Only has what one of the two does and the other does not, in time order.
+	Only []Only `json:"only"`
 	// Limits tell for every joint how much of it was compared and how large a
 	// difference had to be, so that silence about a joint can be understood.
 	Limits []Limit  `json:"limits"`
@@ -67,8 +74,24 @@ type Difference struct {
 	Out     int `json:"out,omitempty"`
 }
 
-// Tempo is a part in which the learner is faster (positive) or slower, or a
-// moment at which one of the two waits and the other does not.
+// Only is something that one of the two leaves out: the frames of the one who
+// does it, and the frame at which the other one goes on, twice. Between two
+// matched moments or at the beginning or end.
+type Only struct {
+	Teacher [2]int `json:"teacher"`
+	Learner [2]int `json:"learner"`
+}
+
+// Pace is how much faster (positive) or slower the learner is, in percent of the
+// teacher's tempo.
+type Pace struct {
+	Percent int `json:"percent"`
+	Limit   int `json:"limit"`
+}
+
+// Tempo is a part in which the learner is faster (positive) or slower, compared
+// with Pace if there is one, or a moment at which one of the two waits and the
+// other does not. Whoever waits stands still.
 type Tempo struct {
 	Teacher [2]int `json:"teacher"`
 	Learner [2]int `json:"learner"`
@@ -90,19 +113,10 @@ type Limit struct {
 	Turn    int    `json:"turn,omitempty"`
 }
 
-// pathOf lays the movements side by side if that can be done.
-func pathOf(a, b *person) (alignment, error) {
-	rough := align(a, b)
-	if other := align(a, b.opposite()); other.gain > mirrorGain*rough.gain && other.comparable(a, b) {
-		return rough, problem("mirrored")
-	}
-	if !rough.comparable(a, b) {
-		return rough, problem("other_movement")
-	}
-	return rough, nil
-}
-
-const whole = 0.9 // of a movement, less is called a part
+const (
+	whole    = 0.9 // of a movement, less is called a part
+	hopeless = 100 // millimetres; the solver refuses recordings that are worse
+)
 
 // Movements compares two movements of the same kind. It fails with a
 // *motion.Problem, whose reason is a key of Reasons, when they cannot be laid
@@ -111,6 +125,12 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 	for _, m := range []*motion.Motion{teacher, learner} {
 		if m.Duration() < shortest || m.FrameRate < fewest {
 			return nil, problem("too_short")
+		}
+		if m.Duration() > longest {
+			return nil, problem("over_a_minute")
+		}
+		if m.ErrorMM > hopeless {
+			return nil, problem("too_uncertain")
 		}
 	}
 	a, b := newPerson(teacher), newPerson(learner)
@@ -123,68 +143,75 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 		return nil, problem("other_movement")
 	}
 	dt := 1 / a.rate
-	mistake := math.Sqrt((a.error*a.error + b.error*b.error) / 2)
-	r := &Result{Tempo: []Tempo{}, Notes: []string{}}
-	r.matches(found, b.rate)
+	r := &Result{Tempo: []Tempo{}, Only: []Only{}}
+	clear := r.gaps(found, a, b, rough.tempo)
 	all := differences(found)
+	scale := strictness(a, b, found, rough.tempo)
 	var events []event
 	for i := range all {
-		events = append(events, all[i].events(dt, mistake)...)
+		events = append(events, all[i].events(dt, scale)...)
 	}
 	r.Findings = grouped(events, found, b.rate)
-	r.Limits = told(all, dt, mistake)
+	r.Limits = told(all, dt, scale)
 	r.tempo(found, dt, b.rate)
-	if len(r.Findings) == 0 && len(r.Tempo) == 0 {
-		r.Notes = append(r.Notes, "nothing_larger")
-	}
-	if last := &found[len(found)-1]; last.at-found[0].at < whole*a.seconds() || last.time-found[0].time < whole*b.seconds() {
-		r.Notes = append(r.Notes, "part_only")
-	}
-	if slices.ContainsFunc(r.Limits, func(l Limit) bool { return l.Percent < 50 }) {
-		r.Notes = append(r.Notes, "joints_unseen")
-	}
+	r.Notes = r.notes(found, clear)
 	return r, nil
 }
 
-// matches fills Matches and Turns. While one of the two waits, only the other
-// goes on.
-func (r *Result) matches(found []match, rate float64) {
-	for i := range found {
-		m := &found[i]
-		now, turn := [2]int{m.frame, m.learner(rate)}, int(math.Round(m.turn*180/math.Pi))
-		if m.fresh && i > 0 {
-			last := r.Matches[len(r.Matches)-1]
-			rows := max(now[0]-last[0], now[1]-last[1])
-			for k := 1; k < rows; k++ {
-				r.Matches = append(r.Matches, [2]int{last[0] + k*(now[0]-last[0])/rows, last[1] + k*(now[1]-last[1])/rows})
-				r.Turns = append(r.Turns, r.Turns[len(r.Turns)-1])
-			}
-		}
-		r.Matches, r.Turns = append(r.Matches, now), append(r.Turns, turn)
-	}
-}
-
-// tempo lists waits and parts of another speed in the order of time.
+// tempo adds the pace and the parts of another tempo, all in the order of time.
 func (r *Result) tempo(found []match, dt, rate float64) {
-	for _, e := range tempo(found, dt) {
+	pace, limit := usualPace(found, dt)
+	if pace != 1 {
+		r.Pace = &Pace{int(math.Round(100 * (1/pace - 1))), int(math.Ceil(limit))}
+	}
+	for _, e := range tempo(found, dt, pace) {
 		p, q := &found[e.from], &found[e.to]
 		r.Tempo = append(r.Tempo, Tempo{Teacher: [2]int{p.frame, q.frame}, Learner: [2]int{p.learner(rate), q.learner(rate)},
 			Percent: int(math.Round(e.size[0])), Limit: int(math.Ceil(e.limit))})
 	}
-	for i := 1; i < len(found); i++ {
-		if p, q := &found[i-1], &found[i]; q.fresh {
-			longer := q.time - p.time - (q.at - p.at)
-			if math.Abs(longer) < waiting*step {
-				continue
-			}
-			r.Tempo = append(r.Tempo, Tempo{Teacher: [2]int{p.frame, q.frame}, Learner: [2]int{p.learner(rate), q.learner(rate)}, Wait: int(math.Round(longer * 1000))})
-		}
-	}
 	slices.SortStableFunc(r.Tempo, func(a, b Tempo) int { return a.Teacher[0] - b.Teacher[0] })
 }
 
+// enough is the share of the matched moments, in percent, in which a joint has to
+// be compared before its silence says anything.
+const enough = 50
+
+// notes says what silence means: how much of the body and of the time it covers.
+func (r *Result) notes(found []match, clear bool) []string {
+	sum, bodies, ends := 0, false, false
+	for _, l := range r.Limits {
+		switch part := l.Joint[strings.Index(l.Joint, "_")+1:]; part {
+		case "shoulder", "elbow", "wrist", "knee", "ankle":
+			sum, bodies = sum+l.Percent, bodies || l.Percent < enough
+		case "hips": // are part of every comparison
+		default: // many detectors do not report them at all
+			ends = ends || l.Percent < enough
+		}
+	}
+	seen := 0
+	for i := range found {
+		if found[i].a.here() && found[i].b.here() {
+			seen++
+		}
+	}
+	notes := []string{}
+	add := func(note string, so bool) {
+		if so {
+			notes = append(notes, note)
+		}
+	}
+	little := sum < 10*enough // ten joints
+	add("little_compared", little)
+	add("nothing_larger", clear && !little && len(r.Findings)+len(r.Tempo)+len(r.Only) == 0 && r.Pace == nil)
+	add("part_only", !clear)
+	add("body_unseen", float64(seen) < whole*float64(len(found)))
+	add("joints_unseen", bodies)
+	add("ends_unseen", ends)
+	return notes
+}
+
 // told sums up what a difference of 0.3 seconds had to exceed.
-func told(all []series, dt, mistake float64) []Limit {
+func told(all []series, dt, scale float64) []Limit {
 	var out []Limit
 	for i := range all {
 		s := &all[i]
@@ -192,7 +219,7 @@ func told(all []series, dt, mistake float64) []Limit {
 			out = append(out, Limit{Joint: s.joint})
 		}
 		row := &out[len(out)-1]
-		v := s.judge(s.known, windows[0], dt, mistake)
+		v := s.judge(s.known, windows[0], dt, scale)
 		var known []float64
 		for _, limit := range v.limit {
 			if !math.IsInf(limit, 1) {

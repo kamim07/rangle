@@ -49,6 +49,12 @@ func compared(t *testing.T, teacher, learner *motion.Motion) *Result {
 	if len(r.Turns) != len(r.Matches) {
 		t.Fatalf("%d turns for %d matches", len(r.Turns), len(r.Matches))
 	}
+	for _, o := range r.Only {
+		// One of them does it, the other one stays, and a page can go there.
+		if (o.Teacher[0] < o.Teacher[1]) == (o.Learner[0] < o.Learner[1]) || !slices.Contains(r.Matches, [2]int{o.Teacher[0], o.Learner[0]}) || !slices.Contains(r.Matches, [2]int{o.Teacher[1], o.Learner[1]}) {
+			t.Fatalf("nobody can show %+v", o)
+		}
+	}
 	return r
 }
 
@@ -169,7 +175,7 @@ func TestKnownChangesAreNamed(t *testing.T) {
 		t.Errorf("a lower elbow gave %+v", r.Findings)
 	}
 	r = compared(t, teacher, change(teacher, 1.4, 1.9, straighten(0, 40)))
-	if d := find(r, "left_leg", "left_knee", "bend"); d == nil || d.Size > -30 || d.Size < -45 {
+	if d := find(r, "left_leg", "left_toe", "height"); d == nil || d.Size < 100 {
 		t.Errorf("a straighter knee gave %+v", r.Findings)
 	}
 	for _, f := range r.Findings {
@@ -186,10 +192,10 @@ func TestKnownChangesAreNamed(t *testing.T) {
 		})
 		r := &Result{}
 		a, b := newPerson(teacher), newPerson(aside)
-		found := refine(a, b, align(a, b))
+		found := refine(a, b, align(a, b, 1))
 		var events []event
 		for _, s := range differences(found) {
-			events = append(events, s.events(1/a.rate, 0.03)...)
+			events = append(events, s.events(1/a.rate, 1)...)
 		}
 		r.Findings = grouped(events, found, b.rate)
 		if d := find(r, name+"_arm", name+"_hand", "place"); d == nil || d.Out < 300 {
@@ -264,9 +270,21 @@ func TestUnseenJointsAreNotReported(t *testing.T) {
 func TestLargerErrorsHideMore(t *testing.T) {
 	teacher := performed(motiontest.Throw, 1.6, 4, plain).OnStandardBody()
 	learner := change(teacher, 1.6, 2.2, lower(1, 0.2))
-	teacher.ErrorMM, learner.ErrorMM = 90, 90
-	if r := compared(t, teacher, learner); len(r.Findings) == 0 || r.Findings[0].Differences[0].Limit < 120 {
-		t.Errorf("with poor recordings %+v", r.Findings)
+	limit := func() int {
+		r := compared(t, teacher, learner)
+		if len(r.Findings) == 0 {
+			return 0
+		}
+		return r.Findings[0].Differences[0].Limit
+	}
+	good := limit()
+	learner.ErrorMM = 90
+	if poor := limit(); good == 0 || poor < good*14/10 {
+		t.Errorf("0.2 m were found above a limit of %d mm, with one poor recording of %d mm", good, poor)
+	}
+	teacher.ErrorMM = 90
+	if poor := limit(); poor != 0 {
+		t.Errorf("two poor recordings tell 0.2 m, with a limit of %d mm", poor)
 	}
 }
 
@@ -346,7 +364,7 @@ func TestStrangeRecordingsStayWhole(t *testing.T) {
 		var both [2]*motion.Motion
 		for i := range both {
 			m := performed(motiontest.Moves[round%4], 1.7, 1+4*random.Float64(), func(t float64) float64 { return t * (0.7 + 0.6*random.Float64()*0.1) })
-			m.FrameRate, m.ErrorMM = []float64{10, 30, 60, 120, 240}[random.IntN(5)], random.IntN(300)
+			m.FrameRate, m.ErrorMM = []float64{10, 30, 60, 120, 240}[random.IntN(5)], random.IntN(hopeless+1)
 			if m.Duration() < 1 {
 				m.FrameRate = 10
 			}
