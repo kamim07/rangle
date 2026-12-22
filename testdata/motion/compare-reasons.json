@@ -1,0 +1,29 @@
+{
+  "joints_unseen": {
+    "ja": "十分に測れなかった関節があります。その関節については、差があるかどうか分かりません",
+    "en": "Some joints were not measured well enough. Whether they differ cannot be told."
+  },
+  "mirrored": {
+    "code": "not_comparable",
+    "ja": "左右が逆の動きです。手本と同じ側の手足で動いて、撮り直してください",
+    "en": "One movement is the mirror image of the other. Record it again with the same side as the teacher."
+  },
+  "nothing_larger": {
+    "ja": "測定の誤差より大きい差は見つかりませんでした。それより小さい差があるかどうかは分かりません",
+    "en": "No difference was larger than the error of measurement. Whether there are smaller ones cannot be told."
+  },
+  "other_movement": {
+    "code": "not_comparable",
+    "ja": "2つの動きが違いすぎて、どの瞬間とどの瞬間を比べるべきか決められません。同じ動きの記録か確認してください",
+    "en": "The two movements are too different to tell which moments belong together. Check that both recordings show the same movement."
+  },
+  "part_only": {
+    "ja": "同じ動きが見つかったのは一部だけです。残りは比べていません",
+    "en": "The same movement was found in only a part of the recordings. The rest was not compared."
+  },
+  "too_short": {
+    "code": "not_comparable",
+    "ja": "動きが短すぎるか、1秒あたりのコマ数が少なすぎて比べられません。1秒以上、毎秒10コマ以上の記録を使ってください",
+    "en": "A movement is too short or has too few poses per second to be compared. Use at least one second and ten poses per second."
+  }
+}
