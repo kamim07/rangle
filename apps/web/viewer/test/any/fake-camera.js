@@ -28,8 +28,10 @@ export class Camera {
   async open() {
     if (globalThis.noCamera) throw new CameraError('not allowed');
     this.stream = {};
+    // What a call does.
+    globalThis.takeCamera = () => { this.close(); this.onEnd(); };
   }
-  get rear() { return true; }
+  get rear() { return !globalThis.unknownCamera; }
   watch(onFrame) {
     const { stream } = this;
     this.time = performance.now();

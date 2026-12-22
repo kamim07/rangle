@@ -43,6 +43,17 @@ test('a difference is called a mistake nowhere but where it is said to be none',
   for (const [code, word] of Object.entries(mistake)) assert.deepEqual(Object.entries(learned[code]).filter(([, text]) => word.test(text)).map(([key]) => key), ['pair.judge'], code);
 });
 
+test('whoever reads or hears that something is lower also reads than what', () => {
+  // The sentences only say "lower". The heading of the screen and those of both lists say with what it was compared.
+  const example = { ja: /手本/, en: /example/, es: /ejemplo/, fr: /exemple/, pt: /exemplo/, zh: /示范/, hi: /उदाहरण/, ar: /نموذج/, id: /contoh/ };
+  for (const code of Object.keys(LANGUAGES)) for (const key of ['pair.title', 'pair.found', 'pair.tempo']) assert.match(new Speech(code).say(key), example[code], `${code} ${key}`);
+});
+
+test('marks belong to nobody in particular, because anybody can write a link', () => {
+  const teacher = { ja: /先生/, en: /teacher/i, es: /enseña/, fr: /enseigne/, pt: /ensina/, zh: /老师/, hi: /शिक्षक/, ar: /معلّم/, id: /guru/ };
+  for (const code of Object.keys(LANGUAGES)) for (const key of Object.keys(all).filter(key => key.startsWith('mark.'))) assert.doesNotMatch(new Speech(code).say(key, { n: 1, time: '2' }), teacher[code], `${code} ${key}`);
+});
+
 test('nothing promises or hides more than the English words do', () => {
   const never = { zh: /匿名|世界首|得分|分数|评分|进步|健康|受伤/, hi: /गुमनाम|अनाम|स्कोर|बेहतर|सेहत|स्वास्थ्य|चोट/, ar: /مجهول|نقاط|تحسين|صحة|إصابة/, id: /anonim|skor|nilai|meningkat|kesehatan|cedera/i };
   for (const [code, words] of Object.entries(never)) for (const [key, text] of Object.entries(learned[code])) assert.doesNotMatch(text, words, `${code} ${key}`);
@@ -72,7 +83,7 @@ test('the words of every language fit on small phones', options, async () => {
     // Every screen and everything that is hidden most of the time, all at once.
     await page.evaluate(() => {
       for (const section of document.querySelectorAll('.screen')) section.hidden = false;
-      for (const id of ['controls', 'running', 'planned', 'opening', 'stored', 'keep', 'drop', 'drop-all', 'sorry', 'pair-refused', 'pair-whole', 'settings', 'delay-field', 'go', 'plan', 'back']) document.getElementById(id).hidden = false;
+      for (const id of ['controls', 'running', 'planned', 'opening', 'level', 'saved', 'stored', 'keep', 'drop', 'drop-all', 'sorry', 'sorry-elsewhere', 'sorry-again', 'sorry-copy', 'gather-here', 'how-load', 'one-claimed', 'one-drop', 'one-state', 'pair-refused', 'pair-retry', 'pair-drop', 'pair-state', 'pair-whole', 'settings', 'delay-field', 'go', 'plan', 'back']) document.getElementById(id).hidden = false;
       for (const details of document.querySelectorAll('details')) details.open = true;
     });
     for (const code of Object.keys(LANGUAGES)) {

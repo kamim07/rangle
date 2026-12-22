@@ -39,16 +39,37 @@ const phone = (x, y, turn, far, wide = 27, faint = false) => {
 const bearing = (from, to) => Math.atan2(to[0] - from[0], from[1] - to[1]) * 180 / Math.PI;
 const sight = (from, to, colour) => s('path', { d: `M${from}L${to}`, stroke: colour, 'stroke-width': 0.04, 'stroke-dasharray': '.14 .1', fill: 'none' });
 
-/** One phone in front of a mirror, to scale: the wall with the mirror is above, and behind it is the reflection. */
-export function drawMirror() {
+/** A length: a line with an end on both sides, and its number beside it. middle is where that stands. */
+const measure = (from, to, [x, y], text) => {
+  const across = from[1] === to[1] ? 'v.24' : 'h.24', back = across[0] === 'v' ? [0, -0.12] : [-0.12, 0];
+  return s('g', {}, s('path', { d: `M${from}L${to}${[from, to].map(end => `M${end.map((v, k) => v + back[k])}${across}`).join('')}`, stroke: LIGHT, 'stroke-width': 0.035, fill: 'none' }),
+    s('text', { x, y, 'font-size': 0.38, 'font-weight': 700, 'text-anchor': 'middle', fill: LIGHT, stroke: '#101010', 'stroke-width': 0.12, 'paint-order': 'stroke' }, text));
+};
+/** Somebody from the side of the phone, with the feet at [x, y]. */
+const standing = (x, y, tall, colour, dashed = false) => s('g', { stroke: colour, 'stroke-width': 0.07 * tall, 'stroke-linecap': 'round', fill: 'none', ...dashed ? { 'stroke-dasharray': `${0.1 * tall} ${0.12 * tall}` } : {} },
+  s('circle', { cx: x, cy: y - 0.9 * tall, r: 0.08 * tall, 'stroke-dasharray': 'none' }),
+  s('path', { d: `M${x} ${y - 0.78 * tall}V${y - 0.45 * tall}L${x - 0.11 * tall} ${y}M${x} ${y - 0.45 * tall}L${x + 0.11 * tall} ${y}M${x - 0.2 * tall} ${y - 0.42 * tall}L${x} ${y - 0.74 * tall}L${x + 0.2 * tall} ${y - 0.42 * tall}` }));
+
+/**
+ * One phone in front of a mirror, to scale: the wall with the mirror is above, and
+ * behind it is the reflection. The mirror is one and a half metres wide, as many
+ * are. In that width only somebody in front of its far end is seen in it by the
+ * phone. Below stands what the phone has to see, turned on its side. metres
+ * writes a length as the reader does.
+ */
+export function drawMirror(metres) {
   const { person, phone: apart, aside } = MIRROR, body = [0, person], image = [0, -person], eye = [aside, apart], middle = (bearing(eye, body) + bearing(eye, image)) / 2;
-  const crossing = [eye[0] - eye[0] * apart / (apart + person), 0];
-  return picture('-1.5 -1.75 5.4 5.5', 'drawing',
+  const crossing = [eye[0] - eye[0] * apart / (apart + person), 0], below = apart + 0.5;
+  return picture('-1.9 -1.6 5.9 5.45', 'drawing',
     phone(...eye, middle, 5.4, 24),
-    s('path', { d: 'M-1.5-.09H3.9', stroke: '#3a332e', 'stroke-width': 0.22 }),
-    s('path', { d: 'M-.9 0H1.7', stroke: LIGHT, 'stroke-width': 0.1 }),
+    s('path', { d: 'M-1.9-.09H4', stroke: '#3a332e', 'stroke-width': 0.22 }),
+    s('path', { d: `M${crossing[0] - 0.75} 0h1.5`, stroke: LIGHT, 'stroke-width': 0.1 }),
     sight(eye, body, BODIES.person), sight(eye, crossing, BODIES.reflection), sight(crossing, image, BODIES.reflection),
-    above(...image, 160, BODIES.reflection, true), above(...body, 20, BODIES.person));
+    above(...image, 160, BODIES.reflection, true), above(...body, 20, BODIES.person),
+    measure([-0.8, 0], [-0.8, person], [-1.35, person / 2 + 0.13], metres(person)), measure([3.8, 0], [3.8, apart], [3.05, 1.3], metres(apart)), measure([0, below], [aside, below], [aside / 2, below - 0.17], metres(aside)),
+    s('path', { d: 'M-.75 2.95v.2M-.75 3.1l-.3.65M-.75 3.1l.3.65M-.75 3.1v.6', stroke: QUIET, 'stroke-width': 0.06, 'stroke-linecap': 'round' }),
+    s('rect', { x: -1.8, y: 1.78, width: 2.1, height: 1.2, rx: 0.13, fill: '#101010', stroke: PHONE, 'stroke-width': 0.08 }),
+    standing(-1.15, 2.85, 0.92, BODIES.person), standing(-0.3, 2.66, 0.6, BODIES.reflection, true));
 }
 
 /** Several phones around a person. The dashed ones are not needed, but help. */

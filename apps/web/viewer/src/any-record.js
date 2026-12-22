@@ -24,6 +24,8 @@ const OLD = 2500; // milliseconds after which joints no longer belong to the pic
 const STEADY = 400; // milliseconds that something has to be true before it is said
 const LOOKS = 9; // so many looks together tell how the picture stands
 const TILTED = 3, TURNED = 2; // degrees by which a phone that stands still may appear to move
+const SHORTEST = 2000; // milliseconds of a recording that are worth keeping when it ends early
+const LEVEL = 1500; // milliseconds after which a phone that can measure its tilt has done so
 const WALK = 20_000, MINUTE = 60_000; // milliseconds that it takes at least to reach the other phones
 const LAST = 5; // seconds of a long countdown that are counted aloud
 
@@ -46,7 +48,11 @@ export class Recorder {
   constructor({ speech, offline, ...told }) {
     Object.assign(this, { speech, offline, told, sound: new Sound(), files: new PoseFiles(), phase: 'closed' });
     this.camera = new AnyCamera($('video'));
-    this.camera.onEnd = () => this.end(new Trouble('camera.ended'));
+    // A call takes the camera away. What was filmed until then is in memory, and finding the joints needs no camera.
+    this.camera.onEnd = () => {
+      this.blind = true;
+      if (this.phase !== 'finding' && !this.cut()) this.end(new Trouble('camera.ended'));
+    };
     document.addEventListener('visibilitychange', () => {
       if (this.phase === 'closed' || document.hidden) return;
       void this.stayAwake();
@@ -62,7 +68,7 @@ export class Recorder {
   async open(mirror) {
     const run = this.run = {}, gone = () => this.run !== run;
     this.close(run);
-    Object.assign(this, { mirror, take: null, plan: null, tuned: false, looks: [], stands: 'upright', two: new LiveTwo(), last: null, values: {}, ready: false, looked: 0, shownAt: 0, failures: 0 });
+    Object.assign(this, { mirror, blind: false, felt: false, level: '', readyAt: Infinity, take: null, plan: null, tuned: false, looks: [], stands: 'upright', two: new LiveTwo(), last: null, values: {}, ready: false, looked: 0, shownAt: 0, failures: 0 });
     this.sound.open();
     this.gravity = new GravitySensor();
     const tilt = this.gravity.start();
@@ -83,7 +89,9 @@ export class Recorder {
       if (!gone()) this.end(troubleOf(error));
       return;
     }
-    if (!gone()) this.enter('ready');
+    if (gone()) return;
+    this.readyAt = performance.now();
+    this.enter('ready');
   }
   /** The programs are kept on the device where that is possible, so the next time needs no network. */
   async load(gone) {
@@ -137,6 +145,8 @@ export class Recorder {
     this.stands = pictureStands(plumb, body, this.gravity.sign);
     this.last = { person, reflection };
     this.advice = this.stands === 'sideways' ? 'sideways' : this.stands === 'upside down' ? 'down' : advice(person, reflection, ...size, this.mirror);
+    // Both of them, from head to feet, need a wide picture.
+    if (this.mirror && this.advice && size[1] > size[0] && this.stands === 'upright') this.advice = 'upright';
     this.draw();
     this.tell();
   }
@@ -191,6 +201,20 @@ export class Recorder {
 
   // ---- recording ---------------------------------------------------------------------
 
+  /**
+   * Whether this phone can tell which way is up, said before anybody walks to the
+   * mirror: "silent" if it reports no motion, "unsure" if it does and the browser
+   * does not say which camera this is. A phone that is held in a hand and shakes
+   * is neither.
+   */
+  feel() {
+    this.felt ||= this.gravity.samples.length > 0;
+    if (performance.now() - this.readyAt > LEVEL) this.level = !this.felt ? 'silent' : !this.camera.rear ? 'unsure' : '';
+    const node = $('level');
+    node.hidden = !this.level;
+    say(node, this.level ? this.speech.say(`live.level.${this.level}`) : '');
+  }
+
   /** The line of gravity in the picture. It means nothing unless the camera surely looks away from the user. */
   plumb() { return this.camera.rear ? this.gravity.line() : null; }
 
@@ -205,9 +229,20 @@ export class Recorder {
     this.plan = { from, to: from + seconds * 1000, seconds, clock, left: Infinity, aloud: clock ? LAST : Infinity };
     this.enter('counting');
   }
-  /** Back to the live picture, whatever has begun. */
+  /** Ends the recording now and uses what there is. False when that is too little. */
+  cut() {
+    const { plan, take } = this, now = performance.now();
+    if (this.phase !== 'recording' || !take || !plan) return false;
+    if (plan.over) return true;
+    if (now - plan.from < SHORTEST) return false;
+    // A finger on the screen may have shaken the phone just now, so that moment does not count.
+    Object.assign(plan, { to: now - MARGIN * 1000, after: this.plumb() });
+    take.seconds = (plan.to - plan.from) / 1000;
+    return true;
+  }
+  /** What "stop" means everywhere: the end of the movement. Before there is one, back to the live picture. */
   halt() {
-    if (!['counting', 'recording'].includes(this.phase)) return;
+    if (!['counting', 'recording'].includes(this.phase) || this.cut()) return;
     this.take?.cancel();
     this.take = this.plan = null;
     say($('big'), '');
@@ -216,6 +251,7 @@ export class Recorder {
   /** Ten times a second: countdown, begin and end. */
   tick() {
     const now = performance.now(), { plan, take } = this;
+    this.feel();
     if (now - this.shownAt > Math.max(OLD, (this.eyes?.pace || 0) * 6)) this.forget();
     if (!plan) return;
     if (now < plan.from) {
@@ -243,7 +279,7 @@ export class Recorder {
     this.take.onSeen = (people, time) => { if (this.phase === 'recording' && performance.now() - time < 700) this.show(people, this.take.size, time); };
   }
   async finish(plan, take) {
-    const { run } = this, after = this.plumb();
+    const { run } = this, after = plan.after ?? this.plumb();
     this.plan = this.take = null;
     this.finishing = take;
     this.forget();
@@ -258,6 +294,7 @@ export class Recorder {
     } catch (error) {
       take.cancel();
       if (this.run !== run) return;
+      if (this.blind) return this.end(error);
       // Everything is still open, so the next recording can begin at once.
       this.enter('ready');
       this.told.onTrouble(error.name === 'Trouble' ? error : new Trouble('take.part', {}, error), false);
@@ -285,6 +322,7 @@ export class Recorder {
     this.pool?.close();
     this.pool = this.eyes = null;
     this.gravity?.stop();
+    $('level').hidden = true;
     this.forget();
     void this.awake?.release().catch(() => {});
     this.awake = null;

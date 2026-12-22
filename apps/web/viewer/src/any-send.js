@@ -42,6 +42,19 @@ export function keepTracks(files) {
 /** The file of one phone. The name keeps the files of several phones apart. */
 export const giveTrack = bytes => giveFile(bytes, `rangle-${Math.random().toString(36).slice(2, 6)}.rgk`, `k=${lettersOf(bytes)}`);
 
+/** Puts a link on the clipboard. Where that is refused it stands in field, selected, so that it can be copied by hand. */
+export async function copyLink(link, field) {
+  field.value = link;
+  try {
+    await navigator.clipboard.writeText(link);
+    return true;
+  } catch {
+    field.hidden = false;
+    field.select();
+    return false;
+  }
+}
+
 export class Sender {
   /** engine writes the formats for other programs. onSent() is called when something was handed over. */
   constructor({ speech, engine, onSent }) {
@@ -59,9 +72,7 @@ export class Sender {
     if (!same) $('consent').checked = false;
     this.link = `${location.origin}${location.pathname}#${fragmentOf(movements, marks)}`;
     $('link').hidden = true;
-    $('link').value = this.link;
     $('send-link').hidden = !navigator.share;
-    $('send-copy').classList.toggle('main', !navigator.share);
     $('send-other').hidden = movements.length > 1;
     say($('send-said'), '');
     this.write();
@@ -70,9 +81,16 @@ export class Sender {
   }
   write() {
     if (!this.link) return;
-    const long = this.link.length > LONG_LINK;
-    say($('send-size'), `${this.speech.say('send.size', { letters: this.link.length })}${long ? ` ${this.speech.say('send.long')}` : ''}`);
-    $('send-file').classList.toggle('main', long);
+    const { speech } = this, long = this.link.length > LONG_LINK, two = this.movements.length > 1, count = this.marks.length;
+    say($('send-size'), `${speech.say('send.size', { letters: this.link.length })}${long ? ` ${speech.say('send.long')}` : ''}`);
+    // Two people were recorded, and both of them are in it.
+    say($('send-consent'), speech.say(two ? 'send.consentTwo' : 'send.consent'));
+    const parts = [...two ? [speech.say('pair.example'), speech.say('pair.attempt')] : [], ...count ? [speech.say('saved.marks', { n: count })] : []];
+    $('send-holds').hidden = !parts.length;
+    say($('send-holds'), parts.length ? speech.say('send.holds', { parts: speech.list(parts) }) : '');
+    // The surest way that this browser has is the usual one.
+    const usual = long ? 'send-file' : navigator.share ? 'send-link' : 'send-copy';
+    for (const id of ['send-link', 'send-copy', 'send-file']) $(id).classList.toggle('main', id === usual);
   }
   allow() { for (const button of $('send').querySelectorAll('button:not(#send-close)')) button.disabled = !$('consent').checked; }
   tell(key) { say($('send-said'), key ? this.speech.say(key) : ''); }
@@ -84,15 +102,14 @@ export class Sender {
     } catch (error) { if (error.name !== 'AbortError') await this.copy(); }
   }
   async copy() {
-    try {
-      await navigator.clipboard.writeText(this.link);
-      this.tell('send.copied');
-      this.onSent();
-    } catch {
-      $('link').hidden = false;
-      $('link').select();
-      this.tell('send.byHand');
-    }
+    if (!await copyLink(this.link, $('link'))) return this.tell('send.byHand');
+    this.tell('send.copied');
+    this.onSent();
+  }
+  /** Forgets what was handed over last. */
+  forget() {
+    this.movements = this.marks = this.link = null;
+    $('link').value = '';
   }
   async file() {
     const [first, second] = this.movements, one = !second && !this.marks.length;

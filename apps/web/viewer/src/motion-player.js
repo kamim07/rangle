@@ -45,7 +45,8 @@ export const make = (tag, properties = {}, ...children) => {
 };
 
 /**
- * One figure with playback controls. Emits "time" (detail.frame) while playing,
+ * One figure with playback controls. Emits "time" (detail.frame) with every frame
+ * and once more when it stops, so that a page knows where it stands still,
  * "joint" (detail.joint) when a joint of the figure is chosen and "error" when this
  * device turns out to be unable to draw. All words can be replaced, see PLAYER_WORDS.
  *
@@ -301,7 +302,8 @@ export class MotionPlayer extends Playback {
     // What nobody can see stands still, but still says where it is.
     if (this.visible) this.advance(now);
     const turning = this.visible && this.camera.step(now), { frame, detail = { frame } } = this.paint(this.visible);
-    if (frame !== this.told) { this.told = frame; this.dispatchEvent(new CustomEvent('time', { detail })); }
+    if (frame !== this.told || this.going && !this.playing) { this.told = frame; this.dispatchEvent(new CustomEvent('time', { detail })); }
+    this.going = this.playing;
     if (this.visible && (this.playing || turning)) this.changed();
   }
   /** Puts the present moment on the screen: the figure, the clock and the ring. */

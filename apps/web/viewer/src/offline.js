@@ -34,18 +34,25 @@ const ask = (worker, question, patience = 4000) => new Promise((resolve, reject)
 export class Offline {
   /**
    * Resolves as soon as the files of the pages are stored and this page is
-   * looked after, or with null when that is not possible or takes too long.
+   * looked after, or with null when that is not possible. patience is how many
+   * milliseconds a browser may take that does nothing; loading how many on the
+   * first visit, once the files are on their way: a megabyte takes 20 seconds
+   * where the network is slow. Meanwhile the page works as without this.
    */
-  static async start({ patience = 8000, workers = globalThis.navigator?.serviceWorker, reload = () => location.reload() } = {}) {
+  static async start({ patience = 8000, loading = 180_000, workers = globalThis.navigator?.serviceWorker, reload = () => location.reload() } = {}) {
     if (!workers) return null;
+    const limit = new AbortController();
+    let timer;
+    const wait = time => { clearTimeout(timer); timer = setTimeout(() => limit.abort(new Error('too late')), time); };
+    wait(patience);
     try {
-      const limit = AbortSignal.timeout(patience);
-      return await Promise.race([Offline.begin(workers, reload, limit), new Promise((_, reject) => limit.addEventListener('abort', reject))]);
-    } catch { return null; }
+      return await Promise.race([Offline.begin(workers, reload, limit.signal, () => wait(loading)), new Promise((_, reject) => limit.signal.addEventListener('abort', reject))]);
+    } catch { return null; } finally { clearTimeout(timer); }
   }
-  static async begin(workers, reload, limit) {
+  static async begin(workers, reload, limit, arriving) {
     const taken = new Promise(resolve => workers.addEventListener('controllerchange', resolve, { once: true }));
     const registration = await workers.register(new URL('motion-offline.js', folder), { updateViaCache: 'none' });
+    if (!workers.controller && registration.installing) arriving();
     if (workers.controller && registration.waiting && !limit.aborted && await ask(registration.waiting, 'replace')) {
       // Nothing has happened on this page yet, so it can begin again with the new version. Later it could not.
       await taken;
