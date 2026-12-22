@@ -165,15 +165,21 @@ func usualPace(found []match, dt float64) (pace, limit float64) {
 	if len(each) == 0 {
 		return 1, 0
 	}
-	// The pace that most of them share, not the mean: a slower part is no pace.
+	// The commonest pace, not the mean: a slower part is no pace.
 	slices.Sort(each)
-	most, share := 0, 0
+	most := 0
 	for from, to := 0, 0; to < len(each); to++ {
-		for each[to] > each[from]*(1+even) {
+		for each[to] > each[from]*(1+even/4) {
 			from++
 		}
 		if to-from >= most {
-			most, share, pace = to-from, to-from+1, each[(from+to)/2]
+			most, pace = to-from, each[(from+to)/2]
+		}
+	}
+	share := 0
+	for _, p := range each {
+		if math.Abs(p/pace-1) < even {
+			share++
 		}
 	}
 	limit = max(100*median(limits)/pace, leastTempo)
@@ -189,8 +195,8 @@ func halfOf(seconds, dt float64) int { return max(int(math.Round(seconds/dt))/2,
 const (
 	timing     = 2.0 // how many times the expected error of an instant it may be off
 	leastTempo = 5.0 // percent
-	even       = 0.1 // by which share the pace may change and still be the same
-	mostly     = 0.6 // of the moments that tell a pace make it the usual one
+	even       = 0.1 // by which share the pace may be another one and still count for it
+	mostly     = 0.6 // of the moments that tell a pace have to, to call it the usual one
 )
 
 var paces = [...]float64{1, 2, 4} // seconds over which the tempo is taken

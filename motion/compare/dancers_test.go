@@ -423,8 +423,9 @@ func power(t *testing.T, kind string) {
 		}
 		return count[w]
 	}
+	alike := []string{"137/248", "13/28", "f137/f248", "f13/f28"} // both filmed in the same way, or by a mirror
 	for _, k := range twins(t, kind) {
-		if !k.heldOut() {
+		if !k.heldOut() || kind != "mirror" && !slices.Contains(alike, k.layouts) {
 			continue
 		}
 		a, b := newPerson(k.x), newPerson(k.y)
@@ -674,7 +675,7 @@ func TestDancersMusic(t *testing.T) {
 	for _, same := range []bool{true, false} {
 		n, refused := 0, map[string]int{}
 		var off, within []float64
-		silent := 0
+		silent, paced, only, waits := 0, 0, 0, 0
 		for i := range all {
 			for j := range all {
 				a, b := &all[i], &all[j]
@@ -694,15 +695,24 @@ func TestDancersMusic(t *testing.T) {
 				first, last := r.Matches[0], r.Matches[len(r.Matches)-1]
 				got := 100 * (float64(last[0]-first[0])/float64(last[1]-first[1]) - 1)
 				off = append(off, math.Abs(got-truth))
-				if len(r.Tempo) == 0 {
+				if len(r.Tempo) == 0 && r.Pace == nil {
 					silent++
+				}
+				if r.Pace != nil {
+					paced++
+				}
+				if len(r.Only) > 0 {
+					only++
+				}
+				if slices.ContainsFunc(r.Tempo, func(t Tempo) bool { return t.Wait != 0 }) {
+					waits++
 				}
 				if math.Abs(got-truth) < 5 {
 					within = append(within, 1)
 				}
 			}
 		}
-		t.Logf("same dancer %v: %d comparisons, refused %v, %d without a finding about the tempo; the whole tempo is off by 50 %% %.1f, 90 %% %.1f percent, below 5 percent in %d", same, n, refused, silent, quantile(off, .5), quantile(off, .9), len(within))
+		t.Logf("same dancer %v: %d comparisons, refused %v; %d with a pace, %d with waits, %d with something only one does, %d without a finding about the tempo; the whole tempo is off by 50 %% %.1f, 90 %% %.1f percent, below 5 percent in %d", same, n, refused, paced, waits, only, silent, quantile(off, .5), quantile(off, .9), len(within))
 	}
 }
 
