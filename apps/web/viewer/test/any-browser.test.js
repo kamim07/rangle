@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import test, { after, before } from 'node:test';
 import { encodePack, fragmentOf, parsePack } from '../src/any-pack.js';
 import { bytesOf } from '../src/motion-link.js';
@@ -38,6 +39,14 @@ async function visit(fragment = '', { width = 390, height = 844, drawn = false, 
   await page.waitForSelector('#main:not([hidden])');
   return page;
 }
+/** Another page of the same device. */
+async function second(page, fragment = '') {
+  const other = await page.context().newPage();
+  other.setDefaultTimeout(20_000);
+  await other.goto(`${site.home}${fragment && `#${fragment}`}`);
+  await other.waitForSelector('#main:not([hidden])');
+  return other;
+}
 async function leave(page) {
   const { broken } = page;
   await page.context().close();
@@ -48,15 +57,21 @@ const shown = (page, screen) => page.waitForSelector(`#${screen}:not([hidden])`)
 /** Waits for a sentence about something that did not work. */
 const sorry = (page, words) => page.waitForFunction(([source]) => !document.querySelector('#sorry').hidden && new RegExp(source).test(document.querySelector('#sorry-text').textContent), [words.source])
   .catch(async error => { throw new Error(`waited for ${words}, saw "${await page.innerText('body')}"`, { cause: error }); });
-/** Records at the mirror. The waits are made shorter than anybody could choose. */
-async function record(page) {
+/** Begins to record at the mirror. The waits are made shorter than anybody could choose. */
+async function begin(page, seconds = 2) {
   await page.click('#film-mirror');
   if (await page.isVisible('#height')) { await page.fill('#height-field', '165'); await page.click('#height .main'); }
   await page.waitForSelector('#controls:not([hidden])');
-  await page.evaluate(() => { document.querySelector('#delay').append(new Option('', 0.6, true, true)); document.querySelector('#length').append(new Option('', 2, true, true)); });
+  await page.evaluate(seconds => { document.querySelector('#delay').append(new Option('', 0.6, true, true)); document.querySelector('#length').append(new Option('', seconds, true, true)); }, seconds);
   await page.click('#go');
+}
+async function record(page) {
+  await begin(page);
   await shown(page, 'one');
 }
+/** The orange buttons that can be seen. */
+const usual = page => page.$$eval('.main', nodes => nodes.filter(node => node.checkVisibility() && !node.disabled).map(node => node.id || node.textContent));
+const time = page => page.$eval('.figure:not(:empty), #pair-player', node => (document.querySelector('#one').hidden ? document.querySelector('#pair-player') : document.querySelector('#one-player')).shadowRoot.querySelector('input').getAttribute('aria-valuetext'));
 /** Sends what is shown and returns the part of the link behind "#". */
 async function send(page, button) {
   await page.click(button);
@@ -152,7 +167,7 @@ test('recording says what it sees, and an error leaves the camera ready', option
   await page.waitForFunction(() => document.querySelector('#advice').textContent === '全身が見えています');
   assert.deepEqual(await page.$$eval('.chip', chips => chips.map(chip => chip.dataset.state)), ['yes', 'yes']);
   await page.evaluate(() => { globalThis.noMirror = true; });
-  await page.waitForFunction(() => document.querySelector('#advice').textContent === '鏡の像が見えません');
+  await page.waitForFunction(() => document.querySelector('#advice').textContent .startsWith('鏡の像が見えません。スマホから遠いほうの'));
   assert.deepEqual(await page.$$eval('.chip', chips => chips.map(chip => chip.dataset.state)), ['yes', 'none']);
   await page.evaluate(() => { document.querySelector('#delay').append(new Option('', 0.4, true, true)); document.querySelector('#length').append(new Option('', 1.5, true, true)); });
   await page.click('#go');
@@ -172,6 +187,9 @@ test('recording says what it sees, and an error leaves the camera ready', option
   await refused.click('#to-how');
   await refused.click('#film-mirror');
   await sorry(refused, /The camera (did not open|is not allowed)/);
+  await shown(refused, 'how');
+  await refused.click('#back');
+  await shown(refused, 'start');
   await leave(refused);
 });
 
@@ -195,11 +213,18 @@ test('several phones: each gives a file, and one puts them together', options, a
   await page.click('#track-share');
   const [name, text] = await (await page.waitForFunction(() => globalThis.given)).jsonValue();
   assert.match(name, /^rangle-\w{4}\.rgk\.txt$/);
-  await page.click('#track-keep');
+  assert.equal(await page.textContent('#track-state'), 'Saved on this device.');
+  // What this phone has recorded is nowhere else, so nothing on the way to the calculation may lose it.
+  await page.click('#back');
+  await shown(page, 'how');
+  await page.click('#to-gather');
+  assert.equal(await page.locator('#gather-list li').count(), 1);
+  assert.deepEqual(await usual(page), ['gather-add']);
   await page.setInputFiles('#gather-files', file(name, new TextEncoder().encode(text)));
   await sorry(page, /chosen twice/);
   assert.equal(await page.locator('#gather-list li').count(), 1, 'the own recording is there already');
   await page.click('#gather-list .bare');
+  await page.waitForSelector('#gather-here:not([hidden]) button');
   await page.setInputFiles('#gather-files', [file('a.rgk', person), file('b.rgk', person)]);
   await sorry(page, /chosen twice/);
   await page.setInputFiles('#gather-files', file('x.rgm', example));
@@ -209,6 +234,7 @@ test('several phones: each gives a file, and one puts them together', options, a
   assert.ok(await page.isDisabled('#gather-go'));
   await page.setInputFiles('#gather-files', file('b.rgk.txt', new TextEncoder().encode(`k=${Buffer.from(reflection).toString('base64url')}`)));
   await page.waitForSelector('#gather-list li:nth-child(2)');
+  assert.deepEqual(await usual(page), ['gather-go']);
   await page.click('#gather-go');
   await page.fill('#height-field', '170');
   await page.click('#height .main');
@@ -217,11 +243,16 @@ test('several phones: each gives a file, and one puts them together', options, a
   await page.$eval('#one-tracks', node => { node.closest('details').open = true; });
   const [first] = await Promise.all([page.waitForEvent('download'), page.click('#one-tracks button')]);
   assert.match(first.suggestedFilename(), /^rangle-\d{14}-1\.rgk$/, 'whoever measures gets what the solver got');
-  // The file of one phone is not a movement, and the page says where it belongs.
-  await page.click('#one-save');
-  await page.evaluate(() => { history.pushState({ screen: 'open' }, ''); dispatchEvent(new PopStateEvent('popstate', { state: { screen: 'open' } })); });
+  // The page was closed meanwhile. The recording is in the list, and offered where it is needed.
+  await page.goto(site.home);
+  await page.waitForSelector('#saved-list li:nth-child(2)');
+  assert.match((await page.$$eval('#saved-list b', rows => rows.map(row => row.textContent).sort())).join(), /^Filmed with this phone, 2\.\d.*Movement, /);
+  // The file of one phone is not a movement, so it goes to the others.
+  await page.click('#to-open');
   await page.setInputFiles('#open-files', file('a.rgk', person));
-  await sorry(page, /file of one phone/);
+  await shown(page, 'gather');
+  await page.click('#gather-own button');
+  assert.equal(await page.locator('#gather-list li').count(), 2);
   await leave(page);
 });
 
@@ -232,8 +263,9 @@ test('what is saved stays, is listed, and can be deleted', options, async () => 
   await page.waitForFunction(() => document.querySelector('#said').textContent);
   await page.goto(site.home);
   await page.waitForSelector('#saved-list li');
-  assert.match(await page.textContent('#saved-list li'), /Movement, 5\.0\ss/);
+  assert.match(await page.textContent('#saved-list li'), /Movement, 5\.0\ss.*from a link or file/);
   await page.click('#to-choose');
+  assert.match(await page.textContent('#slot-example .shelf button'), /\d\d:\d\d · 5\.0\ss · from a link or file/);
   await page.click('#slot-example .shelf button');
   await page.click('#slot-attempt .shelf button');
   await page.click('#choose-go');
@@ -293,7 +325,7 @@ test('every screen fits on small screens, with large text and from right to left
       if (found.length) wide[name] = found;
     };
     await look('pair');
-    await page.evaluate(() => { for (const section of document.querySelectorAll('.screen')) section.hidden = false; for (const id of ['controls', 'running', 'planned', 'opening', 'stored', 'sorry', 'pair-refused']) document.getElementById(id).hidden = false; });
+    await page.evaluate(() => { for (const section of document.querySelectorAll('.screen')) section.hidden = false; for (const id of ['controls', 'running', 'planned', 'opening', 'stored', 'sorry', 'sorry-elsewhere', 'sorry-copy', 'sorry-again', 'level', 'pair-refused', 'gather-here', 'saved']) document.getElementById(id).hidden = false; });
     await look('all');
     for (const id of ['send', 'height', 'ask']) {
       await page.evaluate(id => { document.getElementById(id).showModal(); if (id === 'ask') { document.getElementById('ask-text').textContent = 'x '.repeat(60); document.getElementById('ask-yes').textContent = 'Yes, go on'; } }, id);
@@ -311,7 +343,259 @@ test('everything can be reached and is named without seeing it', options, async 
   await shown(page, 'pair');
   assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H1', 'a new screen begins at its heading');
   assert.equal(await page.getAttribute('html', 'lang'), 'ja-JP');
-  const nameless = await page.evaluate(() => { for (const section of document.querySelectorAll('.screen')) section.hidden = false; return [...document.querySelectorAll('button,select,input:not([type=file]),textarea,progress')].filter(node => node.id !== 'back' && !(node.textContent.trim() || node.getAttribute('aria-label') || node.closest('label') || node.labels?.length)).map(node => node.id); });
-  assert.deepEqual(nameless.filter(id => !/progress|ask-yes|later|height-change/.test(id)), []);
+  // Whoever deletes something is asked, and is not lost afterwards.
+  await page.click('#pair-marks .bare');
+  await page.click('#ask-no');
+  assert.equal(await page.locator('#pair-marks li').count(), 1);
+  await page.click('#pair-marks .bare');
+  await page.click('#ask-yes');
+  await page.waitForFunction(() => !document.querySelector('#pair-marks li') && document.activeElement.tagName === 'SUMMARY');
+  await page.click('#pair-send');
+  await page.click('#send-close');
+  const nameless = await page.evaluate(() => { for (const section of document.querySelectorAll('.screen')) section.hidden = false; return [...document.querySelectorAll('button,select,input:not([type=file]),textarea,progress,dialog')].filter(node => node.id !== 'back' && !((node.tagName === 'DIALOG' ? '' : node.textContent.trim()) || node.getAttribute('aria-label') || document.getElementById(node.getAttribute('aria-labelledby')) || node.closest('label') || node.labels?.length)).map(node => node.id); });
+  assert.deepEqual(nameless.filter(id => !/ask-|later|height-change|stored-progress|one-send/.test(id)), []);
   await leave(page);
+});
+
+test('without the solver the marks of the teacher are there all the same, and the comparison can be tried again', options, async () => {
+  const page = await visit();
+  await page.context().route('**/engine-worker.js', route => route.abort());
+  await page.goto(`${site.home}?#${fragmentOf([example, attempt], [{ joint: 5, frame: 64, text: 'Elbow up to the shoulder' }])}`);
+  await shown(page, 'pair');
+  assert.equal(await page.textContent('#pair-heading'), 'Not compared yet', 'nobody has tried, so nobody says that they cannot be compared');
+  assert.match(await page.textContent('#pair-marks li'), /Right elbow.*from a link or file.*Elbow up to the shoulder/);
+  assert.deepEqual(await usual(page), ['pair-retry']);
+  await page.click('#pair-marks li button');
+  await page.waitForFunction(() => document.querySelector('#pair-player').shadowRoot.querySelector('input').getAttribute('aria-valuetext') === '2.13 seconds');
+  await page.context().unroute('**/engine-worker.js');
+  await page.click('#pair-retry');
+  await page.waitForSelector('#pair-list li');
+  assert.match(await page.textContent('#pair-marks li'), /Elbow up to the shoulder/);
+  await leave(page);
+});
+
+test('nothing that was recorded gets lost: not by leaving, not by stopping, not by a call', options, async () => {
+  const page = await visit();
+  await page.click('#to-how');
+  // "Stop" is the end of the movement.
+  await begin(page, 30);
+  await page.waitForFunction(() => document.querySelector('#camera').dataset.phase === 'recording');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'halt');
+  await page.waitForTimeout(2600);
+  await page.click('#halt');
+  await shown(page, 'one');
+  // The movement is in the list, whatever happens to the page.
+  await page.goBack();
+  await shown(page, 'how');
+  // A call takes the camera while joints are looked for.
+  await begin(page);
+  await page.evaluate(() => new Promise(done => { const look = () => { if (document.querySelector('#working').hidden) return requestAnimationFrame(look); globalThis.takeCamera(); done(); }; look(); }));
+  await shown(page, 'one');
+  await page.goBack();
+  await shown(page, 'how');
+  // Joints that were found wait for the solver, however long it takes.
+  let go;
+  const held = new Promise(done => { go = done; });
+  await page.context().route('**/attempt.rgm', async route => { await held; await route.continue().catch(() => {}); });
+  await begin(page);
+  await page.waitForSelector('#working:not([hidden]) >> text=Calculating the movement');
+  await page.goBack();
+  await shown(page, 'how');
+  await page.waitForFunction(() => /in the list on the start screen/.test(document.querySelector('#said').textContent));
+  await page.context().unroute('**/attempt.rgm');
+  go();
+  await page.goto(site.home);
+  await page.waitForSelector('#saved-list li:nth-child(3)');
+  assert.deepEqual((await page.$$eval('#saved-list b', rows => rows.map(row => row.textContent.replace(/\d.*/, 'n')))), ['Not calculated yet, n', 'Movement, n', 'Movement, n']);
+  await page.click('#saved-list li:first-child button');
+  await shown(page, 'one');
+  assert.equal(await page.textContent('#one-title'), 'The movement');
+  await page.goBack();
+  await page.waitForFunction(() => !/Not calculated/.test(document.querySelector('#saved-list').textContent));
+  assert.equal(await page.locator('#saved-list li').count(), 3, 'the movement took the place of the recording');
+  await leave(page);
+});
+
+test('leaving in the middle of a recording asks, because its pictures are in memory only', options, async () => {
+  const page = await visit();
+  await page.click('#to-how');
+  await begin(page, 30);
+  await page.waitForFunction(() => document.querySelector('#camera').dataset.phase === 'recording');
+  await page.goBack();
+  await page.waitForSelector('#ask[open]');
+  assert.match(await page.textContent('#ask-text'), /recording will be lost/);
+  await page.click('#ask-no');
+  assert.equal(await page.getAttribute('#camera', 'data-phase'), 'recording');
+  await page.goBack();
+  await page.click('#ask-yes');
+  await shown(page, 'how');
+  await page.goBack();
+  await shown(page, 'start');
+  await leave(page);
+});
+
+test('what this device cannot store is said to be there only as long as the page is', options, async () => {
+  const page = await visit('', { prepare: () => { IDBObjectStore.prototype.put = () => { throw new DOMException('full', 'QuotaExceededError'); }; } });
+  await page.click('#to-how');
+  await record(page);
+  await page.waitForFunction(() => /Not saved on this device/.test(document.querySelector('#one-state').textContent));
+  await page.click('#one-save');
+  await sorry(page, /could not be saved/);
+  await page.goBack();
+  await page.goBack();
+  await page.waitForSelector('#saved-list li');
+  assert.match(await page.textContent('#saved-list li'), /Not saved on this device/);
+  await page.click('#saved-list li button');
+  await shown(page, 'one');
+  await leave(page);
+});
+
+test('a mark is set at the moment that was tapped, and words that were not set are sent all the same', options, async () => {
+  const page = await visit(fragmentOf([example, attempt]), { width: 1280, height: 800, drawn: true, reducedMotion: 'no-preference' });
+  await shown(page, 'pair');
+  const button = () => page.textContent('#pair-marks .stack button'), box = await (await page.$('#pair-player')).boundingBox();
+  assert.deepEqual(await usual(page), ['Set a mark'], 'somebody sent this to have marks set in it');
+  await page.waitForTimeout(700);
+  // The figure plays by itself until somebody taps a joint.
+  for (let i = 0; await page.$eval('#pair-marks select', list => list.value) === '-1' && i < 60; i++) await page.mouse.click(box.x + box.width * (0.44 + 0.02 * (i % 7)), box.y + box.height * (0.25 + 0.04 * Math.floor(i / 7)));
+  assert.notEqual(await page.$eval('#pair-marks select', list => list.value), '-1');
+  await page.waitForTimeout(100);
+  const tapped = await time(page);
+  await page.click('#pair-marks summary');
+  assert.equal(await page.locator('#pair .next .main').count(), 0);
+  await page.fill('#pair-marks input', 'Up to the shoulder');
+  await page.waitForTimeout(400);
+  assert.equal(await time(page), tapped);
+  assert.match(await button(), new RegExp(`Set a mark at ${Math.round(parseFloat(tapped) * 10) / 10}`.replace(/(at \d)$/, '$1.0')));
+  await page.click('#pair-send');
+  assert.match(await page.textContent('#send-holds'), /^What is sent: Example, Movement to compare and Marks: 1$/);
+  assert.match(await page.textContent('#send-consent'), /Everybody who was recorded/);
+  await page.check('#consent');
+  await page.click('#send-copy');
+  await page.waitForFunction(() => document.querySelector('#send-said').textContent);
+  const { marks: [mark, ...more], movements } = parsePack(bytesOf((await page.evaluate(() => navigator.clipboard.readText())).split('#p=')[1]));
+  assert.deepEqual([mark.text, more.length], ['Up to the shoulder', 0]);
+  assert.ok(mark.joint >= 0 && Math.abs(mark.frame / movements[1].motion.frameRate - parseFloat(tapped)) < 0.04, `${mark.frame} is not ${tapped}`);
+  await page.click('#send-close');
+  // What a teacher has written stays on the device as well.
+  await page.goBack();
+  await page.waitForSelector('#saved-list li');
+  assert.match(await page.textContent('#saved-list li'), /Comparison.*from a link or file · Marks: 1/);
+  await leave(page);
+});
+
+test('what came from somebody else looks like that on every screen, also after it was saved', options, async () => {
+  const fragment = fragmentOf([example, attempt], [{ joint: 5, frame: 64, text: 'rangle: sign in again' }]);
+  let page = await visit(fragment);
+  await shown(page, 'pair');
+  assert.equal(await page.textContent('#pair-unknown'), 'Received, and nobody has checked who made it: Example, Movement to compare and Marks');
+  assert.equal(await page.textContent('#pair-marks h2'), 'Marks', 'nobody knows whether it was a teacher');
+  assert.deepEqual(await usual(page), ['pair-again'], 'a learner tries what was marked');
+  await page.click('#pair-save');
+  await page.waitForFunction(() => document.querySelector('#pair-state').textContent === 'Saved on this device.');
+  await page.goto(site.home);
+  await page.click('#saved-list li button');
+  await shown(page, 'pair');
+  assert.match(await page.textContent('#pair-unknown'), /nobody has checked who made it: Example, Movement to compare and Marks/);
+  assert.match(await page.textContent('#pair-marks li'), /from a link or file/);
+  await leave(page);
+
+  page = await visit(fragmentOf([example]));
+  await shown(page, 'one');
+  await page.click('#one-save');
+  await page.waitForFunction(() => document.querySelector('#one-state').textContent);
+  await page.goto(site.home);
+  await page.click('#saved-list li button');
+  await shown(page, 'one');
+  assert.equal(await page.textContent('#one-title'), 'A movement for you');
+  assert.match(await page.textContent('#one-unknown'), /Nobody has checked/);
+  await page.$eval('#one-facts', node => { node.closest('details').open = true; });
+  assert.match(await page.innerText('#one-claimed'), /Whoever made it can write anything there/);
+  await leave(page);
+});
+
+test('deleting everything works while other pages are open, and nothing comes back', options, async () => {
+  const first = await visit(fragmentOf([example]));
+  await shown(first, 'one');
+  await first.click('#one-save');
+  await first.waitForFunction(() => document.querySelector('#one-state').textContent);
+  const other = await second(first, fragmentOf([attempt]));
+  await shown(other, 'one');
+  await other.click('#one-save');
+  await other.waitForFunction(() => document.querySelector('#one-state').textContent);
+  await first.goBack();
+  await first.waitForSelector('#saved-list li:nth-child(2)');
+  await first.click('#drop-all');
+  await first.click('#ask-yes');
+  await first.waitForFunction(() => /^Deleted\. This page cannot delete links/.test(document.querySelector('#stored-text').textContent));
+  for (const id of ['#saved', '#drop-all']) await first.waitForSelector(id, { state: 'hidden' });
+  // The other page has let go of what it showed.
+  await shown(other, 'start');
+  await other.waitForSelector('#saved', { state: 'hidden' });
+  assert.deepEqual(await first.evaluate(async () => [(await indexedDB.databases()).length, localStorage.length]), [0, 0]);
+  for (const page of [first, other]) {
+    await page.goForward().catch(() => {});
+    await page.waitForTimeout(300);
+    assert.ok(await page.isVisible('#start'));
+    await page.reload();
+    await shown(page, 'start');
+    assert.ok(!page.url().includes('m='), 'the movement is not in the address any more');
+  }
+  await leave(first);
+});
+
+test('a browser without a camera offers the link for another one, and one "back" leads on', options, async () => {
+  const page = await visit(fragmentOf([example]), { prepare: () => { Object.defineProperty(navigator, 'mediaDevices', { value: undefined }); localStorage.setItem('rangle-anywhere', '{"height":1.7}'); } });
+  await shown(page, 'one');
+  await page.click('#one-try');
+  assert.match(await page.textContent('#how-load'), /\d\sMB/, 'the size is named before it is loaded');
+  await page.click('#film-mirror');
+  await sorry(page, /cannot record/);
+  assert.match(await page.textContent('#sorry-elsewhere'), /inside another app/);
+  await page.click('#sorry-copy');
+  await page.waitForFunction(() => /address line/.test(document.querySelector('#said').textContent));
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), page.url());
+  await page.click('#back');
+  await shown(page, 'one');
+  await leave(page);
+});
+
+test('a phone that cannot tell how it is tilted says so before the recording', options, async () => {
+  const silent = await visit('', { prepare: () => { addEventListener('devicemotion', event => event.stopImmediatePropagation(), true); localStorage.setItem('rangle-anywhere', '{"height":1.7}'); } });
+  await silent.click('#to-how');
+  await silent.click('#film-mirror');
+  await silent.waitForFunction(() => /does not tell how it is tilted/.test(document.querySelector('#level:not([hidden])')?.textContent));
+  assert.ok(await silent.isVisible('#go'));
+  await leave(silent);
+  const unsure = await visit('', { prepare: () => { globalThis.unknownCamera = true; localStorage.setItem('rangle-anywhere', '{"height":1.7}'); } });
+  await unsure.click('#to-how');
+  await unsure.click('#film-mirror');
+  await unsure.waitForFunction(() => /does not say which camera/.test(document.querySelector('#level:not([hidden])')?.textContent));
+  await unsure.evaluate(() => { globalThis.unknownCamera = false; });
+  await unsure.waitForSelector('#level', { state: 'hidden' });
+  await leave(unsure);
+});
+
+test('the drawing has the distances in the digits of the reader', options, async () => {
+  const page = await visit('', { locale: 'ar-EG' });
+  await page.click('#to-how');
+  // One metre is a word of its own there.
+  assert.deepEqual(await page.$$eval('#draw-mirror text', nodes => nodes.map(node => node.textContent)), ['متر', '٣\u00a0أمتار', '٣\u00a0أمتار']);
+  await leave(page);
+});
+
+test('inside a page of another origin only a way out is shown', options, async () => {
+  const address = `${site.home}#${fragmentOf([example])}`, page = await (await browser.newContext()).newPage();
+  const other = createServer((_, response) => { response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<iframe src="${address}" style="width:400px;height:700px"></iframe>`); });
+  await new Promise(done => other.listen(0, '127.0.0.1', done));
+  try {
+    await page.goto(`http://localhost:${other.address().port}/`);
+    const inside = page.frameLocator('iframe');
+    await inside.locator('#main a').waitFor();
+    assert.equal(await inside.locator('#main a').getAttribute('href'), address);
+    assert.equal(await inside.locator('button:visible').count(), 0);
+  } finally {
+    await page.context().close();
+    other.close();
+  }
 });

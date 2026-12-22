@@ -16,13 +16,17 @@
     /* As wide as the language that is chosen, not as the longest one in the list, so that the header stays one line on a phone. */
     #language{field-sizing:content}
     main{max-width:1200px;margin:0 auto;padding:16px 16px 56px}
-    h1{font-size:1.5rem;line-height:1.25;margin:0 0 8px}h2{font-size:1.25rem;line-height:1.3;margin:0 0 10px}h3{font-size:1.0625rem;margin:0 0 6px}p{margin:0 0 10px}:is(h1,h2,h3):focus{outline:none}
+    /* With large text on a small phone a long word would not fit any more, so headings grow only as far as the screen allows. */
+    :is(h1,h2){hyphens:auto}h1{font-size:min(1.5rem,13vw);line-height:1.25;margin:0 0 8px}h2{font-size:min(1.25rem,10.5vw);line-height:1.3;margin:0 0 10px}h3{font-size:1.0625rem;margin:0 0 6px}p{margin:0 0 10px}:is(h1,h2,h3):focus{outline:none}
     .quiet{color:var(--quiet);font-size:.9375rem}
     .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}.card>:last-child{margin-bottom:0}
     .screen{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.narrow{max-width:620px;margin:0 auto}
     button,select,input:not([type=checkbox]),textarea{font:inherit;color:inherit;background:#25201d;border:1px solid var(--edge);border-radius:12px;padding:10px 16px;min-height:48px;max-width:100%}
     button{cursor:pointer;display:inline-flex;gap:10px;align-items:center;justify-content:center;text-align:center}button:disabled{opacity:.45;cursor:default}
     .main{background:var(--hot);border-color:var(--hot);color:#101010;font-weight:700;min-height:60px;font-size:1.125rem}
+    summary.main{padding:10px 16px;border-radius:12px}
+    /* One button on each screen is the usual next step. It comes first and has a line of its own. */
+    .next>.main{flex:1 0 100%}
     .bare{background:none;border-color:transparent;padding-inline:10px;min-width:48px}
     :is(button,select,input,textarea,a,summary):focus-visible,label:has(:focus-visible){outline:3px solid #fff;outline-offset:2px}label :focus-visible{outline:none}
     .sign{width:1.5em;height:1.5em;flex:none}[dir=rtl] #back .sign{transform:scaleX(-1)}
@@ -40,7 +44,7 @@
     #late{padding:16px;animation:late 5s step-end}@keyframes late{from{visibility:hidden}}
     /* start */
     #hero{height:clamp(200px,33vh,420px);background:none}
-    .choice{justify-content:flex-start;text-align:start;gap:14px;min-height:72px;padding:12px 18px}.choice .sign{width:2em;height:2em}.choice b,.choice small{display:block}.choice small{font-weight:400;font-size:.875rem}
+    .choice{justify-content:flex-start;text-align:start;gap:14px;min-height:72px;padding:12px 18px}.choice .sign{width:min(2em,11vw);height:2em}.choice b,.choice small{display:block}.choice b{hyphens:auto}.choice small{font-weight:400;font-size:.875rem}
     .kept{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}.kept button:first-child{justify-content:flex-start;text-align:start;padding:8px 12px}.kept small{display:block;color:var(--quiet)}
     .thumb{width:3.5rem;height:3.5rem;flex:none}
     @media (min-width:900px),(min-width:640px) and (max-height:559.9px){#start{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start;gap:24px}#hero{height:min(66vh,560px)}}
@@ -55,6 +59,7 @@
     #chips{display:flex;gap:8px;flex-wrap:wrap}
     .chip{display:flex;gap:6px;align-items:center;background:#101010e0;border:2px solid var(--body);color:var(--body);border-radius:999px;padding:3px 12px;font-weight:700;font-size:.9375rem}#chip-mirror{border-style:dashed}.chip .state{display:flex;color:#fff}
     #advice{font-size:1.25rem;font-weight:700;margin:0;min-height:1.5em}#advice[data-good]{color:#8fe3a5}
+    #level{border-color:#ffe04a;margin:0}
     #settings{display:grid;grid-template-columns:1fr 1fr;gap:10px}#settings:has([hidden]){grid-template-columns:1fr}
     #plan-time{font-size:2.5rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1;margin:0}
     #go,#plan,#halt{width:100%;min-height:72px;font-size:1.375rem}
@@ -64,15 +69,16 @@
     .found{width:100%;justify-content:flex-start;text-align:start;display:grid;gap:2px;justify-items:start}.found small{color:var(--quiet)}.found[aria-pressed=true]{border-color:#ffe04a;box-shadow:inset 0 0 0 1px #ffe04a}.found b{font-size:1.0625rem}
     .marked{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}.number{display:inline-grid;place-items:center;min-width:1.7em;height:1.7em;border-radius:50%;background:#b79cff;color:#101010;font-weight:800;margin-inline-end:8px}
     /* Marks come first when there are any; the form for a new one comes after what was found. */
-    #pair-marks[data-empty]{order:1}#pair-marks[data-empty]~:is(button,.row,details){order:2}
-    @media (max-width:899.9px) and (min-height:560px){#pair .figure{position:sticky;top:0;z-index:2;height:min(46svh,420px)}}
+    #pair-marks[data-empty]{order:1}#pair-marks[data-empty]~:is(.row,p,details){order:2}#one-marks[data-empty]{order:1}#one-marks[data-empty]~details{order:2}
+    /* The figure stays in view while somebody reads about it, or looks for the joint of a mark. */
+    @media (max-width:899.9px) and (min-height:560px){#pair .figure,#one:has(#one-marks [open]) .figure{position:sticky;top:0;z-index:2;height:min(46svh,420px)}}
     @media (min-width:900px),(min-width:640px) and (max-height:559.9px){#one,#pair{grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr);align-items:start}#one>h1,#pair>h1{grid-column:1/-1;margin:0}#one .figure,#pair .figure{position:sticky;top:12px;height:calc(100dvh - 150px);max-height:760px}}
     /* A phone held sideways: the figure gets the whole height under the bar at the top. */
     @media (max-height:559.9px) and (min-width:640px){header{min-height:0;padding-block:4px}main{padding-top:8px}#one>h1,#pair>h1{font-size:1.125rem;grid-column:2;grid-row:1}#one .figure,#pair .figure{grid-column:1;grid-row:1/span 2;top:8px;height:calc(100dvh - 74px);min-height:240px}#one>.stack,#pair>.stack{grid-column:2;grid-row:2}}
     .slot{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:center}.slot .thumb,.slot .blank{width:5rem;height:5rem;grid-row:span 2}.blank{border:2px dashed var(--edge);border-radius:12px}.slot .row{grid-column:1/-1}.slot~p{margin:14px 0 0}
-    .shelf{display:flex;gap:8px;overflow-x:auto;padding:4px}.shelf button{padding:6px;flex:none}
+    .shelf{display:flex;gap:8px;overflow-x:auto;padding:4px}.shelf button{padding:6px;width:8.5rem;height:100%;flex-direction:column;justify-content:flex-start;gap:4px}.shelf small{font-size:.8125rem;color:var(--quiet)}
     @media (min-width:760px){.slots{display:grid;grid-template-columns:1fr 1fr;gap:16px}}
-    #link{width:100%;font-size:.8125rem}
+    :is(#link,#sorry-link){width:100%;font-size:.8125rem}
     @media (forced-colors:active){.main,#said{border:2px solid ButtonText}.found[aria-pressed=true]{outline:3px solid Highlight}.drawing,.thumb,.chip,.number{forced-color-adjust:none}.chip{background:#101010}#sorry{border-color:Highlight}}
   </style>
 </head>
@@ -83,7 +89,9 @@
     <label><select id="language" data-label="app.language"></select></label>
   </header>
   <main id="main" hidden>
-    <div id="sorry" class="card" role="alert" hidden><h2 data-t="trouble.title"></h2><p id="sorry-text"></p><button id="sorry-close" type="button" data-t="app.close"></button></div>
+    <div id="sorry" class="card" role="alert" hidden><h2 data-t="trouble.title"></h2><p id="sorry-text"></p><p id="sorry-elsewhere" data-t="trouble.elsewhere" hidden></p>
+      <input id="sorry-link" readonly dir="ltr" data-label="send.copy" hidden>
+      <div class="row"><button id="sorry-again" type="button" data-t="trouble.again" hidden></button><button id="sorry-copy" type="button" data-t="send.copy" hidden></button><button id="sorry-close" type="button" data-t="app.close"></button></div></div>
 
     <section id="start" class="screen" hidden>
       <div><div id="hero"></div><p class="quiet" data-t="start.sample"></p></div>
@@ -93,9 +101,9 @@
         <button id="to-how" class="main choice" type="button" data-sign="record"><span><b data-t="start.record"></b><small data-t="start.record.hint"></small></span></button>
         <button id="to-open" class="choice" type="button" data-sign="open"><b data-t="start.open"></b></button>
         <button id="to-choose" class="choice" type="button" data-sign="compare"><b data-t="start.compare"></b></button>
+        <section id="saved" class="card" hidden><h2 data-t="saved.title"></h2><ul id="saved-list"></ul><p class="quiet" data-t="saved.note"></p></section>
         <p class="quiet" data-t="start.private"></p>
-        <section id="saved" class="card" hidden><h2 data-t="saved.title"></h2><ul id="saved-list"></ul></section>
-        <section id="stored" class="card" hidden><h2 data-t="stored.title"></h2><p id="stored-text"></p><progress id="stored-progress" hidden></progress>
+        <section id="stored" class="card" hidden><h2 id="stored-title" data-t="stored.title"></h2><p id="stored-text"></p><progress id="stored-progress" hidden></progress>
           <div class="row"><button id="keep" type="button" data-t="stored.keep" hidden></button><button id="drop" type="button" data-t="stored.drop" hidden></button><button id="drop-all" class="bare" type="button" data-t="stored.dropAll"></button></div></section>
       </div>
     </section>
@@ -103,10 +111,11 @@
     <section id="how" class="screen" hidden>
       <h1 data-t="how.title" tabindex="-1"></h1>
       <p id="how-example" class="card row" hidden></p>
+      <p id="how-load" class="quiet" hidden></p>
       <div class="ways">
         <div class="card"><h2 data-t="how.mirror"></h2><div id="draw-mirror"></div><div><p id="how-phone"></p><p id="how-person"></p></div><button id="film-mirror" class="main" type="button" data-t="how.mirror.go"></button></div>
         <div class="card"><h2 data-t="how.phones"></h2><div id="draw-phones"></div><div><p data-t="how.phones.place"></p><p data-t="how.phones.then"></p></div>
-          <div class="stack"><button id="film-alone" class="main" type="button" data-t="how.phones.film"></button><button id="to-gather" type="button" data-t="how.phones.gather"></button></div></div>
+          <div class="stack"><button id="film-alone" type="button" data-t="how.phones.film"></button><button id="to-gather" type="button" data-t="how.phones.gather"></button></div></div>
       </div>
     </section>
 
@@ -114,16 +123,17 @@
       <div id="view"><video id="video" muted playsinline></video><canvas id="joints"></canvas>
         <div id="big" role="timer"></div></div>
       <div class="stack">
-        <div id="chips"><span id="chip-person" class="chip"><span class="mark"></span><span data-t="live.person"></span><span class="state"></span></span><span id="chip-mirror" class="chip"><span class="mark"></span><span data-t="live.mirror"></span><span class="state"></span></span></div>
+        <div id="chips" aria-hidden="true"><span id="chip-person" class="chip"><span class="mark"></span><span data-t="live.person"></span><span class="state"></span></span><span id="chip-mirror" class="chip"><span class="mark"></span><span data-t="live.mirror"></span><span class="state"></span></span></div>
         <p id="advice" role="status"></p>
-        <div id="opening" class="stack"><p id="opening-text"></p><progress id="opening-progress"></progress></div>
+        <p id="level" class="card" role="status" hidden></p>
+        <div id="opening" class="stack"><p id="opening-text" tabindex="-1"></p><progress id="opening-progress" aria-labelledby="opening-text"></progress></div>
         <div id="controls" class="stack" hidden>
           <div id="settings"><label class="field" id="delay-field"><span data-t="live.delay"></span><select id="delay"></select></label><label class="field"><span data-t="live.length"></span><select id="length"></select></label></div>
           <button id="go" class="main" type="button" data-t="live.go"></button>
           <button id="plan" class="main" type="button" data-t="live.plan"></button>
+          <button id="height-change" type="button"></button>
           <p id="tones" class="quiet" data-t="live.tones"></p>
           <p id="jump" data-t="live.jump"></p>
-          <button id="height-change" class="bare" type="button"></button>
         </div>
         <div id="running" class="stack" hidden>
           <p id="running-text" role="status"></p>
@@ -134,7 +144,7 @@
     </section>
 
     <section id="track" class="screen narrow" hidden>
-      <div class="card stack"><h1 data-t="track.title" tabindex="-1"></h1><p data-t="track.text"></p>
+      <div class="card stack"><h1 data-t="track.title" tabindex="-1"></h1><p data-t="track.text"></p><p id="track-state" class="quiet"></p>
         <button id="track-share" class="main" type="button" data-sign="send"><span data-t="track.share"></span></button>
         <button id="track-keep" type="button" data-t="track.keep"></button><button id="track-again" type="button" data-t="view.again"></button></div>
     </section>
@@ -142,7 +152,8 @@
     <section id="gather" class="screen narrow" hidden>
       <div class="card stack"><h1 data-t="gather.title" tabindex="-1"></h1><p data-t="gather.text"></p><ul id="gather-list"></ul>
         <button id="gather-add" type="button" data-sign="open"><span data-t="gather.add"></span></button><input id="gather-files" type="file" multiple hidden>
-        <button id="gather-go" class="main" type="button" data-t="gather.go" disabled></button></div>
+        <div id="gather-here" class="stack" hidden><p class="quiet" data-t="gather.here"></p><div id="gather-own" class="row"></div></div>
+        <button id="gather-go" type="button" data-t="gather.go" disabled></button></div>
     </section>
 
     <section id="open" class="screen narrow" hidden>
@@ -162,13 +173,12 @@
       <div id="one-player" class="figure"></div>
       <div class="stack">
         <p id="one-unknown" class="quiet" data-t="view.unknown"></p>
-        <ul id="one-notes"></ul>
-        <button id="one-with" class="main" type="button" data-sign="compare"><span data-t="view.with"></span></button>
-        <button id="one-try" class="main" type="button" data-sign="record"><span data-t="view.try"></span></button>
-        <div class="row"><button id="one-send" type="button" data-sign="send"><span data-t="view.send"></span></button><button id="one-save" type="button" data-sign="save"><span data-t="view.save"></span></button>
-          <button id="one-example" type="button" data-sign="person"><span data-t="view.example"></span></button><button id="one-again" type="button" data-sign="again"><span data-t="view.again"></span></button></div>
         <div id="one-marks" class="card"></div>
-        <details class="card"><summary data-t="app.details"></summary><dl id="one-facts"></dl><p id="one-body"></p><p data-t="facts.guess"></p><p class="one-history" data-t="send.history"></p><div id="one-tracks" class="row"></div></details>
+        <ul id="one-notes"></ul>
+        <div class="row next"><button id="one-with" type="button" data-sign="compare"><span data-t="view.with"></span></button><button id="one-try" type="button" data-sign="record"><span data-t="view.try"></span></button><button id="one-send" type="button" data-sign="send"><span id="one-send-text"></span></button>
+          <button id="one-save" type="button" data-sign="save"><span data-t="view.save"></span></button><button id="one-example" type="button" data-sign="person"><span data-t="view.example"></span></button><button id="one-again" type="button" data-sign="again"><span data-t="view.again"></span></button><button id="one-drop" type="button" data-sign="no" hidden><span data-t="saved.yes"></span></button></div>
+        <p id="one-state" class="quiet" role="status" hidden></p>
+        <details class="card"><summary data-t="app.details"></summary><p id="one-claimed" data-t="facts.claimed"></p><dl id="one-facts"></dl><p id="one-body"></p><p data-t="facts.guess"></p><p class="one-history" data-t="send.history"></p><div id="one-tracks" class="row"></div></details>
       </div>
     </section>
 
@@ -176,27 +186,28 @@
       <h1 data-t="pair.title" tabindex="-1"></h1>
       <div id="pair-player" class="figure"></div>
       <div class="stack">
-        <div id="pair-refused" class="card" role="alert" hidden><h2 data-t="pair.refused"></h2><p id="pair-why"></p><div class="row"><button id="see-example" type="button" data-t="pair.example"></button><button id="see-attempt" type="button" data-t="pair.attempt"></button></div></div>
+        <p id="pair-unknown" class="quiet"></p>
+        <div id="pair-refused" class="card" role="alert" hidden><h2 id="pair-heading"></h2><p id="pair-why"></p><p data-t="pair.shows"></p><div class="row"><button id="pair-retry" type="button" data-t="pair.go"></button><button id="see-example" type="button" data-t="pair.example"></button></div></div>
         <div id="pair-marks" class="card"></div>
-        <div id="pair-found" class="card"><h2 data-t="pair.found"></h2><p id="pair-none" data-t="pair.none"></p><ol id="pair-list"></ol><button id="pair-whole" type="button" data-t="pair.whole" hidden></button><p class="quiet" id="pair-judge" data-t="pair.judge"></p></div>
-        <div id="pair-tempo" class="card"><h2 data-t="pair.tempo"></h2><ol id="tempo-list"></ol></div>
+        <div id="pair-found" class="card"><h2 id="pair-found-title" data-t="pair.found"></h2><p id="pair-none" data-t="pair.none"></p><ol id="pair-list" aria-labelledby="pair-found-title"></ol><button id="pair-whole" type="button" data-t="pair.whole" hidden></button><p class="quiet" id="pair-judge" data-t="pair.judge"></p></div>
+        <div id="pair-tempo" class="card"><h2 id="pair-tempo-title" data-t="pair.tempo"></h2><ol id="tempo-list" aria-labelledby="pair-tempo-title"></ol></div>
         <ul id="pair-notes"></ul>
-        <button id="pair-send" class="main" type="button" data-sign="send"><span id="pair-send-text"></span></button>
-        <div class="row"><button id="pair-save" type="button" data-sign="save"><span data-t="view.save"></span></button><button id="pair-again" type="button" data-sign="again"><span data-t="view.again"></span></button></div>
+        <div class="row next"><button id="pair-send" type="button" data-sign="send"><span id="pair-send-text"></span></button><button id="pair-again" type="button" data-sign="again"><span data-t="view.again"></span></button><button id="pair-save" type="button" data-sign="save"><span data-t="view.save"></span></button><button id="pair-drop" type="button" data-sign="no" hidden><span data-t="saved.yes"></span></button></div>
+        <p id="pair-state" class="quiet" role="status" hidden></p>
         <details class="card"><summary data-t="app.details"></summary><p id="pair-unseen"></p><p data-t="facts.guess"></p><p class="one-history" data-t="send.history"></p></details>
       </div>
     </section>
 
-    <section id="working" class="screen narrow" hidden><div class="card stack"><h2 id="working-text" role="status"></h2><progress id="working-progress"></progress><p class="quiet" data-t="calc.stay"></p><button id="working-stop" type="button" data-t="app.cancel"></button></div></section>
+    <section id="working" class="screen narrow" hidden><div class="card stack"><h2 id="working-text" role="status" tabindex="-1"></h2><progress id="working-progress" aria-labelledby="working-text"></progress><p class="quiet" data-t="calc.stay"></p><button id="working-stop" type="button" data-t="app.cancel"></button></div></section>
   </main>
   <p id="said" role="status"></p>
 
-  <dialog id="ask"><form method="dialog"><p id="ask-text"></p><div class="row"><button id="ask-no" value="no" data-t="app.cancel"></button><button id="ask-yes" value="yes" class="main"></button></div></form></dialog>
-  <dialog id="height"><form><h2><label for="height-field" data-t="height.title"></label></h2><p class="row"><input id="height-field" type="text" inputmode="numeric" size="4" maxlength="5" autocomplete="off" required aria-describedby="height-why height-wrong"><span data-t="height.unit" style="align-self:center"></span></p>
+  <dialog id="ask" aria-labelledby="ask-text"><form method="dialog"><p id="ask-text"></p><div class="row"><button id="ask-no" value="no"></button><button id="ask-yes" value="yes" class="main"></button></div></form></dialog>
+  <dialog id="height" aria-labelledby="height-title"><form><h2 id="height-title"><label for="height-field" data-t="height.title"></label></h2><p class="row"><input id="height-field" type="text" inputmode="numeric" size="4" maxlength="5" autocomplete="off" required aria-describedby="height-why height-wrong"><span data-t="height.unit" style="align-self:center"></span></p>
     <p id="height-feet" class="row" dir="ltr" hidden><select id="feet" data-label="height.title"></select><select id="inches" data-label="height.title"></select></p>
     <p id="height-wrong" role="alert"></p><p id="height-why" class="quiet" data-t="height.why"></p><div class="row"><button id="height-no" type="button" data-t="app.cancel"></button><button class="main" data-t="height.next"></button></div></form></dialog>
-  <dialog id="send"><form method="dialog"><h2 data-t="send.title"></h2><p data-t="send.warn"></p><label class="tick"><input id="consent" type="checkbox"><span data-t="send.consent"></span></label>
-    <button id="send-link" type="button" class="main" data-sign="send"><span data-t="send.link"></span></button>
+  <dialog id="send" aria-labelledby="send-title" aria-describedby="send-warn"><form method="dialog"><h2 id="send-title" data-t="send.title"></h2><p id="send-holds"></p><p id="send-warn" data-t="send.warn"></p><label class="tick"><input id="consent" type="checkbox"><span id="send-consent"></span></label>
+    <button id="send-link" type="button" data-sign="send"><span data-t="send.link"></span></button>
     <div class="row"><button id="send-copy" type="button" data-t="send.copy"></button><button id="send-file" type="button" data-t="send.file"></button></div>
     <input id="link" readonly dir="ltr" data-label="send.copy" hidden><p id="send-said" role="status"></p><p id="send-size" class="quiet"></p><p class="quiet" data-t="send.inside"></p>
     <details id="send-other"><summary data-t="send.other"></summary><div id="formats" class="row"></div></details>

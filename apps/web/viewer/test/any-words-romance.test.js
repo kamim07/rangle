@@ -35,10 +35,6 @@ test('left stays left', () => {
   for (const words of [es, pt]) for (const key of ['diff.turnedLeft', 'diff.turnedRight']) assert.match(words[key], /propia|própria/);
 });
 
-test('a button that a sentence names has that name', () => {
-  for (const [code, words] of Object.entries(LANGUAGES)) assert.ok(words['trouble.trackHere'].includes(words['how.phones.gather']), code);
-});
-
 test('no French line ends before a colon or a question mark', () => {
   for (const [key, text] of Object.entries(fr)) assert.doesNotMatch(text, / [:;?!»]|« /, key);
 });

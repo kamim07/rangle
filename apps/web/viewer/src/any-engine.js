@@ -1,4 +1,4 @@
-import { Engine, EngineError } from './engine.js';
+import { Engine, ENGINE_REASONS, EngineError } from './engine.js';
 import { JOINT_NAMES } from './motion-words.js';
 
 /**
@@ -12,6 +12,15 @@ const PATIENCE = 240_000;
 const camel = name => name.replace(/_(\w)/g, (_, c) => c.toUpperCase());
 /** The number of a joint in the files, 20 for the middle of the hips, or -1 for a name this page does not know. */
 export const jointNumber = name => [...JOINT_NAMES, 'hips'].indexOf(camel(name));
+
+/** What a calculation ends with when somebody presses "cancel". */
+export const stopped = () => new EngineError({ code: 'engine_stopped', reason: 'engine_stopped', message: 'somebody stopped it' });
+/**
+ * Whether the solver never said what it thinks of these files: it did not
+ * arrive, broke, was stopped or took too long. Then the same files may well
+ * work the next time. A refusal of the solver itself is an answer.
+ */
+export const unanswered = error => error?.name !== 'EngineError' || error.reason === 'too_long' || Object.hasOwn(ENGINE_REASONS, error.reason);
 
 export class AnyEngine {
   constructor(engine = new Engine()) { this.engine = engine; }

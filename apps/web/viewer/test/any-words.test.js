@@ -38,9 +38,9 @@ test('the page asks for no key that is not there, and no key waits in vain', () 
   for (const key of used) assert.ok(WORDS[key], `${key} has no words`);
   // Written in the source without their first part.
   for (const [, key] of sources.matchAll(/new Trouble\('([\w.]+)'/g)) used.add(`trouble.${key}`);
-  for (const key of ['camera.denied', 'camera.failed', 'pose.missing', 'pose.unsafe', 'pose.network', 'too_long', 'unknown', 'refused']) used.add(`trouble.${key}`);
+  for (const key of ['camera.denied', 'camera.failed', 'pose.missing', 'pose.unsafe', 'pose.network', 'too_long', 'unknown', 'refused', 'no_level']) used.add(`trouble.${key}`);
   for (const flaw of ['missing', 'feet', 'head', 'side', 'small', 'hidden']) for (const body of ['person', 'mirror']) used.add(`live.${body}.${flaw}`);
-  for (const key of ['live.mirror.along', 'live.mirror.straight', 'live.sideways', 'live.down', 'note.cut', 'note.crowd']) used.add(key);
+  for (const key of ['live.mirror.along', 'live.mirror.straight', 'live.sideways', 'live.down', 'live.upright', 'live.level.silent', 'live.level.unsure', 'note.cut', 'note.crowd']) used.add(key);
   assert.deepEqual([...used].filter(key => !WORDS[key]), []);
   assert.deepEqual(Object.keys(WORDS).filter(key => !used.has(key)), []);
 });
