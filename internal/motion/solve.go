@@ -1,0 +1,588 @@
+package motion
+
+import (
+	"math"
+	"sort"
+)
+
+// Options describe what the caller knows and wants.
+type Options struct {
+	// Stature is the subject's height in metres. Zero means unknown: the motion
+	// is then only correct up to its overall size.
+	Stature float64
+	// Standard replaces the subject's proportions by the standard body.
+	Standard bool
+	// FrameRate of the result; zero means 30.
+	FrameRate float64
+}
+
+// Report explains how far a result can be trusted.
+type Report struct {
+	Cameras []CameraReport `json:"cameras"`
+	Seconds float64        `json:"seconds"`
+	// ErrorMM is the typical joint position error predicted from the agreement
+	// between phones. It cannot see an error shared by all detectors.
+	ErrorMM float64 `json:"error_mm"`
+	// CrossCheckMM is the distance between a joint seen by one phone and the
+	// same joint predicted by the others; zero with fewer than three phones.
+	CrossCheckMM    float64  `json:"cross_check_mm"`
+	MeasuredPercent int      `json:"measured_percent"`
+	ParallaxDegrees float64  `json:"parallax_degrees"`
+	SizeKnown       bool     `json:"size_known"`
+	Warnings        []string `json:"warnings"`
+}
+
+type CameraReport struct {
+	Position        [3]float64 `json:"position"`
+	Forward         [3]float64 `json:"forward"`
+	FitPixels       float64    `json:"fit_pixels"` // median residual on a 1280 pixel image
+	ClockShiftMS    float64    `json:"clock_shift_ms"`
+	FieldOfViewDeg  float64    `json:"field_of_view_degrees"`
+	SeenPercent     int        `json:"seen_percent"`
+	GravityMeasured bool       `json:"gravity_measured"`
+}
+
+const (
+	calibrationFrames = 72
+	searchFrames      = 40
+	minSeconds        = 1.0
+
+	maxFit         = 20.0 // image units
+	maxErrorMM     = 90.0
+	minMeasured    = 65
+	measuredSpread = 0.07 // metres, one axis
+	filledSpread   = 0.12
+
+	// Detector errors repeat from frame to frame, so agreement between phones
+	// understates them. Both factors were set by comparing predictions with the
+	// known truth of artificial athletes (go test -motion.trials).
+	detectorInflation  = 2.2 // shared between the phones that could contradict each other
+	placementInflation = 3.0
+	depthInflation     = 1.4
+)
+
+// Solve turns joint tracks of one person into a motion. It fails with a
+// *Problem that the operator can act on rather than return a doubtful motion.
+func Solve(tracks []*Track, options Options) (*Motion, *Report, error) {
+	if len(tracks) < 2 {
+		return nil, nil, problem(CodeCameras, "カメラが2台以上必要です")
+	}
+	if len(tracks) > 6 {
+		return nil, nil, problem(CodeCameras, "カメラは6台までです")
+	}
+	rate := options.FrameRate
+	if rate == 0 {
+		rate = 30
+	}
+	stature := options.Stature
+	if stature == 0 {
+		stature = StandardStature
+	}
+	if !(stature >= 0.7 && stature <= 2.5) || !(rate >= 10 && rate <= 120) {
+		return nil, nil, trackError("height or frame rate is out of range")
+	}
+	views := make([]*view, len(tracks))
+	from, to := math.Inf(-1), math.Inf(1)
+	for i, t := range tracks {
+		if err := t.validate(); err != nil {
+			return nil, nil, err
+		}
+		views[i] = newView(t)
+		from, to = max(from, t.Frames[0].Time), min(to, t.Frames[len(t.Frames)-1].Time)
+	}
+	if to-from < minSeconds {
+		return nil, nil, problem(CodeOverlap, "同時に撮れている時間が1秒未満です。全台を同時に動かしてください")
+	}
+	// Keep a margin for the clock corrections still to be found.
+	margin := 0.0
+	for _, v := range views[1:] {
+		margin = max(margin, clockSpan(v.clockSigma))
+	}
+	margin = min(margin, (to-from-minSeconds*0.8)/2)
+	from, to = from+margin, to-margin
+	times := make([]float64, 0, int((to-from)*rate)+1)
+	for i := 0; ; i++ {
+		t := from + float64(i)/rate
+		if t > to {
+			break
+		}
+		times = append(times, t)
+	}
+	if len(times) > MaxMotionFrames {
+		return nil, nil, trackError("more than %d frames at this rate", MaxMotionFrames)
+	}
+
+	busy := busiest(views, times)
+	starts, err := firstRigs(views, thin(busy, searchFrames))
+	if err != nil {
+		return nil, nil, err
+	}
+	a, err := bestPlacement(views, starts, thin(busy, calibrationFrames), stature)
+	if err != nil {
+		return nil, nil, err
+	}
+	for round := range 4 {
+		a.run(6 + 2*round)
+		a.measureBody()
+	}
+	a.run(12)
+	solved := &rig{cameras: a.cameras, points: a.points, seen: a.sharedJoints()}
+	if handedness(solved) <= 0 {
+		return nil, nil, problem(CodeGeometry, "左右の見分けがつきません。全身が正面または背中から映る位置へ1台を動かしてください")
+	}
+	return finish(views, times, a, options, rate, stature)
+}
+
+// bestPlacement refines every candidate and keeps the one that explains the
+// sightings best. When a clearly different figure explains them almost as well,
+// the phones simply have not seen enough, and guessing would be dishonest.
+func bestPlacement(views []*view, starts []*rig, times []float64, stature float64) (*adjustment, error) {
+	var best, second *adjustment
+	bestCost, secondCost := math.Inf(1), math.Inf(1)
+	for _, start := range starts {
+		r, _ := assemble(views, start.cameras, everyone(len(views)), times)
+		if r == nil {
+			continue
+		}
+		setScale(r, stature)
+		a := newAdjustment(views, times, r.cameras, dense(r.points, r.seen), bodyOf(stature), stature, false)
+		a.run(6)
+		a.measureBody()
+		cost := a.run(6)
+		switch {
+		case cost < bestCost:
+			best, bestCost, second, secondCost = a, cost, best, bestCost
+		case cost < secondCost:
+			second, secondCost = a, cost
+		}
+	}
+	if best == nil {
+		return nil, problem(CodeGeometry, "カメラの位置関係を求められません。全身が2台以上に映っているか確認してください")
+	}
+	if second != nil && secondCost < bestCost*ambiguousCost && figureGap(best.points, second.points) > ambiguousGap {
+		return nil, problem(CodeParallax, "この配置では形を1つに決められません。1台を真横の位置へ動かしてください")
+	}
+	return best, nil
+}
+
+const (
+	ambiguousCost = 1.06
+	ambiguousGap  = 0.05 // metres
+)
+
+// figureGap is the median distance between two versions of the same figure
+// after removing a common shift and turn about the vertical.
+func figureGap(p, q [][Joints]vec3) float64 {
+	var pm, qm vec3
+	n := float64(len(p) * Joints)
+	for i := range p {
+		for j := range Joints {
+			pm, qm = pm.add(p[i][j].mul(1/n)), qm.add(q[i][j].mul(1/n))
+		}
+	}
+	var sin, cos float64
+	for i := range p {
+		for j := range Joints {
+			a, b := p[i][j].sub(pm), q[i][j].sub(qm)
+			cos += a[0]*b[0] + a[1]*b[1]
+			sin += a[0]*b[1] - a[1]*b[0]
+		}
+	}
+	turn := yaw(math.Atan2(sin, cos))
+	gaps := make([]float64, 0, len(p)*Joints)
+	for i := range p {
+		for j := range Joints {
+			gaps = append(gaps, turn.apply(p[i][j].sub(pm)).distance(q[i][j].sub(qm)))
+		}
+	}
+	return median(gaps)
+}
+
+// sharedJoints marks joints that at least two phones see.
+func (a *adjustment) sharedJoints() [][Joints]bool {
+	out := make([][Joints]bool, len(a.times))
+	for i := range out {
+		for j := range Joints {
+			n := 0
+			for c := range a.sights {
+				if a.sights[c][i].conf[j] > 0 {
+					n++
+				}
+			}
+			out[i][j] = n >= 2
+		}
+	}
+	return out
+}
+
+func everyone(n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = i
+	}
+	return out
+}
+
+// busiest returns the instants at which most joints are visible to two phones.
+func busiest(views []*view, times []float64) []float64 {
+	var out []float64
+	var s sighting
+	for _, time := range times {
+		var count [Joints]int
+		for _, v := range views {
+			v.at(time, &s)
+			for j, c := range s.conf {
+				if c > 0 {
+					count[j]++
+				}
+			}
+		}
+		shared := 0
+		for _, n := range count {
+			if n >= 2 {
+				shared++
+			}
+		}
+		if shared >= 8 {
+			out = append(out, time)
+		}
+	}
+	return out
+}
+
+// setScale resizes a rig so that the subject has the stated height.
+func setScale(r *rig, stature float64) {
+	var logs []float64
+	for i := range r.points {
+		for _, l := range links {
+			if sizeShare[l.segment] == 0 || !r.seen[i][l.from[0]] || !r.seen[i][l.from[1]] || !r.seen[i][l.to[0]] || !r.seen[i][l.to[1]] {
+				continue
+			}
+			p, q := l.ends(func(j int) vec3 { return r.points[i][j] })
+			if d := p.distance(q); d > 1e-6 {
+				logs = append(logs, math.Log(segments[l.segment].share*stature/d))
+			}
+		}
+	}
+	if len(logs) == 0 {
+		return
+	}
+	s := math.Exp(median(logs))
+	for i := range r.points {
+		for j := range r.points[i] {
+			r.points[i][j] = r.points[i][j].mul(s)
+		}
+	}
+	for c := range r.cameras {
+		r.cameras[c].t = r.cameras[c].t.mul(s)
+	}
+}
+
+// dense gives every joint a finite starting position, borrowing from the
+// nearest instant at which it was seen.
+func dense(points [][Joints]vec3, seen [][Joints]bool) [][Joints]vec3 {
+	out := make([][Joints]vec3, len(points))
+	for j := range Joints {
+		for i := range points {
+			best := -1
+			for d := range len(points) {
+				if i-d >= 0 && seen[i-d][j] {
+					best = i - d
+					break
+				}
+				if i+d < len(points) && seen[i+d][j] {
+					best = i + d
+					break
+				}
+			}
+			if best >= 0 {
+				out[i][j] = points[best][j]
+				continue
+			}
+			var sum vec3
+			n := 0.0
+			for k := range Joints {
+				if seen[i][k] {
+					sum, n = sum.add(points[i][k]), n+1
+				}
+			}
+			if n > 0 {
+				out[i][j] = sum.mul(1 / n)
+			}
+		}
+	}
+	return out
+}
+
+func finish(views []*view, times []float64, calibrated *adjustment, options Options, rate, stature float64) (*Motion, *Report, error) {
+	cameras := calibrated.cameras
+	r, _ := assemble(views, cameras, everyone(len(views)), times)
+	if r == nil {
+		return nil, nil, problem(CodeCoverage, "全身が2台以上に映っている時間が足りません")
+	}
+	a := newAdjustment(views, times, cameras, dense(r.points, r.seen), calibrated.body, stature, true)
+	a.run(15)
+
+	report := &Report{Seconds: float64(len(times)-1) / rate, SizeKnown: options.Stature != 0, ParallaxDegrees: math.Round(r.parallax), Warnings: []string{}}
+	fits, support := a.agreement()
+	noise := 0.0
+	for c := range cameras {
+		noise = max(noise, median(append([]float64(nil), fits[c]...)))
+	}
+	// Detector noise differs between scenes, so scale the predicted spread by
+	// the disagreement actually observed (median of a 2D normal is 1.18 sigma).
+	inflate := max(noise/1.18/sightingSigma, 0.35)
+
+	smooth := make([]track3, Joints)
+	for j := range Joints {
+		in := track3{at: make([]vec3, len(times)), variance: make([]float64, len(times))}
+		for i := range times {
+			in.at[i], in.variance[i] = a.points[i][j], math.Inf(1)
+			if support[i][j] >= 2 {
+				in.variance[i] = max(a.spread(i, j)*inflate*inflate, 1e-6)
+			}
+		}
+		smooth[j] = in.settle(1 / rate)
+		for i := range times {
+			if support[i][j] >= 2 && math.IsInf(in.variance[i], 1) {
+				support[i][j] = 1 // rejected as impossible movement
+			}
+		}
+	}
+	poses := make([][Joints]vec3, len(times))
+	states := make([][Joints]State, len(times))
+	measured, total := 0, 0
+	var errors []float64
+	for i := range times {
+		for j := range Joints {
+			poses[i][j] = smooth[j].at[i]
+			total++
+			switch sigma := math.Sqrt(smooth[j].variance[i]); {
+			case support[i][j] >= 2 && sigma < measuredSpread:
+				states[i][j] = Measured
+				measured++
+				errors = append(errors, sigma*math.Sqrt(3)*1000)
+			case sigma < filledSpread:
+				states[i][j] = Estimated
+			default:
+				states[i][j] = Missing
+			}
+		}
+	}
+	report.MeasuredPercent = measured * 100 / total
+	report.ErrorMM = 9999
+	if len(errors) > 0 {
+		sigma := noise / 1.18
+		placement := calibrated.placementDoubt() * sigma / sightingSigma * placementInflation * 1000
+		// Depth comes from the angle between phones. Biased detections bend the
+		// whole figure when that angle is small, which no residual reveals.
+		sin := math.Sin(r.parallax * math.Pi / 180)
+		depth := sigma * calibrated.pixelSize() * depthInflation / (sin * sin)
+		report.ErrorMM = math.Round(math.Hypot(math.Hypot(median(errors)*detectorInflation/math.Sqrt(float64(len(cameras)-1)), placement), depth))
+	}
+	report.CrossCheckMM = math.Round(crossCheck(views, cameras, times))
+	for c := range cameras {
+		cam := &cameras[c]
+		sort.Float64s(fits[c])
+		wide := max(views[c].size[0], views[c].size[1])
+		report.Cameras = append(report.Cameras, CameraReport{
+			FitPixels: round1(quantile(fits[c], 0.5)), ClockShiftMS: round1(cam.offset * 1000), GravityMeasured: views[c].level,
+			FieldOfViewDeg: round1(2 * math.Atan(wide/cam.focal) * 180 / math.Pi), SeenPercent: len(fits[c]) * 100 / total,
+		})
+	}
+	m := build(poses, states, calibrated.body, options, rate, cameras, report)
+	if err := accept(report, fits); err != nil {
+		return nil, report, err
+	}
+	return m, report, nil
+}
+
+// pixelSize is the typical size, in millimetres, of one image unit at the
+// subject.
+func (a *adjustment) pixelSize() float64 {
+	var sizes []float64
+	for c := range a.cameras {
+		for i := range a.points {
+			_, _, depth := a.cameras[c].project(a.points[i][LeftHip].mid(a.points[i][RightHip]))
+			sizes = append(sizes, depth/a.cameras[c].focal*1000)
+		}
+	}
+	return median(sizes)
+}
+
+func round1(v float64) float64 { return math.Round(v*10) / 10 }
+
+// agreement lists residuals per phone and how many phones support each joint.
+func (a *adjustment) agreement() ([][]float64, [][Joints]int) {
+	fits := make([][]float64, len(a.cameras))
+	support := make([][Joints]int, len(a.points))
+	for c := range a.cameras {
+		for i := range a.points {
+			s := &a.sights[c][i]
+			for j := range Joints {
+				if s.conf[j] == 0 {
+					continue
+				}
+				x, y, depth := a.cameras[c].project(a.points[i][j])
+				d := math.Hypot(x-s.xy[j][0], y-s.xy[j][1])
+				fits[c] = append(fits[c], d)
+				if depth > 0 && d < 2.5*sightingKnee {
+					support[i][j]++
+				}
+			}
+		}
+	}
+	return fits, support
+}
+
+// spread is the mean per-axis variance of a joint from its pose block.
+func (a *adjustment) spread(i, j int) float64 {
+	b := &a.blocks[i]
+	sum := 0.0
+	for k := range 3 {
+		var e [block]float64
+		e[3*slot[j]+k] = 1
+		forward(b.factor, block, profile, e[:])
+		for _, v := range e {
+			sum += v * v
+		}
+	}
+	return sum / 3
+}
+
+// crossCheck predicts what each phone should see from the other phones only.
+func crossCheck(views []*view, cameras []camera, times []float64) float64 {
+	if len(views) < 3 {
+		return 0
+	}
+	var gaps []float64
+	var s sighting
+	for c := range views {
+		var others []int
+		for k := range views {
+			if k != c {
+				others = append(others, k)
+			}
+		}
+		r, _ := assemble(views, cameras, others, times)
+		if r == nil {
+			continue
+		}
+		for i, time := range times {
+			views[c].at(time+cameras[c].offset, &s)
+			for j := range Joints {
+				if s.conf[j] == 0 || !r.seen[i][j] {
+					continue
+				}
+				x, y, depth := cameras[c].project(r.points[i][j])
+				if depth > 0 {
+					gaps = append(gaps, math.Hypot(x-s.xy[j][0], y-s.xy[j][1])*depth/cameras[c].focal*1000)
+				}
+			}
+		}
+	}
+	if len(gaps) == 0 {
+		return 0
+	}
+	return median(gaps)
+}
+
+// build puts the result on a floor at zero, facing +x at the start, and applies
+// the chosen body.
+func build(poses [][Joints]vec3, states [][Joints]State, own lengths, options Options, rate float64, cameras []camera, report *Report) *Motion {
+	body, travel := own, 1.0
+	if options.Standard {
+		body = bodyOf(StandardStature)
+		travel = body.legLength() / own.legLength()
+	}
+	var ground, middleX, middleY []float64
+	heading := vec3{}
+	for i := range poses {
+		p, s := &poses[i], &states[i]
+		if z, ok := lowest(p, s); ok {
+			ground = append(ground, z)
+		}
+		if s[LeftHip] == Missing || s[RightHip] == Missing {
+			continue
+		}
+		middle := p[LeftHip].mid(p[RightHip])
+		middleX, middleY = append(middleX, middle[0]), append(middleY, middle[1])
+		if heading == (vec3{}) {
+			heading = p[LeftHip].sub(p[RightHip]).cross(vec3{0, 0, 1}).unit(vec3{})
+		}
+	}
+	sort.Float64s(ground)
+	origin := vec3{median(middleX), median(middleY), quantile(ground, 0.03)}
+	if !origin.finite() {
+		origin = vec3{}
+	}
+	turn := yaw(-math.Atan2(heading[1], heading[0]))
+	place := func(p vec3) vec3 { return turn.apply(p.sub(origin)) }
+
+	m := &Motion{FrameRate: rate, Standard: options.Standard, Cameras: len(cameras),
+		ErrorMM: int(min(report.ErrorMM, 65535)), MeasuredPercent: report.MeasuredPercent, Frames: make([]Pose, len(poses))}
+	for i := range poses {
+		var p [Joints]vec3
+		for j := range Joints {
+			p[j] = place(poses[i][j])
+		}
+		q, known := figure(&p, &states[i], body)
+		if known[LeftHip] == Missing {
+			continue
+		}
+		shift := p[LeftHip].mid(p[RightHip]).mul(travel)
+		if options.Standard {
+			// Keep the height of the lower foot; hips follow the new leg length.
+			if z, ok := lowest(&p, &known); ok {
+				low, _ := lowest(&q, &known)
+				shift[2] = z*travel - low
+			}
+		} else {
+			// Spread the length corrections over all joints instead of the feet.
+			var sum vec3
+			n := 0.0
+			for j := range Joints {
+				if known[j] != Missing {
+					sum, n = sum.add(p[j].sub(q[j])), n+1
+				}
+			}
+			shift = sum.mul(1 / n)
+		}
+		shift[2] += soleHeight
+		for j := range Joints {
+			if known[j] != Missing {
+				m.Frames[i][j] = Sample{Position: q[j].add(shift), State: known[j]}
+			}
+		}
+	}
+	for c := range cameras {
+		back := cameras[c].r.transpose()
+		report.Cameras[c].Position = place(cameras[c].centre())
+		report.Cameras[c].Forward = turn.apply(back.apply(vec3{0, 0, 1}))
+	}
+	return m
+}
+
+// soleHeight is how far detected heels and toes lie above the ground.
+const soleHeight = 0.02
+
+func accept(r *Report, fits [][]float64) error {
+	for c := range r.Cameras {
+		if len(fits[c]) == 0 || !(r.Cameras[c].FitPixels <= maxFit) {
+			return problem(CodeFit, "カメラ同士の見え方が一致しません。途中で端末が動いたか、別の人を追っています")
+		}
+	}
+	if r.MeasuredPercent < minMeasured {
+		return problem(CodeCoverage, "2台以上で測れた関節が少なすぎます。全身が入る位置まで下がってください")
+	}
+	if r.ErrorMM > maxErrorMM {
+		return problem(CodeError, "位置の誤差が大きすぎます。カメラの角度を広げるか、近づけてください")
+	}
+	if r.ParallaxDegrees < 25 {
+		r.Warnings = append(r.Warnings, "カメラ同士の角度が小さく、奥行きの精度が下がっています")
+	}
+	if !r.SizeKnown {
+		r.Warnings = append(r.Warnings, "身長が未入力のため、大きさは目安です")
+	}
+	return nil
+}

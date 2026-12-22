@@ -1,0 +1,269 @@
+package motion_test
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"math"
+	"sort"
+	"sync"
+	"testing"
+
+	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/internal/motion/motiontest"
+)
+
+var (
+	trials = flag.Int("motion.trials", 0, "print an accuracy table with this many trials per row")
+	phones = flag.Int("motion.phones", 0, "limit the table to this number of phones")
+)
+
+// alignment finds the turn about the vertical and the shift that best overlay a
+// result on the truth. Scale and tilt are not adjusted: they must be right.
+func compare(m *motion.Motion, a *motiontest.Athlete, start float64) (mean, p95 float64) {
+	var ma, mb [3]float64
+	n := 0.0
+	each := func(visit func(got, want [3]float64)) {
+		for i := range m.Frames {
+			truth := a.At(start + float64(i)/m.FrameRate)
+			for j, s := range m.Frames[i] {
+				if s.State == motion.Measured {
+					visit(s.Position, truth[j])
+				}
+			}
+		}
+	}
+	each(func(g, w [3]float64) {
+		for k := range 3 {
+			ma[k], mb[k] = ma[k]+g[k], mb[k]+w[k]
+		}
+		n++
+	})
+	var sin, cos float64
+	each(func(g, w [3]float64) {
+		x, y, u, v := g[0]-ma[0]/n, g[1]-ma[1]/n, w[0]-mb[0]/n, w[1]-mb[1]/n
+		cos += x*u + y*v
+		sin += x*v - y*u
+	})
+	s, c := math.Sincos(math.Atan2(sin, cos))
+	var errs []float64
+	total := 0.0
+	each(func(g, w [3]float64) {
+		x, y, z := g[0]-ma[0]/n, g[1]-ma[1]/n, g[2]-ma[2]/n
+		e := math.Sqrt(math.Pow(c*x-s*y-(w[0]-mb[0]/n), 2) + math.Pow(s*x+c*y-(w[1]-mb[1]/n), 2) + math.Pow(z-(w[2]-mb[2]/n), 2))
+		errs = append(errs, e*1000)
+		total += e * 1000
+	})
+	sort.Float64s(errs)
+	return total / n, errs[len(errs)*95/100]
+}
+
+// startOf recovers the true time of the first output frame.
+func startOf(m *motion.Motion, a *motiontest.Athlete, seconds float64) float64 {
+	spare := seconds - m.Duration()
+	best, at := math.Inf(1), 0.0
+	for t := 0.0; t <= spare+0.04; t += 0.004 {
+		if e, _ := compare(m, a, t); e < best {
+			best, at = e, t
+		}
+	}
+	return at
+}
+
+type outcome struct {
+	mean, p95   float64 // millimetres
+	knee, elbow float64 // mean absolute error of the bend, degrees
+	report      *motion.Report
+	motion      *motion.Motion
+	err         error
+}
+
+// bend is the angle at the middle joint of a limb.
+func bend(p func(int) [3]float64, a, b, c int) float64 {
+	var u, v [3]float64
+	for k := range 3 {
+		u[k], v[k] = p(a)[k]-p(b)[k], p(c)[k]-p(b)[k]
+	}
+	dot := u[0]*v[0] + u[1]*v[1] + u[2]*v[2]
+	n := math.Sqrt((u[0]*u[0] + u[1]*u[1] + u[2]*u[2]) * (v[0]*v[0] + v[1]*v[1] + v[2]*v[2]))
+	return math.Acos(min(max(dot/n, -1), 1)) * 180 / math.Pi
+}
+
+func bendError(m *motion.Motion, a *motiontest.Athlete, start float64, limbs [2][3]int) float64 {
+	sum, n := 0.0, 0.0
+	for i := range m.Frames {
+		truth := a.At(start + float64(i)/m.FrameRate)
+		for _, l := range limbs {
+			if m.Frames[i][l[0]].State == motion.Measured && m.Frames[i][l[1]].State == motion.Measured && m.Frames[i][l[2]].State == motion.Measured {
+				got := bend(func(j int) [3]float64 { return m.Frames[i][j].Position }, l[0], l[1], l[2])
+				want := bend(func(j int) [3]float64 { return truth[j] }, l[0], l[1], l[2])
+				sum, n = sum+math.Abs(got-want), n+1
+			}
+		}
+	}
+	return sum / n
+}
+
+func attempt(move motiontest.Move, bearings []float64, c motiontest.Conditions, seed uint64) outcome {
+	seconds := 3.2
+	if *trials > 0 {
+		seconds = 4.2
+	}
+	stature := 1.35 + 0.05*float64(seed%10)
+	a := motiontest.NewAthlete(move, stature, seed)
+	tracks := motiontest.Film(a, motiontest.Place(bearings, 4.6, seed), seconds, c, seed)
+	m, report, err := motion.Solve(tracks, motion.Options{Stature: stature})
+	if err != nil {
+		return outcome{report: report, err: err}
+	}
+	start := startOf(m, a, seconds)
+	mean, p95 := compare(m, a, start)
+	return outcome{mean: mean, p95: p95, report: report, motion: m,
+		knee:  bendError(m, a, start, [2][3]int{{motion.LeftHip, motion.LeftKnee, motion.LeftAnkle}, {motion.RightHip, motion.RightKnee, motion.RightAnkle}}),
+		elbow: bendError(m, a, start, [2][3]int{{motion.LeftShoulder, motion.LeftElbow, motion.LeftWrist}, {motion.RightShoulder, motion.RightElbow, motion.RightWrist}})}
+}
+
+func TestAccuracyTable(t *testing.T) {
+	if *trials == 0 {
+		t.Skip("pass -motion.trials=N to print the table")
+	}
+	for _, row := range []struct {
+		name     string
+		bearings []float64
+	}{{"2 phones", []float64{20, 105}}, {"3 phones", []float64{20, 95, 175}}, {"4 phones", []float64{20, 110, 200, 290}}} {
+		if *phones != 0 && *phones != len(row.bearings) {
+			continue
+		}
+		for _, c := range []struct {
+			name string
+			motiontest.Conditions
+		}{{"typical", motiontest.Typical}, {"poor", motiontest.Poor}} {
+			for _, move := range motiontest.Moves {
+				results := make([]outcome, *trials)
+				var wait sync.WaitGroup
+				slots := make(chan struct{}, 4)
+				for i := range results {
+					wait.Go(func() {
+						slots <- struct{}{}
+						results[i] = attempt(move, row.bearings, c.Conditions, uint64(i))
+						<-slots
+					})
+				}
+				wait.Wait()
+				var means, tails, predicted, cross, knees, elbows []float64
+				refused := map[string]int{}
+				for _, r := range results {
+					var p *motion.Problem
+					if errors.As(r.err, &p) {
+						refused[p.Code]++
+						continue
+					}
+					if r.err != nil {
+						t.Fatal(r.err)
+					}
+					means, tails = append(means, r.mean), append(tails, r.p95)
+					predicted, cross = append(predicted, r.report.ErrorMM), append(cross, r.report.CrossCheckMM)
+					knees, elbows = append(knees, r.knee), append(elbows, r.elbow)
+				}
+				for _, s := range [][]float64{means, tails, predicted, cross, knees, elbows} {
+					sort.Float64s(s)
+				}
+				if len(means) == 0 {
+					fmt.Printf("%-9s %-8s %-10s all refused %v\n", row.name, c.name, move, refused)
+					continue
+				}
+				mid := len(means) / 2
+				fmt.Printf("%-9s %-8s %-10s mean error median %3.0f worst %3.0f mm  p95 %3.0f  predicted %3.0f  cross %3.0f  knee %4.1f elbow %4.1f deg  refused %v\n",
+					row.name, c.name, move, means[mid], means[len(means)-1], tails[mid], predicted[mid], cross[mid], knees[mid], elbows[mid], refused)
+			}
+		}
+	}
+}
+
+func TestSolveRecoversKnownMovement(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		move     motiontest.Move
+		bearings []float64
+		seed     uint64
+		limit    float64 // millimetres, about twice the typical result
+	}{
+		{"three phones, running", motiontest.Run, []float64{20, 95, 175}, 1, 60},
+		{"three phones, jumping", motiontest.Jump, []float64{20, 95, 175}, 3, 80},
+		{"three phones, throwing", motiontest.Throw, []float64{20, 95, 175}, 2, 60},
+		{"two phones, running", motiontest.Run, []float64{20, 105}, 2, 90},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			o := attempt(c.move, c.bearings, motiontest.Typical, c.seed)
+			if o.err != nil {
+				t.Fatal(o.err)
+			}
+			if o.mean > c.limit {
+				t.Errorf("mean error %.0f mm, want at most %.0f", o.mean, c.limit)
+			}
+			// The figure shown to users must neither flatter nor alarm.
+			if r := o.report.ErrorMM / o.mean; r < 0.5 || r > 2.5 {
+				t.Errorf("claims %.0f mm but is off by %.0f mm", o.report.ErrorMM, o.mean)
+			}
+			if o.motion.Standard || o.motion.Cameras != len(c.bearings) || o.report.MeasuredPercent < 70 {
+				t.Errorf("unexpected summary %+v", *o.report)
+			}
+			// Feet stay on the floor and left stays left.
+			low := math.Inf(1)
+			for i := range o.motion.Frames {
+				for _, j := range []int{motion.LeftToe, motion.RightToe, motion.LeftHeel, motion.RightHeel} {
+					if s := o.motion.Frames[i][j]; s.State == motion.Measured {
+						low = min(low, s.Position[2])
+					}
+				}
+			}
+			if low < -0.10 || low > 0.10 {
+				t.Errorf("lowest foot point is %.2f m from the floor", low)
+			}
+		})
+	}
+}
+
+func TestSolveWithoutGravitySensor(t *testing.T) {
+	c := motiontest.Typical
+	c.NoGravity = true
+	if o := attempt(motiontest.Run, []float64{20, 95, 175}, c, 1); o.err != nil || o.mean > 90 {
+		t.Errorf("error %v, mean %.0f mm", o.err, o.mean)
+	}
+}
+
+func TestSolveRefusesRatherThanGuesses(t *testing.T) {
+	a := motiontest.NewAthlete(motiontest.Run, 1.6, 1)
+	good := motiontest.Film(a, motiontest.Place([]float64{20, 100}, 4.5, 1), 3, motiontest.Typical, 1)
+	later := *good[1]
+	later.Frames = append([]motion.TrackFrame(nil), later.Frames...)
+	for i := range later.Frames {
+		later.Frames[i].Time += 2.5
+	}
+	stranger := motiontest.Film(motiontest.NewAthlete(motiontest.Cartwheel, 1.8, 9), motiontest.Place([]float64{0, 100}, 4.5, 2), 3, motiontest.Typical, 2)[1]
+	for name, c := range map[string]struct {
+		tracks []*motion.Track
+		codes  []string
+	}{
+		"one phone":        {good[:1], []string{motion.CodeCameras}},
+		"no common time":   {[]*motion.Track{good[0], &later}, []string{motion.CodeOverlap}},
+		"side by side":     {motiontest.Film(a, motiontest.Place([]float64{20, 22}, 4.5, 1), 3, motiontest.Typical, 1), []string{motion.CodeParallax, motion.CodeGeometry, motion.CodeError}},
+		"different people": {[]*motion.Track{good[0], stranger}, []string{motion.CodeFit, motion.CodeGeometry, motion.CodeCoverage, motion.CodeError}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, _, err := motion.Solve(c.tracks, motion.Options{Stature: 1.6})
+			var p *motion.Problem
+			if m != nil || !errors.As(err, &p) {
+				t.Fatalf("got a motion or an unexplained error: %v", err)
+			}
+			for _, code := range c.codes {
+				if p.Code == code {
+					return
+				}
+			}
+			t.Errorf("refused with %q", p.Code)
+		})
+	}
+}

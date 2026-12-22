@@ -1,0 +1,193 @@
+package motion
+
+import "math"
+
+type vec3 [3]float64
+type mat3 [9]float64 // row major
+
+func (a vec3) add(b vec3) vec3         { return vec3{a[0] + b[0], a[1] + b[1], a[2] + b[2]} }
+func (a vec3) sub(b vec3) vec3         { return vec3{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
+func (a vec3) mul(s float64) vec3      { return vec3{a[0] * s, a[1] * s, a[2] * s} }
+func (a vec3) dot(b vec3) float64      { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
+func (a vec3) norm() float64           { return math.Sqrt(a.dot(a)) }
+func (a vec3) mid(b vec3) vec3         { return a.add(b).mul(0.5) }
+func (a vec3) distance(b vec3) float64 { return a.sub(b).norm() }
+func (a vec3) cross(b vec3) vec3 {
+	return vec3{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]}
+}
+func (a vec3) finite() bool {
+	for _, v := range a {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return false
+		}
+	}
+	return true
+}
+
+// unit returns a normalised copy, or fallback when the vector has no direction.
+func (a vec3) unit(fallback vec3) vec3 {
+	n := a.norm()
+	if n < 1e-12 || math.IsNaN(n) {
+		return fallback
+	}
+	return a.mul(1 / n)
+}
+
+func identity3() mat3 { return mat3{1, 0, 0, 0, 1, 0, 0, 0, 1} }
+func rows3(a, b, c vec3) mat3 {
+	return mat3{a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]}
+}
+func (m mat3) apply(v vec3) vec3 {
+	return vec3{m[0]*v[0] + m[1]*v[1] + m[2]*v[2], m[3]*v[0] + m[4]*v[1] + m[5]*v[2], m[6]*v[0] + m[7]*v[1] + m[8]*v[2]}
+}
+func (m mat3) transpose() mat3 {
+	return mat3{m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]}
+}
+func (m mat3) times(n mat3) mat3 {
+	var out mat3
+	for i := range 3 {
+		for j := range 3 {
+			out[3*i+j] = m[3*i]*n[j] + m[3*i+1]*n[3+j] + m[3*i+2]*n[6+j]
+		}
+	}
+	return out
+}
+
+// rotation is the exponential map of a rotation vector.
+func rotation(w vec3) mat3 {
+	a := w.norm()
+	if a < 1e-12 {
+		return mat3{1, -w[2], w[1], w[2], 1, -w[0], -w[1], w[0], 1}
+	}
+	k, s, c := w.mul(1/a), math.Sin(a), 1-math.Cos(a)
+	return mat3{
+		1 - c*(k[1]*k[1]+k[2]*k[2]), -s*k[2] + c*k[0]*k[1], s*k[1] + c*k[0]*k[2],
+		s*k[2] + c*k[0]*k[1], 1 - c*(k[0]*k[0]+k[2]*k[2]), -s*k[0] + c*k[1]*k[2],
+		-s*k[1] + c*k[0]*k[2], s*k[0] + c*k[1]*k[2], 1 - c*(k[0]*k[0]+k[1]*k[1]),
+	}
+}
+
+// yaw rotates about the vertical (z) axis.
+func yaw(a float64) mat3 {
+	s, c := math.Sincos(a)
+	return mat3{c, -s, 0, s, c, 0, 0, 0, 1}
+}
+
+// smallestAxis returns the unit eigenvector for the smallest eigenvalue of a
+// symmetric matrix by cyclic Jacobi rotations.
+func smallestAxis(m mat3) vec3 {
+	v := identity3()
+	for range 12 {
+		off := m[1]*m[1] + m[2]*m[2] + m[5]*m[5]
+		if off < 1e-24*(m[0]*m[0]+m[4]*m[4]+m[8]*m[8]+1e-300) {
+			break
+		}
+		for _, pq := range [3][2]int{{0, 1}, {0, 2}, {1, 2}} {
+			p, q := pq[0], pq[1]
+			apq := m[3*p+q]
+			if apq == 0 {
+				continue
+			}
+			theta := (m[3*q+q] - m[3*p+p]) / (2 * apq)
+			t := 1 / (math.Abs(theta) + math.Sqrt(theta*theta+1))
+			if theta < 0 {
+				t = -t
+			}
+			c := 1 / math.Sqrt(t*t+1)
+			s := t * c
+			for k := range 3 {
+				a, b := m[3*k+p], m[3*k+q]
+				m[3*k+p], m[3*k+q] = c*a-s*b, s*a+c*b
+			}
+			for k := range 3 {
+				a, b := m[3*p+k], m[3*q+k]
+				m[3*p+k], m[3*q+k] = c*a-s*b, s*a+c*b
+			}
+			for k := range 3 {
+				a, b := v[3*k+p], v[3*k+q]
+				v[3*k+p], v[3*k+q] = c*a-s*b, s*a+c*b
+			}
+		}
+	}
+	best := 0
+	for i := 1; i < 3; i++ {
+		if m[4*i] < m[4*best] {
+			best = i
+		}
+	}
+	return vec3{v[best], v[3+best], v[6+best]}
+}
+
+// solve3 solves a symmetric positive 3x3 system by the adjugate.
+func solve3(m mat3, b vec3) (vec3, bool) {
+	c0, c1, c2 := m[4]*m[8]-m[5]*m[7], m[5]*m[6]-m[3]*m[8], m[3]*m[7]-m[4]*m[6]
+	det := m[0]*c0 + m[1]*c1 + m[2]*c2
+	scale := (m[0] + m[4] + m[8]) / 3
+	if !(math.Abs(det) > 1e-14*scale*scale*scale) {
+		return vec3{}, false
+	}
+	inv := mat3{c0, m[2]*m[7] - m[1]*m[8], m[1]*m[5] - m[2]*m[4],
+		c1, m[0]*m[8] - m[2]*m[6], m[2]*m[3] - m[0]*m[5],
+		c2, m[1]*m[6] - m[0]*m[7], m[0]*m[4] - m[1]*m[3]}
+	return inv.apply(b).mul(1 / det), true
+}
+
+// cholesky factors the lower triangle of a symmetric matrix in place. first[i]
+// is the first column of row i that can be nonzero; nil means a full matrix.
+func cholesky(a []float64, n int, first []int) bool {
+	for i := range n {
+		row := a[i*n : i*n+i+1]
+		from := 0
+		if first != nil {
+			from = first[i]
+		}
+		d := row[i]
+		for j := from; j < i; j++ {
+			other := a[j*n : j*n+j+1]
+			start := from
+			if first != nil && first[j] > start {
+				start = first[j]
+			}
+			s := row[j]
+			for k := start; k < j; k++ {
+				s -= row[k] * other[k]
+			}
+			s /= other[j]
+			row[j] = s
+			d -= s * s
+		}
+		if !(d > 0) {
+			return false
+		}
+		row[i] = math.Sqrt(d)
+	}
+	return true
+}
+
+// forward solves L y = b in place; backward solves L' x = y in place.
+func forward(l []float64, n int, first []int, b []float64) {
+	for i := range n {
+		from := 0
+		if first != nil {
+			from = first[i]
+		}
+		s := b[i]
+		for k, v := range l[i*n+from : i*n+i] {
+			s -= v * b[from+k]
+		}
+		b[i] = s / l[i*n+i]
+	}
+}
+func backward(l []float64, n int, first []int, b []float64) {
+	for i := n - 1; i >= 0; i-- {
+		from := 0
+		if first != nil {
+			from = first[i]
+		}
+		b[i] /= l[i*n+i]
+		x := b[i]
+		for k, v := range l[i*n+from : i*n+i] {
+			b[from+k] -= v * x
+		}
+	}
+}

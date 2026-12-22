@@ -1,0 +1,531 @@
+package motion
+
+import (
+	"math"
+	"sort"
+)
+
+// The first geometry is found by exhaustive search, not by descent: gravity
+// fixes two of the three rotation angles of every phone, so only the heading
+// and the clock remain, and for a fixed heading the position is linear.
+
+const (
+	headings      = 45 // coarse steps of 8 degrees
+	coarseClock   = 0.020
+	fineClock     = 0.010
+	coarseSamples = 220
+	pairSamples   = 420
+	growSamples   = 240
+	minParallax   = 8.0 // degrees; below this depth is not observable
+	basinsPerRow  = 4
+)
+
+type guess struct {
+	a, b    int
+	spread  float64 // robust epipolar error, sine of the angle
+	heading float64
+	clock   float64
+	move    vec3
+}
+
+// clockSpan is how far a phone's clock may be from the session clock.
+func clockSpan(sigma float64) float64 { return min(3*sigma+0.02, 0.25) }
+
+// thin keeps at most limit rows, evenly spread and independent of input order.
+func thin[T any](rows []T, limit int) []T {
+	if len(rows) <= limit {
+		return rows
+	}
+	out := make([]T, limit)
+	for i := range out {
+		out[i] = rows[i*len(rows)/limit]
+	}
+	return out
+}
+
+// pairSearch evaluates headings and clocks for two phones. Matches for one
+// clock value are gathered once and reused for every heading.
+type pairSearch struct {
+	views   []*view
+	level   []mat3
+	a, b    int
+	times   []float64
+	normals []vec3
+	errs    []float64
+	sorted  []float64
+	rows    [][2]vec3
+}
+
+func (s *pairSearch) gather(clock float64, limit int) bool {
+	var first, second sighting
+	var rows [][2]vec3
+	for _, time := range s.times {
+		s.views[s.a].at(time, &first)
+		s.views[s.b].at(time+clock, &second)
+		for j := range Joints {
+			if first.conf[j]*second.conf[j] > 0.16 {
+				x := vec3{first.xy[j][0] / focalPrior, first.xy[j][1] / focalPrior, 1}
+				y := vec3{second.xy[j][0] / focalPrior, second.xy[j][1] / focalPrior, 1}
+				rows = append(rows, [2]vec3{s.level[s.a].apply(x), s.level[s.b].apply(y)})
+			}
+		}
+	}
+	s.rows = thin(rows, limit)
+	return len(rows) >= 80
+}
+
+// score solves the baseline direction for one heading and returns its robust
+// epipolar error.
+func (s *pairSearch) score(heading float64, passes int) (spread float64, move vec3) {
+	turn := yaw(heading)
+	s.normals = s.normals[:0]
+	for _, row := range s.rows {
+		s.normals = append(s.normals, row[0].cross(turn.apply(row[1])).unit(vec3{}))
+	}
+	if cap(s.errs) < len(s.normals) {
+		s.errs = make([]float64, len(s.normals))
+	}
+	s.errs = s.errs[:len(s.normals)]
+	for pass := range passes {
+		var m mat3
+		for i, n := range s.normals {
+			w := 1.0
+			if pass > 0 {
+				r := s.errs[i] / (2 * spread)
+				w = 1 / (1 + r*r)
+			}
+			m[0] += w * n[0] * n[0]
+			m[1] += w * n[0] * n[1]
+			m[2] += w * n[0] * n[2]
+			m[4] += w * n[1] * n[1]
+			m[5] += w * n[1] * n[2]
+			m[8] += w * n[2] * n[2]
+		}
+		m[3], m[6], m[7] = m[1], m[2], m[5]
+		move = smallestAxis(m)
+		s.sorted = s.sorted[:0]
+		for i, n := range s.normals {
+			s.errs[i] = math.Abs(n.dot(move))
+			s.sorted = append(s.sorted, s.errs[i])
+		}
+		spread = 1.48*median(s.sorted) + 1e-6
+	}
+	return spread, move
+}
+
+func searchPair(views []*view, level []mat3, a, b int, times []float64) []guess {
+	s := &pairSearch{views: views, level: level, a: a, b: b, times: times}
+	var best []guess
+	span := clockSpan(math.Hypot(views[a].clockSigma, views[b].clockSigma))
+	for _, clock := range spaced(span, coarseClock) {
+		if !s.gather(clock, coarseSamples) {
+			continue
+		}
+		for h := range headings {
+			heading := float64(h) * 2 * math.Pi / headings
+			spread, move := s.score(heading, 3)
+			best = append(best, guess{a: a, b: b, spread: spread, heading: heading, clock: clock, move: move})
+		}
+	}
+	kept := basins(best, basinsPerRow+2)
+	fine := make([]guess, len(kept))
+	for i := range fine {
+		fine[i].spread = math.Inf(1)
+	}
+	for i, g := range kept {
+		for _, dc := range spaced(coarseClock, fineClock) {
+			clock := min(max(g.clock+dc, -span), span)
+			if !s.gather(clock, pairSamples) {
+				continue
+			}
+			for _, dh := range spaced(math.Pi/headings, math.Pi/headings/2) {
+				if spread, move := s.score(g.heading+dh, 4); spread < fine[i].spread {
+					fine[i] = guess{a: a, b: b, spread: spread, heading: g.heading + dh, clock: clock, move: move}
+				}
+			}
+		}
+	}
+	return basins(fine, basinsPerRow)
+}
+
+// spaced returns symmetric offsets covering ±span.
+func spaced(span, step float64) []float64 {
+	n := int(math.Ceil(span/step - 1e-9))
+	out := make([]float64, 0, 2*n+1)
+	for i := -n; i <= n; i++ {
+		out = append(out, float64(i)*step)
+	}
+	return out
+}
+
+// basins keeps the best rows whose headings are clearly different.
+func basins(rows []guess, limit int) []guess {
+	sort.Slice(rows, func(i, j int) bool { return rows[i].spread < rows[j].spread })
+	var kept []guess
+	for _, g := range rows {
+		if math.IsInf(g.spread, 1) {
+			break
+		}
+		distinct := true
+		for _, k := range kept {
+			d := math.Mod(math.Abs(g.heading-k.heading), 2*math.Pi)
+			if min(d, 2*math.Pi-d) < 20*math.Pi/180 {
+				distinct = false
+				break
+			}
+		}
+		if distinct {
+			kept = append(kept, g)
+			if len(kept) == limit {
+				break
+			}
+		}
+	}
+	return kept
+}
+
+type rig struct {
+	cameras  []camera
+	points   [][Joints]vec3 // per time
+	seen     [][Joints]bool
+	parallax float64
+	fit      float64 // median reprojection error, image units
+}
+
+// maxRigs is how many different placements are refined and compared.
+const maxRigs = 3
+
+// firstRigs returns the most plausible, clearly different placements of all
+// phones, best first.
+func firstRigs(views []*view, times []float64) ([]*rig, error) {
+	level := make([]mat3, len(views))
+	for i, v := range views {
+		level[i] = levelled(v.up)
+	}
+	type candidate struct {
+		guess
+		score float64
+	}
+	var queue []candidate
+	flat, mirrored := false, false
+	for a := range views {
+		for b := a + 1; b < len(views); b++ {
+			for _, g := range searchPair(views, level, a, b, times) {
+				for _, sign := range [2]float64{1, -1} {
+					s := g
+					s.move = g.move.mul(sign)
+					cameras := make([]camera, len(views))
+					place(&cameras[a], level[a], vec3{}, 0)
+					place(&cameras[b], yaw(g.heading).times(level[b]), s.move, g.clock)
+					r, front := assemble(views, cameras, []int{a, b}, times)
+					if r == nil || front < 0.9 {
+						continue
+					}
+					if r.parallax < minParallax {
+						flat = true
+						continue
+					}
+					if handedness(r) < 0 {
+						mirrored = true
+						continue
+					}
+					queue = append(queue, candidate{s, r.fit / math.Sqrt(min(r.parallax, 90)/90)})
+				}
+			}
+		}
+	}
+	sort.Slice(queue, func(i, j int) bool { return queue[i].score < queue[j].score })
+	type graded struct {
+		*rig
+		score float64
+	}
+	var found []graded
+	for i, c := range queue {
+		if i == 5 {
+			break
+		}
+		if r := grow(views, level, c.guess, times); r != nil && handedness(r) >= 0 {
+			found = append(found, graded{r, r.fit / math.Sqrt(min(r.parallax, 90)/90)})
+		}
+	}
+	sort.SliceStable(found, func(i, j int) bool { return found[i].score < found[j].score })
+	var out []*rig
+	for _, f := range found {
+		distinct := true
+		for _, o := range out {
+			distinct = distinct && differentHeadings(f.cameras, o.cameras)
+		}
+		if distinct && len(out) < maxRigs {
+			out = append(out, f.rig)
+		}
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
+	switch {
+	case flat:
+		return nil, problem(CodeParallax, "カメラ同士の角度が小さすぎます。1台を真横の位置へ動かしてください")
+	case mirrored:
+		return nil, problem(CodeGeometry, "左右の見分けがつきません。全身が正面または背中から映る位置へ1台を動かしてください")
+	}
+	return nil, problem(CodeGeometry, "カメラの位置関係を求められません。全身が2台以上に映っているか確認してください")
+}
+
+// differentHeadings compares the turns between phones, which do not depend on
+// which phone defines the origin.
+func differentHeadings(a, b []camera) bool {
+	for c := 1; c < len(a); c++ {
+		p, q := a[0].r.times(a[c].r.transpose()), b[0].r.times(b[c].r.transpose())
+		d := p.times(q.transpose())
+		if angle := math.Acos(min(max((d[0]+d[4]+d[8]-1)/2, -1), 1)); angle > 6*math.Pi/180 {
+			return true
+		}
+	}
+	return false
+}
+
+// place sets a camera from its camera-to-world rotation and centre.
+func place(c *camera, toWorld mat3, centre vec3, clock float64) {
+	c.r = toWorld.transpose()
+	c.t = c.r.apply(centre).mul(-1)
+	c.focal, c.offset = focalPrior, clock
+}
+
+// assemble triangulates with the listed cameras and measures the fit.
+func assemble(views []*view, cameras []camera, use []int, times []float64) (*rig, float64) {
+	r := &rig{cameras: cameras, points: make([][Joints]vec3, len(times)), seen: make([][Joints]bool, len(times))}
+	sights := make([]sighting, len(use))
+	centres := make([]vec3, len(use))
+	for k, c := range use {
+		centres[k] = cameras[c].centre()
+	}
+	var fits, angles []float64
+	total, front := 0, 0
+	origins, rays, weights := make([]vec3, len(use)), make([]vec3, len(use)), make([]float64, len(use))
+	for i, time := range times {
+		for k, c := range use {
+			views[c].at(time+cameras[c].offset, &sights[k])
+		}
+		for j := range Joints {
+			n := 0
+			for k, c := range use {
+				weights[k] = 0
+				if sights[k].conf[j] > 0.4 {
+					origins[k], rays[k], weights[k] = centres[k], cameras[c].ray(sights[k].xy[j]), 1
+					n++
+				}
+			}
+			if n < 2 {
+				continue
+			}
+			p, ok := nearestPoint(origins, rays, weights)
+			if !ok {
+				continue
+			}
+			total++
+			good := true
+			widest := 0.0
+			for k, c := range use {
+				if weights[k] == 0 {
+					continue
+				}
+				x, y, depth := cameras[c].project(p)
+				if depth <= 0 {
+					good = false
+					break
+				}
+				fits = append(fits, math.Hypot(x-sights[k].xy[j][0], y-sights[k].xy[j][1]))
+				for l := range k {
+					if weights[l] > 0 {
+						d := math.Acos(min(1, math.Abs(rays[k].dot(rays[l])))) * 180 / math.Pi
+						widest = max(widest, d)
+					}
+				}
+			}
+			if good {
+				front++
+				angles = append(angles, widest)
+				r.points[i][j], r.seen[i][j] = p, true
+			}
+		}
+	}
+	if total < 60 || len(angles) == 0 {
+		return nil, 0
+	}
+	r.fit, r.parallax = median(fits), median(angles)
+	return r, float64(front) / float64(total)
+}
+
+// grow adds the remaining phones to a solved pair, one exhaustive search each.
+func grow(views []*view, level []mat3, g guess, times []float64) *rig {
+	cameras := make([]camera, len(views))
+	place(&cameras[g.a], level[g.a], vec3{}, 0)
+	place(&cameras[g.b], yaw(g.heading).times(level[g.b]), g.move, g.clock)
+	use := []int{g.a, g.b}
+	for len(use) < len(views) {
+		base, _ := assemble(views, cameras, use, times)
+		if base == nil {
+			return nil
+		}
+		bestCamera, bestSpread := -1, math.Inf(1)
+		var bestPlace camera
+		for c := range views {
+			if contains(use, c) {
+				continue
+			}
+			placed, spread, ok := attach(views[c], level[c], base, times)
+			if ok && spread < bestSpread {
+				bestCamera, bestSpread, bestPlace = c, spread, placed
+			}
+		}
+		if bestCamera < 0 {
+			return nil
+		}
+		cameras[bestCamera] = bestPlace
+		use = append(use, bestCamera)
+	}
+	r, front := assemble(views, cameras, use, times)
+	if r == nil || front < 0.85 {
+		return nil
+	}
+	return r
+}
+
+func contains(rows []int, v int) bool {
+	for _, x := range rows {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func attach(v *view, level mat3, base *rig, times []float64) (camera, float64, bool) {
+	best := camera{}
+	bestSpread, bestHeading, bestClock := math.Inf(1), 0.0, 0.0
+	var s sighting
+	errs := make([]float64, growSamples)
+	sorted := make([]float64, 0, growSamples)
+	rays := make([]vec3, growSamples)
+	var rows [][2]vec3 // solved point, levelled ray
+	gather := func(clock float64) bool {
+		rows = rows[:0]
+		for i, time := range times {
+			v.at(time+clock, &s)
+			for j := range Joints {
+				if base.seen[i][j] && s.conf[j] > 0.4 {
+					rows = append(rows, [2]vec3{base.points[i][j], level.apply(vec3{s.xy[j][0] / focalPrior, s.xy[j][1] / focalPrior, 1}).unit(vec3{})})
+				}
+			}
+		}
+		enough := len(rows) >= 40
+		rows = thin(rows, growSamples)
+		return enough
+	}
+	try := func(heading, clock float64) {
+		turn := yaw(heading)
+		spread := math.Inf(1)
+		var centre vec3
+		front := 0
+		for i, row := range rows {
+			rays[i] = turn.apply(row[1])
+		}
+		for pass := range 3 {
+			var m mat3
+			var b vec3
+			for i, row := range rows {
+				w := 1.0
+				if pass > 0 {
+					r := errs[i] / (2 * spread)
+					w = 1 / (1 + r*r)
+				}
+				d, point := rays[i], row[0]
+				along := d.dot(point)
+				for p := range 3 {
+					for q := range 3 {
+						m[3*p+q] -= w * d[p] * d[q]
+					}
+					m[4*p] += w
+					b[p] += w * (point[p] - d[p]*along)
+				}
+			}
+			var ok bool
+			if centre, ok = solve3(m, b); !ok {
+				return
+			}
+			sorted, front = sorted[:0], 0
+			for i, row := range rows {
+				to := row[0].sub(centre)
+				errs[i] = rays[i].cross(to).norm() / (to.norm() + 1e-9)
+				if rays[i].dot(to) > 0 {
+					front++
+				}
+				sorted = append(sorted, errs[i])
+			}
+			spread = 1.48*median(sorted) + 1e-6
+		}
+		if float64(front) > 0.9*float64(len(rows)) && spread < bestSpread {
+			bestSpread, bestHeading, bestClock = spread, heading, clock
+			place(&best, turn.times(level), centre, clock)
+		}
+	}
+	span := clockSpan(v.clockSigma)
+	for _, clock := range spaced(span, coarseClock) {
+		if gather(clock) {
+			for h := range headings {
+				try(float64(h)*2*math.Pi/headings, clock)
+			}
+		}
+	}
+	if math.IsInf(bestSpread, 1) {
+		return best, bestSpread, false
+	}
+	heading, clock := bestHeading, bestClock
+	for _, dc := range spaced(coarseClock, fineClock) {
+		if gather(min(max(clock+dc, -span), span)) {
+			for _, dh := range spaced(math.Pi/headings, math.Pi/headings/2) {
+				try(heading+dh, min(max(clock+dc, -span), span))
+			}
+		}
+	}
+	return best, bestSpread, true
+}
+
+// handedness is positive for a real body and negative for its mirror image.
+// A depth-reversed solution reprojects almost as well as the true one, but it
+// puts the nose behind the head and bends the knees backwards.
+func handedness(r *rig) float64 {
+	var nose, knees, toes []float64
+	for i := range r.points {
+		p, s := &r.points[i], &r.seen[i]
+		if !s[LeftShoulder] || !s[RightShoulder] || !s[LeftHip] || !s[RightHip] {
+			continue
+		}
+		chest, pelvis := p[LeftShoulder].mid(p[RightShoulder]), p[LeftHip].mid(p[RightHip])
+		up := chest.sub(pelvis)
+		size := up.norm()
+		left := p[LeftShoulder].add(p[LeftHip]).sub(p[RightShoulder]).sub(p[RightHip])
+		facing := left.cross(up).unit(vec3{})
+		if size < 1e-9 || facing == (vec3{}) {
+			continue
+		}
+		if s[Head] && s[Nose] {
+			nose = append(nose, p[Nose].sub(p[Head]).dot(facing)/size)
+		}
+		for _, leg := range [2][5]int{{LeftHip, LeftKnee, LeftAnkle, LeftHeel, LeftToe}, {RightHip, RightKnee, RightAnkle, RightHeel, RightToe}} {
+			if s[leg[0]] && s[leg[1]] && s[leg[2]] {
+				knees = append(knees, p[leg[1]].sub(p[leg[0]].mid(p[leg[2]])).dot(facing)/size)
+			}
+			if s[leg[3]] && s[leg[4]] {
+				toes = append(toes, p[leg[4]].sub(p[leg[3]]).dot(facing)/size)
+			}
+		}
+	}
+	score := 0.0
+	for _, rows := range [][]float64{nose, knees, toes} {
+		if len(rows) >= 5 {
+			score += median(rows)
+		}
+	}
+	return score
+}
