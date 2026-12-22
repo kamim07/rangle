@@ -173,6 +173,36 @@ def compare(motion, rate, truth):
     return best * 1000
 
 
+def bends(x):
+    """Knee and elbow angles in degrees."""
+    out = []
+    for a, b, c in ((10, 12, 14), (11, 13, 15), (2, 4, 6), (3, 5, 7)):
+        u, v = x[:, a] - x[:, b], x[:, c] - x[:, b]
+        out.append(np.degrees(np.arccos(np.clip((u * v).sum(1) / np.linalg.norm(u, axis=1) / np.linalg.norm(v, axis=1), -1, 1))))
+    return np.concatenate(out)
+
+
+def one_camera(rows, up, truth):
+    """How far off the same model is when each camera has to manage alone.
+
+    The model gives points around the hips. The true place of the person is
+    handed to it in every frame, and the best heading for the whole recording.
+    """
+    forward = np.array([0, 0, 1.0]) - up * up[2]
+    forward /= np.linalg.norm(forward)
+    level = np.stack([forward, np.cross(up, forward), up])
+    frames = [i for i, row in enumerate(rows) if row and np.isfinite(truth[i]).all()]
+    points = np.array([rows[i] for i in frames])
+    points = np.concatenate([(points[:, 7:8] + points[:, 8:9]) / 2, points[:, [0, 11, 12, 13, 14, 15, 16, 19, 20, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]]], 1) @ level.T
+    best = None
+    for turn in np.radians(np.arange(360)):
+        c, s = np.cos(turn), np.sin(turn)
+        gap = points @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]]) - truth[frames]
+        far = np.linalg.norm(gap - gap.mean(1, keepdims=True), axis=-1).mean() * 1000
+        best = far if best is None else min(best, far)
+    return best, np.median(np.abs(bends(points) - bends(truth[frames])))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--work", type=Path, required=True, help="folder for downloads and results")
@@ -224,6 +254,12 @@ def main():
                     print(f"| {model} | {count} | {RATE // step} | {np.median(errors):.0f} ({errors.max():.0f}) mm | {np.median(claims):.0f} mm | {(errors > 1.5 * claims).sum()} of {len(good)} | {len(rows) - len(good)} |", flush=True)
     for model in options.models:
         print(f"\n{model}: {np.mean([c['milliseconds'] for c in cameras[model]]):.0f} ms per picture on this computer, one core")
+    out = options.work / "alone.json"
+    subprocess.run(["node", REPOSITORY / "scripts/check-motion-accuracy.mjs", REPOSITORY / "apps/web/web", out, options.models[0], *folders, "alone"], check=True)
+    print(f"\nOne camera, the 3D output of model {options.models[0]}: mean joint error and median knee and elbow difference")
+    for c, rows in enumerate(json.loads(out.read_text())):
+        up = rotation(reference.x.reshape(4, 4)[c, :3]) @ reference.r[c] @ np.array([0, 0, 1.0])
+        print("camera %d: %.0f mm, %.0f degrees" % (c + 1, *one_camera(rows, up / np.linalg.norm(up), reference.points)))
 
 
 if __name__ == "__main__":

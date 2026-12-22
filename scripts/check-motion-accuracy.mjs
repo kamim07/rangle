@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Runs the capture page's own pose worker over folders of pictures and prints
-// the joints it would send. Used by check-motion-accuracy.py.
+// the joints it would send. With "alone" as the last argument it prints what the
+// same model says about space from each camera by itself, for comparison.
+// Used by check-motion-accuracy.py.
 import { execFileSync } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { readdir, stat, writeFile } from 'node:fs/promises';
@@ -9,8 +11,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { followPerson } from '../apps/web/viewer/src/capture-joints.js';
 
-const [web, out, model, ...folders] = process.argv.slice(2);
-if (!folders.length) throw new Error('usage: check-motion-accuracy.mjs <web root> <output.json> <heavy|full> <folder of jpg>...');
+const [web, out, model, ...folders] = process.argv.slice(2), alone = folders.at(-1) === 'alone' && folders.pop() !== undefined;
+if (!folders.length) throw new Error('usage: check-motion-accuracy.mjs <web root> <output.json> <heavy|full> <folder of jpg>... [alone]');
 const POLICY = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self'; worker-src 'self'";
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm' };
 
@@ -30,6 +32,7 @@ try {
   const cameras = await Promise.all(folders.map(async (folder, index) => {
     const names = (await readdir(folder)).filter(name => name.endsWith('.jpg')).sort(), page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    if (alone) return page.evaluate(inSpace, [index, names, model]);
     const result = await page.evaluate(async ([index, names, model]) => {
       const worker = new Worker('/viewer/capture-worker.js', { type: 'module' });
       let id = 0;
@@ -60,4 +63,24 @@ try {
 } finally {
   await browser.close();
   server.close();
+}
+
+/** Runs in the page: 33 points in metres around the hips per picture, or null. */
+async function inSpace([index, names, model]) {
+  const { PoseLandmarker } = await import('/viewer/pose/vision_bundle.mjs');
+  const landmarker = await PoseLandmarker.createFromOptions({ wasmLoaderPath: '/viewer/pose/vision_wasm_internal.js', wasmBinaryPath: '/viewer/pose/vision_wasm_internal.wasm' }, {
+    baseOptions: { modelAssetBuffer: new Uint8Array(await (await fetch(`/viewer/pose/pose_landmarker_${model}.task`)).arrayBuffer()), delegate: 'CPU' },
+    runningMode: 'IMAGE', numPoses: 2, minPoseDetectionConfidence: 0.3, minPosePresenceConfidence: 0.3,
+  });
+  const rows = [], tall = points => Math.max(...points.map(p => p.y)) - Math.min(...points.map(p => p.y));
+  for (const name of names) {
+    const image = await createImageBitmap(await (await fetch(`/frames/${index}/${name}`)).blob());
+    const { landmarks, worldLandmarks } = landmarker.detect(image);
+    image.close();
+    // The athlete is the tallest person in the picture.
+    const who = landmarks.reduce((best, points, i) => best < 0 || tall(points) > tall(landmarks[best]) ? i : best, -1);
+    rows.push(who < 0 ? null : worldLandmarks[who].map(p => [p.x, p.y, p.z]));
+  }
+  landmarker.close();
+  return rows;
 }
