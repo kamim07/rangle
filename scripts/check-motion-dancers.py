@@ -196,6 +196,7 @@ def main():
     parser.add_argument("--per-genre", type=int, default=12, help="recordings per dance genre, of ten genres")
     parser.add_argument("--seconds", type=float, default=6, help="length of a take")
     parser.add_argument("--every", type=int, default=4, help="use every n-th picture of 60 a second")
+    parser.add_argument("--wrong-phone", action="store_true", help="let the second phone of three or four film another dancer all the time")
     parser.add_argument("--parallel", type=int, default=4)
     options = parser.parse_args()
     options.work.mkdir(parents=True, exist_ok=True)
@@ -209,14 +210,19 @@ def main():
     def take(name):
         seen, truth, cameras = recordings.get(name)
         height, rows = stature(truth), []
-        for layout in sum(LAYOUTS.values(), []):
+        if options.wrong_phone:
+            other = recordings.get(chosen[chosen.index(name) - 1])[0]
+            frames = min(seen.shape[1], other.shape[1])
+            seen, truth, other = seen[:, :frames], truth[:frames], other[:, :frames]
+        for layout in sum((LAYOUTS[count] for count in LAYOUTS if count > 2 or not options.wrong_phone), []):
             random, files = np.random.default_rng(sum(map(ord, name + layout))), []
             for c in layout:
                 camera, start = cameras[c], RATE + int(random.integers(0, options.every))
                 kept = np.arange(start, min(start + int(options.seconds * RATE), seen.shape[1]), options.every)
                 up = rotation(camera["rotation"]) @ np.array([0, 1.0, 0]) + random.normal(size=3) * 0.017
                 files.append(options.work / f"{name}-{layout}-{c}.rgk")
-                files[-1].write_bytes(track(seen[int(c) - 1, kept], *camera["size"], kept / RATE + random.uniform(-0.05, 0.05), up / np.linalg.norm(up)))
+                source = other if options.wrong_phone and c == layout[1] else seen
+                files[-1].write_bytes(track(source[int(c) - 1, kept], *camera["size"], kept / RATE + random.uniform(-0.05, 0.05), up / np.linalg.norm(up)))
             result = options.work / f"{name}-{layout}.rgm"
             run = subprocess.run([solver, "solve", "-partial", "-stature", f"{height:.4f}", "-o", result, *files], capture_output=True, text=True)
             row = {"name": name, "layout": layout, "refused": "", "stature": height}
@@ -224,7 +230,8 @@ def main():
                 row["refused"] = json.loads(run.stderr.splitlines()[-1]).get("code") or "failed"
             else:
                 motion = json.loads(subprocess.run([solver, "export", "-format", "json", result], capture_output=True, text=True, check=True).stdout)
-                row["claimed"] = json.loads(run.stdout)["error_mm"]
+                report = json.loads(run.stdout)
+                row["claimed"], row["used"] = report["error_mm"], len(report["cameras"])
                 row["error"], row["p95"], angles = compare(motion, truth, RATE)
                 row["angle"], row["angle95"] = float(np.nanmedian(angles)), float(np.nanpercentile(angles, 95))
             rows.append(row)
@@ -245,7 +252,12 @@ def main():
     print(f"{len(chosen)} recordings of {len({n.split('_')[3] for n in chosen})} dancers, {options.seconds:g} s each, {RATE // options.every} pictures a second\n")
     print("| takes | n | refused | median mm | 90 % below | worst | claimed | above 1.5 x claim |\n| --- | --- | --- | --- | --- | --- | --- | --- |")
     for count, layouts in LAYOUTS.items():
-        line(f"{count} cameras", [r for r in rows if r["layout"] in layouts])
+        if part := [r for r in rows if r["layout"] in layouts]:
+            line(f"{count} cameras", part)
+    if options.wrong_phone:
+        print("\nused phones:", dict(Counter(f"{r['used']} of {len(r['layout'])}" for r in rows if not r["refused"])))
+        print("refusals:", dict(Counter(r["refused"] for r in rows if r["refused"])))
+        return
     for genre, label in GENRES.items():
         line(f"3 cameras, {label}", [r for r in rows if r["layout"] in LAYOUTS[3] and r["name"].startswith(genre)])
     print("\nrefusals:", dict(Counter(r["refused"] for r in rows if r["refused"])))

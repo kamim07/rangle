@@ -6,9 +6,12 @@
 //	vrma VRM figures; metres, y up, the turns of a humanoid's bones
 //	glb  any 3D viewer; metres, y up, an animated figure made of simple shapes
 //
-// The files hold what the motion holds: joint positions, and whether a joint
-// was measured or filled in where the format has a place for that. They carry
-// no name, date or place.
+// The files hold what the motion holds: joint positions, and whether a joint was
+// measured or only estimated, as far as the format has a place for that. csv
+// names the state of every joint, trc leaves a gap wherever nothing was measured,
+// and glb paints limbs on estimated joints pale. bvh and vrma carry turns and
+// nothing else: they bridge gaps by holding the last turn, and a guess looks like
+// a measurement. No file carries a name, date or place.
 package export
 
 import (
@@ -84,7 +87,8 @@ func writeCSV(w io.Writer, m *motion.Motion) error {
 }
 
 // writeTRC follows the layout OpenSim reads: x forward, y up, z to the right,
-// and empty cells for joints that are missing.
+// and empty cells for gaps. The format has no place for a doubt, so a joint that
+// was only estimated is a gap too.
 func writeTRC(w io.Writer, m *motion.Motion) error {
 	var b strings.Builder
 	rate := decimal(m.FrameRate, 3)
@@ -103,7 +107,7 @@ func writeTRC(w io.Writer, m *motion.Motion) error {
 	for i := range m.Frames {
 		fmt.Fprintf(&b, "%d\t%s", i+1, decimal(float64(i)/m.FrameRate, 6))
 		for _, s := range m.Frames[i] {
-			if s.State == motion.Missing {
+			if s.State != motion.Measured {
 				b.WriteString("\t\t\t")
 				continue
 			}

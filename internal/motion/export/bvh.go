@@ -12,7 +12,8 @@ import (
 // writeBVH describes the movement as turns of a fixed skeleton.
 func writeBVH(w io.Writer, m *motion.Motion) error {
 	points, shown := filled(m)
-	bones := skeleton(points, shown)
+	bones := skeleton(m, points, shown, false)
+	path, turns := poses(points, shown, bones)
 
 	var b strings.Builder
 	b.WriteString("HIERARCHY\n")
@@ -40,16 +41,11 @@ func writeBVH(w io.Writer, m *motion.Motion) error {
 	fmt.Fprintf(&b, "MOTION\nFrames: %d\nFrame Time: %s\n", len(points), decimal(1/m.FrameRate, 7))
 	before := make([][3]float64, len(bones))
 	for i := range points {
-		world := turnsOf(&points[i])
-		root := points[i][hips[0]].mid(points[i][hips[1]]).mul(100)
+		root := path[i].mul(100)
 		fmt.Fprintf(&b, "%s %s %s", decimal(root[0], 3), decimal(root[1], 3), decimal(root[2], 3))
 		// The hierarchy is written depth first; bones are listed in that order.
 		for k := range bones {
-			local := world[k]
-			if p := bones[k].parent; p >= 0 {
-				local = local.under(world[p])
-			}
-			before[k] = angles(local, before[k])
+			before[k] = angles(turns[k][i], before[k])
 			fmt.Fprintf(&b, " %s %s %s", decimal(before[k][0], 4), decimal(before[k][1], 4), decimal(before[k][2], 4))
 		}
 		b.WriteByte('\n')

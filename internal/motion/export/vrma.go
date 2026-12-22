@@ -15,7 +15,8 @@ const ankleHeight = 0.096
 // https://github.com/vrm-c/vrm-specification/tree/master/specification/VRMC_vrm_animation-1.0
 func writeVRMA(w io.Writer, m *motion.Motion) error {
 	points, shown := filled(m)
-	bones := skeleton(points, shown)
+	bones := skeleton(m, points, shown, true)
+	path, turns := poses(points, shown, bones)
 	p := newPacker()
 	humans := map[string]any{}
 	for i, b := range bones {
@@ -34,31 +35,25 @@ func writeVRMA(w io.Writer, m *motion.Motion) error {
 	p.doc.Used = []string{"VRMC_vrm_animation"}
 	p.doc.Extensions = map[string]any{"VRMC_vrm_animation": map[string]any{"specVersion": "1.0", "humanoid": map[string]any{"humanBones": humans}}}
 
-	turns := make([][]float32, len(bones))
-	before := make([]quaternion, len(bones))
-	var path []float32
-	for i := range points {
-		world := turnsOf(&points[i])
-		for k, b := range bones {
-			local := world[k]
-			if b.parent >= 0 {
-				local = local.under(world[b.parent])
-			}
-			q := local.quaternion()
-			if q[0]*before[k][0]+q[1]*before[k][1]+q[2]*before[k][2]+q[3]*before[k][3] < 0 {
-				q = quaternion{-q[0], -q[1], -q[2], -q[3]}
-			}
-			before[k] = q
-			turns[k] = append(turns[k], float32(q[0]), float32(q[1]), float32(q[2]), float32(q[3]))
-		}
-		root := points[i][hips[0]].mid(points[i][hips[1]])
-		path = append(path, float32(root[0]), float32(root[1]), float32(root[2]))
-	}
 	clock := p.clock(len(points), m.FrameRate)
 	animation := gltfAnimation{Name: "motion"}
-	animation.channel(0, "translation", "LINEAR", clock, p.floats(path, 3, 0, false))
+	var values []float32
+	for _, root := range path {
+		values = append(values, float32(root[0]), float32(root[1]), float32(root[2]))
+	}
+	animation.channel(0, "translation", "LINEAR", clock, p.floats(values, 3, 0, false))
 	for k := range bones {
-		animation.channel(k, "rotation", "LINEAR", clock, p.floats(turns[k], 4, 0, false))
+		values = values[:0]
+		var before quaternion
+		for _, t := range turns[k] {
+			q := t.quaternion()
+			if q[0]*before[0]+q[1]*before[1]+q[2]*before[2]+q[3]*before[3] < 0 {
+				q = quaternion{-q[0], -q[1], -q[2], -q[3]}
+			}
+			before = q
+			values = append(values, float32(q[0]), float32(q[1]), float32(q[2]), float32(q[3]))
+		}
+		animation.channel(k, "rotation", "LINEAR", clock, p.floats(values, 4, 0, false))
 	}
 	return p.finish(w, animation)
 }

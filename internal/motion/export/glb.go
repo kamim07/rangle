@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"math"
+	"slices"
 
 	"github.com/Hosi121/rangle/internal/motion"
 )
@@ -13,7 +14,7 @@ import (
 // places. Rigid pieces need no skinning, so every glTF viewer can play them.
 type limb struct {
 	name     string
-	from, to [2]int
+	from, to place
 	r0, r1   float64 // metres
 	paint    int
 }
@@ -48,6 +49,11 @@ var limbs = func() []limb {
 	return rows
 }()
 
+// state of a limb is that of its least certain joint.
+func (l limb) state(p *motion.Pose) motion.State {
+	return min(p[l.from[0]].State, p[l.from[1]].State, p[l.to[0]].State, p[l.to[1]].State)
+}
+
 type gltf struct {
 	Asset struct {
 		Version   string `json:"version"`
@@ -72,6 +78,8 @@ type gltfNode struct {
 	Mesh        *int        `json:"mesh,omitempty"`
 	Children    []int       `json:"children,omitempty"`
 	Translation *[3]float64 `json:"translation,omitempty"`
+	Rotation    *[4]float64 `json:"rotation,omitempty"`
+	Scale       *[3]float64 `json:"scale,omitempty"`
 }
 type gltfMesh struct {
 	Name       string          `json:"name"`
@@ -89,6 +97,7 @@ type gltfMaterial struct {
 		Metallic  float64    `json:"metallicFactor"`
 		Roughness float64    `json:"roughnessFactor"`
 	} `json:"pbrMetallicRoughness"`
+	Alpha string `json:"alphaMode,omitempty"`
 }
 type gltfAnimation struct {
 	Name     string        `json:"name"`
@@ -235,63 +244,141 @@ func between(a, b vec) quaternion {
 	return quaternion{c[0] / n, c[1] / n, c[2] / n, d / n}
 }
 
+// turn converts a unit quaternion.
+func (q quaternion) turn() turn {
+	x, y, z, w := q[0], q[1], q[2], q[3]
+	return turn{
+		{1 - 2*(y*y+z*z), 2 * (x*y + w*z), 2 * (x*z - w*y)},
+		{2 * (x*y - w*z), 1 - 2*(x*x+z*z), 2 * (y*z + w*x)},
+		{2 * (x*z + w*y), 2 * (y*z - w*x), 1 - 2*(x*x+y*y)},
+	}
+}
+
+// paints are the colours of the middle, the left and the right of the figure.
+var paints = [...]struct {
+	name string
+	rgb  [3]float64
+}{{"middle", [3]float64{0.80, 0.75, 0.68}}, {"left", [3]float64{0.15, 0.52, 0.79}}, {"right", [3]float64{0.90, 0.32, 0.08}}}
+
+// material returns the number of a paint in the file and adds it when it is used
+// for the first time. Limbs on estimated joints get much white and let the light
+// through, so that nobody takes a guess for a measurement.
+func (d *gltf) material(paint int, pale bool) int {
+	m := gltfMaterial{Name: paints[paint].name}
+	white, cover := 0.0, 1.0
+	if pale {
+		m.Name, m.Alpha = m.Name+"_estimated", "BLEND"
+		white, cover = 0.5, 0.5
+	}
+	for k, v := range paints[paint].rgb {
+		m.PBR.Colour[k] = math.Round((v+(1-v)*white)*1000) / 1000
+	}
+	m.PBR.Colour[3], m.PBR.Roughness = cover, 0.7
+	if known := slices.Index(d.Materials, m); known >= 0 {
+		return known
+	}
+	d.Materials = append(d.Materials, m)
+	return len(d.Materials) - 1
+}
+
+// fullest is the first of the frames that show the most joints.
+func fullest(shown [][motion.Joints]bool) int {
+	best, most := 0, 0
+	for i := range shown {
+		n := 0
+		for _, there := range shown[i] {
+			if there {
+				n++
+			}
+		}
+		if n > most {
+			best, most = i, n
+		}
+	}
+	return best
+}
+
+// movement of a limb: in every frame its place, its turn, and its size as a limb
+// on measured joints and as one on estimated joints.
+type movement struct {
+	places, turns []float32
+	sizes         [2][]float32
+}
+
+// movement turns the limb by the shortest way from frame to frame.
+func (l limb) movement(m *motion.Motion, points [][motion.Joints]vec) (out movement) {
+	direction, orientation := vec{0, 1, 0}, quaternion{0, 0, 0, 1}
+	for i := range points {
+		at := l.from.at(&points[i])
+		next := l.to.at(&points[i]).sub(at).unit(direction)
+		orientation = between(direction, next).times(orientation)
+		direction = next
+		n := math.Sqrt(orientation[0]*orientation[0] + orientation[1]*orientation[1] + orientation[2]*orientation[2] + orientation[3]*orientation[3])
+		for k := range orientation {
+			orientation[k] /= n
+			out.turns = append(out.turns, float32(orientation[k]))
+		}
+		out.places = append(out.places, float32(at[0]), float32(at[1]), float32(at[2]))
+		for k, state := range [2]motion.State{motion.Measured, motion.Estimated} {
+			size := float32(0)
+			if l.state(&m.Frames[i]) == state {
+				size = 1
+			}
+			out.sizes[k] = append(out.sizes[k], size, size, size)
+		}
+	}
+	return out
+}
+
+// writeGLB moves one node per limb. A limb that rests on an estimated joint in
+// some frames has a second, pale node in the same place; at most one of the two
+// has a size at any time. A program that does not play the movement shows the
+// fullest frame.
 func writeGLB(w io.Writer, m *motion.Motion) error {
 	points, shown := filled(m)
-	p := newPacker()
+	p, rest := newPacker(), fullest(shown)
 	doc := p.doc
-	doc.Nodes = append(doc.Nodes, gltfNode{Name: "figure"})
-	for _, paint := range []struct {
-		name string
-		rgb  [3]float64
-	}{{"middle", [3]float64{0.80, 0.75, 0.68}}, {"left", [3]float64{0.15, 0.52, 0.79}}, {"right", [3]float64{0.90, 0.32, 0.08}}} {
-		material := gltfMaterial{Name: paint.name}
-		material.PBR.Colour = [4]float64{paint.rgb[0], paint.rgb[1], paint.rgb[2], 1}
-		material.PBR.Roughness = 0.7
-		doc.Materials = append(doc.Materials, material)
-	}
+	doc.Nodes = make([]gltfNode, 1+len(limbs))
+	doc.Nodes[0].Name = "figure"
 	clock := p.clock(len(points), m.FrameRate)
 	animation := gltfAnimation{Name: "motion"}
-	for _, l := range limbs {
-		length := span(points, shown, l.from, l.to)
-		positions, normals, index := roundCone(length, l.r0, l.r1)
-		mesh := len(doc.Meshes)
-		doc.Meshes = append(doc.Meshes, gltfMesh{Name: l.name, Primitives: []gltfPrimitive{{
-			Attributes: map[string]int{"POSITION": p.floats(positions, 3, gltfVertices, true), "NORMAL": p.floats(normals, 3, gltfVertices, false)},
-			Indices:    p.faces(index), Material: l.paint,
-		}}})
-		node := len(doc.Nodes)
-		doc.Nodes = append(doc.Nodes, gltfNode{Name: l.name, Mesh: &mesh})
-		doc.Nodes[0].Children = append(doc.Nodes[0].Children, node)
-
-		var places, turns, sizes []float32
-		direction, orientation := vec{0, 1, 0}, quaternion{0, 0, 0, 1}
-		hidden := false
-		for i := range points {
-			at := points[i][l.from[0]].mid(points[i][l.from[1]])
-			next := points[i][l.to[0]].mid(points[i][l.to[1]]).sub(at).unit(direction)
-			orientation = between(direction, next).times(orientation)
-			n := math.Sqrt(orientation[0]*orientation[0] + orientation[1]*orientation[1] + orientation[2]*orientation[2] + orientation[3]*orientation[3])
-			for k := range orientation {
-				orientation[k] /= n
-				turns = append(turns, float32(orientation[k]))
+	for index, l := range limbs {
+		positions, normals, faces := roundCone(span(points, shown, l.from, l.to), l.r0, l.r1)
+		shape := gltfPrimitive{Indices: p.faces(faces), Attributes: map[string]int{
+			"POSITION": p.floats(positions, 3, gltfVertices, true), "NORMAL": p.floats(normals, 3, gltfVertices, false)}}
+		moves := l.movement(m, points)
+		places, turns := p.floats(moves.places, 3, 0, false), p.floats(moves.turns, 4, 0, false)
+		draw := func(node int, name string, pale bool, sizes []float32) {
+			mesh := len(doc.Meshes)
+			shape.Material = doc.material(l.paint, pale)
+			doc.Meshes = append(doc.Meshes, gltfMesh{Name: name, Primitives: []gltfPrimitive{shape}})
+			doc.Nodes[node] = gltfNode{Name: name, Mesh: &mesh,
+				Translation: (*[3]float64)(numbers(moves.places, 3, rest)),
+				Rotation:    (*[4]float64)(numbers(moves.turns, 4, rest)),
+				Scale:       (*[3]float64)(numbers(sizes, 3, rest))}
+			doc.Nodes[0].Children = append(doc.Nodes[0].Children, node)
+			animation.channel(node, "translation", "LINEAR", clock, places)
+			animation.channel(node, "rotation", "LINEAR", clock, turns)
+			if slices.Contains(sizes, 0) {
+				animation.channel(node, "scale", "STEP", clock, p.floats(sizes, 3, 0, false))
 			}
-			direction = next
-			size := float32(0)
-			if s := &shown[i]; s[l.from[0]] && s[l.from[1]] && s[l.to[0]] && s[l.to[1]] {
-				size = 1
-			} else {
-				hidden = true
-			}
-			places = append(places, float32(at[0]), float32(at[1]), float32(at[2]))
-			sizes = append(sizes, size, size, size)
 		}
-		animation.channel(node, "translation", "LINEAR", clock, p.floats(places, 3, 0, false))
-		animation.channel(node, "rotation", "LINEAR", clock, p.floats(turns, 4, 0, false))
-		if hidden {
-			animation.channel(node, "scale", "STEP", clock, p.floats(sizes, 3, 0, false))
+		draw(1+index, l.name, false, moves.sizes[0])
+		if slices.Contains(moves.sizes[1], 1) {
+			doc.Nodes = append(doc.Nodes, gltfNode{})
+			draw(len(doc.Nodes)-1, l.name+"_estimated", true, moves.sizes[1])
 		}
 	}
 	return p.finish(w, animation)
+}
+
+// numbers takes one row out of a series and rounds it for the text part.
+func numbers(series []float32, size, row int) []float64 {
+	out := make([]float64, size)
+	for k := range out {
+		out[k] = math.Round(float64(series[size*row+k])*1e6)/1e6 + 0 // no "-0"
+	}
+	return out
 }
 
 // channel animates one property of one node.

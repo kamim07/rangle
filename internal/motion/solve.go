@@ -163,10 +163,14 @@ func placement(ctx context.Context, views []*view, times []float64, stature floa
 	p := &placer{ctx: ctx, views: views, busy: busiest(views, times), stature: stature}
 	labels := remember(views)
 	best, cost, err := p.place()
-	if len(views) >= 3 && (err != nil || p.poor(cost)) {
+	odd := -1
+	if err == nil {
+		odd = best.oddOne()
+	}
+	if len(views) >= 3 && (err != nil || odd >= 0 || p.poor(cost)) {
 		// Whatever is wrong with one phone, the others fit without it.
 		labels.restore()
-		if a, rest := p.withoutOne(); a != nil {
+		if a, rest := p.withoutOne(odd); a != nil {
 			p.views, best, err = rest, a, nil
 			best, cost = p.settle(a, a.cost(a.cameras, a.points), false)
 		}
@@ -311,13 +315,35 @@ func (p *placer) chooseSides() {
 	}
 }
 
+// oddOne names the phone whose pictures do not fit while those of all others do,
+// or -1. A sighting that is far off counts little in the cost, so the cost alone
+// would miss it.
+func (a *adjustment) oddOne() int {
+	fits, _ := a.agreement()
+	odd := -1
+	for c := range fits {
+		if median(fits[c]) < oddFit {
+			continue
+		}
+		if odd >= 0 || len(fits) < 3 {
+			return -1
+		}
+		odd = c
+	}
+	return odd
+}
+
 // withoutOne looks for a phone without which all others agree. That phone either
 // showed left and right exchanged throughout, and is then put right and used, or
-// it filmed somebody else or was moved, and is left out.
-func (p *placer) withoutOne() (*adjustment, []*view) {
+// it filmed somebody else or was moved, and is left out. suspect is its number
+// if it is known already, or -1.
+func (p *placer) withoutOne(suspect int) (*adjustment, []*view) {
 	var best *adjustment
 	odd, first, second := -1, math.Inf(1), math.Inf(1) // cost per sighting
 	for k := range p.views {
+		if suspect >= 0 && k != suspect {
+			continue
+		}
 		rest := without(p.views, k)
 		a, cost, err := p.try(rest)
 		if err != nil {
@@ -357,7 +383,7 @@ func (p *placer) withoutOne() (*adjustment, []*view) {
 		turn(choice)
 		cameras := append([]camera(nil), best.cameras[:odd]...)
 		cameras = append(append(cameras, place), best.cameras[odd:]...)
-		if a, cost, err := bestPlacement(p.ctx, p.views, []*rig{{cameras: cameras}}, best.times, p.stature); err == nil && cost < poorFit*p.seen(p.views) {
+		if a, cost, err := bestPlacement(p.ctx, p.views, []*rig{{cameras: cameras}}, best.times, p.stature); err == nil && cost < poorFit*p.seen(p.views) && a.oddOne() < 0 {
 			return a, p.views
 		}
 		turn(choice)
@@ -457,6 +483,9 @@ const (
 	ambiguousSides = 1.2
 	// poorFit is the cost per sighting from which on something must be wrong.
 	poorFit = 0.9
+	// oddFit is the median residual, in image units, that no phone shows which
+	// looks at the same person as the others. Those show two to six.
+	oddFit = 10.0
 	// sureHanded is the least evidence that a figure is not its own mirror image.
 	// Real recordings of dancers show 0.11 and more.
 	sureHanded = 0.05

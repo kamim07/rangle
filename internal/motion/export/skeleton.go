@@ -25,47 +25,14 @@ func (a vec) unit(fallback vec) vec {
 	return fallback
 }
 
-// turn is a rotation given by the images of the x, y and z axes.
-type turn [3]vec
-
-func (t turn) apply(v vec) vec { return t[0].mul(v[0]).add(t[1].mul(v[1])).add(t[2].mul(v[2])) }
-
-// under expresses t in the axes of parent.
-func (t turn) under(parent turn) turn {
-	var out turn
-	for i := range 3 {
-		out[i] = vec{parent[0].dot(t[i]), parent[1].dot(t[i]), parent[2].dot(t[i])}
-	}
-	return out
-}
-
-// facing builds a turn whose axis number main points exactly along direction
-// and whose axis number second is as close as possible to hint.
-func facing(main int, direction vec, second int, hint vec) turn {
-	a := direction.unit(vec{0, 1, 0})
-	spare := vec{1, 0, 0}
-	if math.Abs(a[0]) > 0.9 {
-		spare = vec{0, 0, 1}
-	}
-	b := hint.without(a).unit(spare.without(a).unit(vec{}))
-	third := 3 - main - second
-	var out turn
-	out[main], out[second] = a, b
-	if (main+1)%3 == second {
-		out[third] = a.cross(b)
-	} else {
-		out[third] = b.cross(a)
-	}
-	return out
-}
-
 // upright converts to the axes of animation formats: y up, facing z, the
 // figure's left towards x.
 func upright(p [3]float64) vec { return vec{p[1], p[2], p[0]} }
 
 // filled returns every joint in upright axes. A missing joint keeps its last
-// known place, or its first later one, so that a skeleton never falls apart;
-// shown tells which joints are really there.
+// known place, or its first later one; one that was never seen stays with the
+// joint it hangs from, two places earlier in the list. shown tells which joints
+// are really there.
 func filled(m *motion.Motion) (points [][motion.Joints]vec, shown [][motion.Joints]bool) {
 	points, shown = make([][motion.Joints]vec, len(m.Frames)), make([][motion.Joints]bool, len(m.Frames))
 	for j := range motion.Joints {
@@ -85,115 +52,187 @@ func filled(m *motion.Motion) (points [][motion.Joints]vec, shown [][motion.Join
 			}
 			last = i
 		}
+		if last < 0 {
+			for i := range points {
+				points[i][j] = points[i][max(j-2, 0)]
+			}
+		}
 	}
 	return points, shown
 }
 
+// place is one joint named twice, or the middle of a left and a right one.
+type place [2]int
+
+func one(j int) place { return place{j, j} }
+
+func (a place) at(p *[motion.Joints]vec) vec   { return p[a[0]].mid(p[a[1]]) }
+func (a place) in(s *[motion.Joints]bool) bool { return s[a[0]] && s[a[1]] }
+
+var (
+	hips      = place{motion.LeftHip, motion.RightHip}
+	shoulders = place{motion.LeftShoulder, motion.RightShoulder}
+)
+
 // span is the typical distance between two places of the figure while both are
-// really there.
-func span(points [][motion.Joints]vec, shown [][motion.Joints]bool, a, b [2]int) float64 {
+// really there, or 0.
+func span(points [][motion.Joints]vec, shown [][motion.Joints]bool, a, b place) float64 {
 	sum, n := 0.0, 0.0
 	for i := range points {
-		s, p := &shown[i], &points[i]
-		if s[a[0]] && s[a[1]] && s[b[0]] && s[b[1]] {
-			sum, n = sum+p[a[0]].mid(p[a[1]]).sub(p[b[0]].mid(p[b[1]])).norm(), n+1
+		if a.in(&shown[i]) && b.in(&shown[i]) {
+			sum, n = sum+a.at(&points[i]).sub(b.at(&points[i])).norm(), n+1
+		}
+	}
+	return sum / max(n, 1)
+}
+
+const (
+	upperArm = iota
+	forearm
+	hand
+	thigh
+	shank
+	foot
+	hipWidth
+	shoulderWidth
+	trunk
+	neck
+	face
+)
+
+// segments are the lengths of a skeleton. Of the limbs, which come first, only
+// the left ones are listed: a joint of the right side follows its left one.
+var segments = [...][2]place{
+	upperArm:      {one(motion.LeftShoulder), one(motion.LeftElbow)},
+	forearm:       {one(motion.LeftElbow), one(motion.LeftWrist)},
+	hand:          {one(motion.LeftWrist), one(motion.LeftHand)},
+	thigh:         {one(motion.LeftHip), one(motion.LeftKnee)},
+	shank:         {one(motion.LeftKnee), one(motion.LeftAnkle)},
+	foot:          {one(motion.LeftAnkle), one(motion.LeftToe)},
+	hipWidth:      {one(motion.LeftHip), one(motion.RightHip)},
+	shoulderWidth: {one(motion.LeftShoulder), one(motion.RightShoulder)},
+	trunk:         {hips, shoulders},
+	neck:          {shoulders, one(motion.Head)},
+	face:          {one(motion.Head), one(motion.Nose)},
+}
+
+// lengths measures the segments, both sides alike. One that was never seen is
+// taken from the standard body, enlarged or reduced like the others.
+func lengths(m *motion.Motion, points [][motion.Joints]vec, shown [][motion.Joints]bool) (long [len(segments)]float64) {
+	var usual [len(segments)]float64
+	seen, expected := 0.0, 0.0
+	for k, s := range segments {
+		usual[k] = motion.StandardLength(s[0], s[1])
+		long[k] = span(points, shown, s[0], s[1])
+		if k <= foot {
+			right := span(points, shown, one(s[0][0]+1), one(s[1][0]+1))
+			if long[k] == 0 || right == 0 {
+				long[k] += right
+			} else {
+				long[k] = (long[k] + right) / 2
+			}
+		}
+		if long[k] > 0 {
+			seen, expected = seen+long[k], expected+usual[k]
+		}
+	}
+	scale := 1.0
+	if expected > 0 && !m.Standard {
+		scale = seen / expected
+	}
+	for k := range long {
+		if long[k] == 0 {
+			long[k] = usual[k] * scale
+		}
+	}
+	return long
+}
+
+// usualSlope is the slope of a foot whose heel was never seen, in radians: an
+// ankle lies about 3 % of the height above the sole, and 9.5 % from the toes.
+const usualSlope = 0.32
+
+// slope is the angle by which the line from ankle to toe runs down while the
+// sole is level. The recording shows it as the angle between that line and the
+// one from heel to toe.
+func slope(points [][motion.Joints]vec, shown [][motion.Joints]bool) float64 {
+	sum, n := 0.0, 0.0
+	for i := range points {
+		for side := range 2 {
+			ankle, heel, toe := motion.LeftAnkle+side, motion.LeftHeel+side, motion.LeftToe+side
+			if s, p := &shown[i], &points[i]; s[ankle] && s[heel] && s[toe] {
+				a, b := p[toe].sub(p[ankle]), p[toe].sub(p[heel])
+				sum, n = sum+math.Atan2(a.cross(b).norm(), a.dot(b)), n+1
+			}
 		}
 	}
 	if n == 0 {
-		return 0
+		return usualSlope
 	}
 	return sum / n
 }
 
-func one(j int) [2]int { return [2]int{j, j} }
-
-var (
-	hips      = [2]int{motion.LeftHip, motion.RightHip}
-	shoulders = [2]int{motion.LeftShoulder, motion.RightShoulder}
-)
+// line is a direction that two places show.
+type line struct {
+	from, to place
+	rest     vec // where it points in the resting pose
+}
 
 // bone is one joint of the animation skeleton. Its offset, in metres, leads from
 // the parent bone to its own origin in the resting pose: a figure with level
-// arms that looks along z. Extra bones without length at the pelvis and the
-// chest let hips, spine and shoulders turn separately, so every joint except the
-// heels ends up exactly where it was.
+// arms and flat feet that looks along z. Extra bones without length at the
+// pelvis and the chest let hips, spine and shoulders turn separately, so every
+// joint except the heels ends up exactly where it was.
 type bone struct {
 	name   string // as in most BVH files
 	human  string // as in VRM
 	parent int
 	offset vec
-	tip    vec // end of a chain, or zero
+	tip    vec    // end of a chain, or zero
+	aims   []line // the first one that is shown tells exactly where the bone points
+	side   line   // tells how it is rolled about itself, if anything does
+	hinge  bool   // the side is the next part of a limb and tells something only while the joint is bent
+	locks  bool   // that joint may also be bent the wrong way a little
+	foot   bool   // the side is what is up for a foot
 }
 
-// skeleton measures the bones. The order must match turnsOf.
-func skeleton(points [][motion.Joints]vec, shown [][motion.Joints]bool) []bone {
-	long := func(a, b [2]int) float64 { return span(points, shown, a, b) }
-	pair := func(a, b int) float64 {
-		left, right := long(one(a), one(b)), long(one(a+1), one(b+1))
-		if left == 0 || right == 0 {
-			return left + right
+// skeleton measures the bones and lists them depth first. Feet are aimed by
+// their toes, which puts those exactly where they were, or by their soles.
+func skeleton(m *motion.Motion, points [][motion.Joints]vec, shown [][motion.Joints]bool, soles bool) []bone {
+	long, tilt := lengths(m, points, shown), slope(points, shown)
+	x, y, z := vec{1, 0, 0}, vec{0, 1, 0}, vec{0, 0, 1}
+	down, behind, toes := vec{0, -1, 0}, vec{0, 0, -1}, vec{0, -math.Sin(tilt), math.Cos(tilt)}
+	spine, across, front := line{hips, shoulders, y}, line{one(shoulders[1]), one(shoulders[0]), x}, line{one(motion.Head), one(motion.Nose), z}
+
+	bones := []bone{{name: "Hips", human: "hips", parent: -1, aims: []line{{one(hips[1]), one(hips[0]), x}}, side: spine}}
+	for side, sign := range [2]float64{1, -1} {
+		name, human, first := [2]string{"Left", "Right"}[side], [2]string{"left", "right"}[side], len(bones)
+		hip, knee, ankle := one(motion.LeftHip+side), one(motion.LeftKnee+side), one(motion.LeftAnkle+side)
+		heel, toe := one(motion.LeftHeel+side), one(motion.LeftToe+side)
+		aims := []line{{ankle, toe, toes}}
+		if soles {
+			aims = []line{{heel, toe, z}, aims[0]}
 		}
-		return (left + right) / 2
+		bones = append(bones,
+			// Knees bend backwards.
+			bone{name: name + "UpLeg", human: human + "UpperLeg", parent: 0, offset: x.mul(sign * long[hipWidth] / 2), aims: []line{{hip, knee, down}}, side: line{knee, ankle, behind}, hinge: true, locks: true},
+			bone{name: name + "Leg", human: human + "LowerLeg", parent: first, offset: down.mul(long[thigh]), aims: []line{{knee, ankle, down}}},
+			bone{name: name + "Foot", human: human + "Foot", parent: first + 1, offset: down.mul(long[shank]), tip: toes.mul(long[foot]), aims: aims, side: line{rest: y}, foot: true})
 	}
-	upperArm, forearm, hand := pair(motion.LeftShoulder, motion.LeftElbow), pair(motion.LeftElbow, motion.LeftWrist), pair(motion.LeftWrist, motion.LeftHand)
-	thigh, shank, foot := pair(motion.LeftHip, motion.LeftKnee), pair(motion.LeftKnee, motion.LeftAnkle), pair(motion.LeftAnkle, motion.LeftToe)
-	hip, shoulder := long(one(hips[0]), one(hips[1]))/2, long(one(shoulders[0]), one(shoulders[1]))/2
-	return []bone{
-		{name: "Hips", human: "hips", parent: -1},
-		{name: "LeftUpLeg", human: "leftUpperLeg", parent: 0, offset: vec{hip, 0, 0}},
-		{name: "LeftLeg", human: "leftLowerLeg", parent: 1, offset: vec{0, -thigh, 0}},
-		{name: "LeftFoot", human: "leftFoot", parent: 2, offset: vec{0, -shank, 0}, tip: vec{0, 0, foot}},
-		{name: "RightUpLeg", human: "rightUpperLeg", parent: 0, offset: vec{-hip, 0, 0}},
-		{name: "RightLeg", human: "rightLowerLeg", parent: 4, offset: vec{0, -thigh, 0}},
-		{name: "RightFoot", human: "rightFoot", parent: 5, offset: vec{0, -shank, 0}, tip: vec{0, 0, foot}},
-		{name: "Spine", human: "spine", parent: 0},
-		{name: "Chest", human: "chest", parent: 7, offset: vec{0, long(hips, shoulders), 0}},
-		{name: "Neck", human: "neck", parent: 8},
-		{name: "Head", human: "head", parent: 9, offset: vec{0, long(shoulders, one(motion.Head)), 0}, tip: vec{0, 0, long(one(motion.Head), one(motion.Nose))}},
-		{name: "LeftArm", human: "leftUpperArm", parent: 8, offset: vec{shoulder, 0, 0}},
-		{name: "LeftForeArm", human: "leftLowerArm", parent: 11, offset: vec{upperArm, 0, 0}},
-		{name: "LeftHand", human: "leftHand", parent: 12, offset: vec{forearm, 0, 0}, tip: vec{hand, 0, 0}},
-		{name: "RightArm", human: "rightUpperArm", parent: 8, offset: vec{-shoulder, 0, 0}},
-		{name: "RightForeArm", human: "rightLowerArm", parent: 14, offset: vec{-upperArm, 0, 0}},
-		{name: "RightHand", human: "rightHand", parent: 15, offset: vec{-forearm, 0, 0}, tip: vec{-hand, 0, 0}},
+	torso := len(bones)
+	bones = append(bones,
+		bone{name: "Spine", human: "spine", parent: 0, aims: []line{spine}, side: across},
+		bone{name: "Chest", human: "chest", parent: torso, offset: y.mul(long[trunk]), aims: []line{across}, side: spine},
+		bone{name: "Neck", human: "neck", parent: torso + 1, aims: []line{{shoulders, one(motion.Head), y}}, side: front},
+		bone{name: "Head", human: "head", parent: torso + 2, offset: y.mul(long[neck]), tip: z.mul(long[face]), aims: []line{front}})
+	for side, sign := range [2]float64{1, -1} {
+		name, human, first, out := [2]string{"Left", "Right"}[side], [2]string{"left", "right"}[side], len(bones), x.mul(sign)
+		shoulder, elbow, wrist, tip := one(motion.LeftShoulder+side), one(motion.LeftElbow+side), one(motion.LeftWrist+side), one(motion.LeftHand+side)
+		bones = append(bones,
+			// Elbows of level arms bend forwards.
+			bone{name: name + "Arm", human: human + "UpperArm", parent: torso + 1, offset: out.mul(long[shoulderWidth] / 2), aims: []line{{shoulder, elbow, out}}, side: line{elbow, wrist, z}, hinge: true},
+			bone{name: name + "ForeArm", human: human + "LowerArm", parent: first, offset: out.mul(long[upperArm]), aims: []line{{elbow, wrist, out}}},
+			bone{name: name + "Hand", human: human + "Hand", parent: first + 1, offset: out.mul(long[forearm]), tip: out.mul(long[hand]), aims: []line{{wrist, tip, out}}})
 	}
-}
-
-// turnsOf finds the world turn of every bone in the order used above.
-func turnsOf(p *[motion.Joints]vec) [17]turn {
-	pelvis, chest := p[hips[0]].mid(p[hips[1]]), p[shoulders[0]].mid(p[shoulders[1]])
-	spine := chest.sub(pelvis)
-	var out [17]turn
-	out[0] = facing(0, p[hips[0]].sub(p[hips[1]]), 1, spine)
-	across := p[shoulders[0]].sub(p[shoulders[1]])
-	out[7] = facing(1, spine, 0, across)
-	out[8] = facing(0, across, 1, spine)
-	face := p[motion.Nose].sub(p[motion.Head])
-	out[9] = facing(1, p[motion.Head].sub(chest), 2, face)
-	out[10] = facing(2, face, 1, out[9][1])
-	for side := range 2 {
-		sign := 1 - 2*float64(side)
-		hip, knee, ankle, toe := p[motion.LeftHip+side], p[motion.LeftKnee+side], p[motion.LeftAnkle+side], p[motion.LeftToe+side]
-		// Knees bend about x, which points to the left.
-		axis := hinge(knee.sub(hip), ankle.sub(knee), 1, out[0][0])
-		out[1+3*side] = facing(1, hip.sub(knee), 0, axis)
-		out[2+3*side] = facing(1, knee.sub(ankle), 0, axis)
-		out[3+3*side] = facing(2, toe.sub(ankle), 1, out[2+3*side][1])
-		shoulder, elbow, wrist, hand := p[motion.LeftShoulder+side], p[motion.LeftElbow+side], p[motion.LeftWrist+side], p[motion.LeftHand+side]
-		// Elbows of level arms bend forwards about the vertical.
-		bend := hinge(elbow.sub(shoulder), wrist.sub(elbow), -sign, out[8][1])
-		out[11+3*side] = facing(0, elbow.sub(shoulder).mul(sign), 1, bend)
-		out[12+3*side] = facing(0, wrist.sub(elbow).mul(sign), 1, bend)
-		out[13+3*side] = facing(0, hand.sub(wrist).mul(sign), 1, bend)
-	}
-	return out
-}
-
-// hinge is the axis of a bent joint. A straight limb shows none and borrows the
-// direction of the part it hangs from.
-func hinge(upper, lower vec, sign float64, borrowed vec) vec {
-	axis := upper.unit(vec{}).cross(lower.unit(vec{})).mul(sign)
-	t := min(max((axis.norm()-0.12)/0.33, 0), 1)
-	t = t * t * (3 - 2*t)
-	return axis.unit(borrowed).mul(t).add(borrowed.mul(1 - t))
+	return bones
 }
