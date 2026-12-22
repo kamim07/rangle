@@ -1,0 +1,68 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Hosi121/rangle/motion"
+	"github.com/Hosi121/rangle/motion/compare"
+	"github.com/Hosi121/rangle/motion/motiontest"
+)
+
+func TestCompare(t *testing.T) {
+	dir := t.TempDir()
+	// stoop leans the upper body forward for a second, in radians.
+	perform := func(name string, move motiontest.Move, stoop float64) string {
+		a := motiontest.NewAthlete(move, 1.7, 5)
+		m := &motion.Motion{FrameRate: 30, Cameras: 3, ErrorMM: 30, MeasuredPercent: 100}
+		for i := range 120 {
+			var p motion.Pose
+			joints := a.At(float64(i) / 30)
+			sin, cos := math.Sincos(stoop)
+			for j, at := range joints {
+				if i >= 40 && i < 70 && j < motion.LeftHip {
+					x, z := (joints[motion.LeftHip][0]+joints[motion.RightHip][0])/2, (joints[motion.LeftHip][2]+joints[motion.RightHip][2])/2
+					at[0], at[2] = x+cos*(at[0]-x)+sin*(at[2]-z), z+cos*(at[2]-z)-sin*(at[0]-x)
+				}
+				p[j] = motion.Sample{Position: at, State: motion.Measured}
+			}
+			m.Frames = append(m.Frames, p)
+		}
+		file := filepath.Join(dir, name)
+		if err := save(file, m); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	teacher, learner, other := perform("a.rgm", motiontest.Run, 0), perform("b.rgm", motiontest.Run, 0.7), perform("c.rgm", motiontest.Cartwheel, 0)
+	var out bytes.Buffer
+	if err := run([]string{"compare", teacher, learner}, &out, silent()); err != nil {
+		t.Fatal(err)
+	}
+	var r compare.Result
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil || len(r.Matches) < 100 || len(r.Findings) == 0 {
+		t.Fatalf("%v in %.200s", err, out.String())
+	}
+	out.Reset()
+	if err := run([]string{"compare", "-text", teacher, learner}, &out, silent()); err != nil {
+		t.Fatal(err)
+	}
+	if text := out.String(); !strings.Contains(text, "trunk") || !strings.Contains(text, "cm forward") || !strings.Contains(text, "limit") {
+		t.Error(text)
+	}
+	var refusal *motion.Problem
+	if err := run([]string{"compare", teacher, other}, io.Discard, silent()); !errors.As(err, &refusal) || refusal.Reason != "other_movement" {
+		t.Error(err)
+	}
+	for _, bad := range [][]string{{"compare"}, {"compare", teacher}, {"compare", teacher, "main.go"}} {
+		if err := run(bad, io.Discard, silent()); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}
