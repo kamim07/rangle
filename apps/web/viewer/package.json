@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
+    "build:engine": "go -C ../../.. run ./cmd/rangle-motion-web/build.go apps/web/web/viewer/engine",
     "fetch-pose": "node fetch-pose.mjs",
     "test": "node --test test/*.test.js"
   },

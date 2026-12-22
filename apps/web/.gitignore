@@ -28,3 +28,8 @@ web/viewer/capture-worker.js.LEGAL.txt
 web/viewer/pose/
 web/viewer/motion-embed.js
 web/viewer/motion-embed.js.LEGAL.txt
+web/viewer/engine.js
+web/viewer/engine.js.LEGAL.txt
+web/viewer/engine-worker.js
+web/viewer/engine-worker.js.LEGAL.txt
+web/viewer/engine/
