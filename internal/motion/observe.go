@@ -34,16 +34,18 @@ type view struct {
 	uncertain bool         // left and right were exchanged for much of the take
 }
 
-func newView(t *Track) *view {
-	v := raw(t)
+func newView(t *Track, origin float64) *view {
+	v := raw(t, origin)
 	v.oneSubject()
 	v.dropBlends()
 	v.followSides()
 	return v
 }
 
-// raw converts units and forgets joints that were hardly seen.
-func raw(t *Track) *view {
+// raw converts units and forgets joints that were hardly seen. Times count from
+// a common origin in whole microseconds, as in the file, so that the result does
+// not depend on when a session began.
+func raw(t *Track, origin float64) *view {
 	scale := imageUnit / float64(max(t.Width, t.Height))
 	v := &view{clockSigma: t.ClockSigma, up: vec3{0, -1, 0},
 		size: [2]float64{float64(t.Width) * scale / 2, float64(t.Height) * scale / 2}}
@@ -63,7 +65,7 @@ func raw(t *Track) *view {
 				conf[j] = p.Confidence
 			}
 		}
-		v.times, v.xy, v.conf = append(v.times, f.Time), append(v.xy, xy), append(v.conf, conf)
+		v.times, v.xy, v.conf = append(v.times, math.Round((f.Time-origin)*1e6)/1e6), append(v.xy, xy), append(v.conf, conf)
 	}
 	return v
 }

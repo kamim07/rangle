@@ -100,17 +100,21 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	if !(stature >= 0.7 && stature <= 2.5) || !(rate >= 10 && rate <= 120) {
 		return nil, nil, trackError("height or frame rate is out of range")
 	}
-	views := make([]*view, len(tracks))
-	from, to := math.Inf(-1), math.Inf(1)
-	for i, t := range tracks {
+	origin := math.Inf(1)
+	for _, t := range tracks {
 		if err := t.validate(); err != nil {
 			return nil, nil, err
 		}
+		origin = min(origin, t.Frames[0].Time)
+	}
+	views := make([]*view, len(tracks))
+	from, to := math.Inf(-1), math.Inf(1)
+	for i, t := range tracks {
 		if t.ClockSigma > maxClockSigma {
 			return nil, nil, problem(CodeOverlap, "端末の時計のずれが大きすぎます。通信の安定した場所で、つなぎ直してください")
 		}
-		views[i] = newView(t)
-		from, to = max(from, t.Frames[0].Time), min(to, t.Frames[len(t.Frames)-1].Time)
+		v := newView(t, origin)
+		views[i], from, to = v, max(from, v.times[0]), min(to, v.times[len(v.times)-1])
 	}
 	if to-from < minSeconds {
 		return nil, nil, problem(CodeOverlap, "同時に撮れている時間が1秒未満です。全台を同時に動かしてください")
@@ -148,7 +152,7 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	a.run(12)
 	solved := &rig{cameras: a.cameras, points: a.points, seen: a.sharedJoints()}
 	if handedness(solved) < sureHanded {
-		return nil, nil, problem(CodeGeometry, "左右の見分けがつきません。全身が正面または背中から映る位置へ1台を動かしてください")
+		return nil, nil, problem(CodeGeometry, noSides)
 	}
 	if a.tooAlike() {
 		return nil, nil, errSameView
@@ -171,6 +175,8 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	return m, report, nil
 }
 
+const noSides = "左右の見分けがつきません。別の人を追っている端末がなければ、全身が正面か背中から映る位置へ1台を動かしてください"
+
 const noLevel = "どの端末も傾きを測れていません"
 
 // explain names the likely reason when the phones could not be placed well and
@@ -188,7 +194,7 @@ func explain(err error, views []*view) error {
 // exchanged left and right. It returns the views it used: a phone that followed
 // somebody else or was moved is left out when the others agree without it.
 func placement(ctx context.Context, views []*view, times []float64, stature float64) (*adjustment, []*view, error) {
-	p := &placer{ctx: ctx, views: views, busy: busiest(views, times), stature: stature}
+	p := &placer{ctx: ctx, views: views, busy: busiest(views, times), stature: stature, pairs: map[[3]int]pair{}}
 	named := remember(views)
 	best, cost, err := p.place()
 	odd := -1
@@ -227,6 +233,7 @@ type placer struct {
 	busy     []float64
 	stature  float64
 
+	pairs           map[[3]int]pair // by two views and whether their sides differ
 	best, other     *adjustment
 	cost, otherCost float64
 	answer          int
@@ -252,7 +259,7 @@ func (p *placer) place() (*adjustment, float64, error) {
 		return p.best, p.cost, p.err
 	}
 	if p.otherCost < ambiguousSides*p.cost && (p.other == nil || figureGap(p.best.points, p.other.points) > ambiguousGap) {
-		return nil, 0, problem(CodeGeometry, "左右の見分けがつきません。全身が正面または背中から映る位置へ1台を動かしてください")
+		return nil, 0, problem(CodeGeometry, noSides)
 	}
 	p.turn(p.answer)
 	best, cost := p.settle(p.best, p.cost, len(p.suspects) > 0)
@@ -278,7 +285,11 @@ func (p *placer) settle(best *adjustment, cost float64, again bool) (*adjustment
 }
 
 func (p *placer) try(views []*view) (*adjustment, float64, error) {
-	starts, err := firstRigs(p.ctx, views, thin(p.busy, searchFrames))
+	return p.start(views, func(a, b int, find func() pair) pair { return find() })
+}
+
+func (p *placer) start(views []*view, search func(a, b int, find func() pair) pair) (*adjustment, float64, error) {
+	starts, err := firstRigs(p.ctx, views, thin(p.busy, searchFrames), search)
 	if err != nil {
 		return nil, math.Inf(1), err
 	}
@@ -309,12 +320,25 @@ func (p *placer) turn(choice int) {
 func (p *placer) turned(choice int) (*adjustment, float64, error) {
 	p.turn(choice)
 	defer p.turn(choice)
-	for _, v := range p.suspects {
+	sides := make(map[*view]int)
+	for i, v := range p.suspects {
 		if v.uncertain {
 			defer v.certain()()
 		}
+		sides[v] = choice >> (2 * i) & 3
 	}
-	return p.try(p.views)
+	// How two phones stand to each other follows from which joints of theirs
+	// belong together. That stays the same when both or none are exchanged, and
+	// whatever is tried for the others.
+	return p.start(p.views, func(a, b int, find func() pair) pair {
+		key := [3]int{a, b, sides[p.views[a]] ^ sides[p.views[b]]}
+		found, ok := p.pairs[key]
+		if !ok {
+			found = find()
+			p.pairs[key] = found
+		}
+		return found
+	})
 }
 
 func (p *placer) consider(choice int) {
@@ -691,6 +715,10 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 		to := min(from+poseWindow, len(times))
 		a := newAdjustment(views, times[from:to], cameras, points[from:to], calibrated.body, stature, true)
 		a.run(15)
+		// How far a joint may be off is read from the equations without the
+		// damping of the last step, which depends on how the search went.
+		a.linearise(nil, nil)
+		a.eliminate(1e-9, nil, nil)
 		f, s := a.agreement()
 		for c := range fits {
 			fits[c] = append(fits[c], f[c]...)

@@ -282,6 +282,12 @@ type rig struct {
 	fit      float64 // median reprojection error, image units
 }
 
+// pair is what the pictures of two phones say about how they stand to each other.
+type pair struct {
+	same   bool // too close together to tell
+	places []guess
+}
+
 // errSameView is final: with left and right exchanged in one of two equal
 // pictures, a wrong place for its phone would fit.
 var errSameView = problem(CodeParallax, "カメラ同士の角度が小さすぎます。1台を真横の位置へ動かしてください")
@@ -291,7 +297,8 @@ const maxRigs = 3
 
 // firstRigs returns the most plausible, clearly different placements of all
 // phones, best first.
-func firstRigs(ctx context.Context, views []*view, times []float64) ([]*rig, error) {
+// search is called for every two phones. It may know their answer from before.
+func firstRigs(ctx context.Context, views []*view, times []float64, search func(a, b int, find func() pair) pair) ([]*rig, error) {
 	level := make([]mat3, len(views))
 	for i, v := range views {
 		level[i] = levelled(v.up)
@@ -307,11 +314,14 @@ func firstRigs(ctx context.Context, views []*view, times []float64) ([]*rig, err
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			if alike(views[a], views[b], level[a], level[b], times) < sameView {
-				flat = true
-				continue
-			}
-			for _, g := range searchPair(views, level, a, b, times) {
+			found := search(a, b, func() pair {
+				if alike(views[a], views[b], level[a], level[b], times) < sameView {
+					return pair{same: true}
+				}
+				return pair{places: searchPair(views, level, a, b, times)}
+			})
+			flat = flat || found.same
+			for _, g := range found.places {
 				for _, sign := range [2]float64{1, -1} {
 					s := g
 					s.move = g.move.mul(sign)
@@ -367,7 +377,7 @@ func firstRigs(ctx context.Context, views []*view, times []float64) ([]*rig, err
 	case flat:
 		return nil, errSameView
 	case mirrored:
-		return nil, problem(CodeGeometry, "左右の見分けがつきません。全身が正面または背中から映る位置へ1台を動かしてください")
+		return nil, problem(CodeGeometry, noSides)
 	}
 	return nil, problem(CodeGeometry, "カメラの位置関係を求められません。全身が2台以上に映っているか確認してください")
 }
