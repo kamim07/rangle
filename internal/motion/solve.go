@@ -151,7 +151,7 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 		return nil, nil, err
 	}
 	m, report, err := finish(ctx, used, times, a, options, rate, stature, doubt)
-	if doubt > 0 && err == nil {
+	if doubt != (leaning{}) && err == nil {
 		report.Warnings = append(report.Warnings, noLevel+"。上下は体の姿勢から推定したため、全体が少し傾いていることがあります")
 	}
 	if len(used) == len(views) || ctx.Err() != nil {
@@ -663,7 +663,7 @@ func dense(points [][Joints]vec3, seen [][Joints]bool) [][Joints]vec3 {
 
 // finish solves the poses at all times between the phones, whose places are now
 // known, and judges the result.
-func finish(ctx context.Context, views []*view, times []float64, calibrated *adjustment, options Options, rate, stature, tilt float64) (*Motion, *Report, error) {
+func finish(ctx context.Context, views []*view, times []float64, calibrated *adjustment, options Options, rate, stature float64, doubt leaning) (*Motion, *Report, error) {
 	cameras := calibrated.cameras
 	r, _ := assemble(views, cameras, everyone(len(views)), times)
 	if r == nil {
@@ -759,7 +759,7 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 			overall *= 1.5 // how one phone is tilted rests on the pictures alone
 		}
 		joints := math.Hypot(math.Hypot(median(errors)*detectorInflation/math.Sqrt(float64(len(cameras)-1)), placement), depth)
-		report.ErrorMM = math.Round(math.Hypot(overall*joints, tilt*reach(poses, states)*1000))
+		report.ErrorMM = math.Round(math.Hypot(overall*joints, doubt.moves(poses, states)*1000))
 	}
 	report.CrossCheckMM = math.Round(crossCheck(views, cameras, times))
 	for c := range cameras {
@@ -779,26 +779,6 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 		return nil, report, problem(CodeCoverage, "足が2台以上に映っていないため、床の高さが決まりません。足元まで入るように置いてください")
 	}
 	return m, report, nil
-}
-
-// reach is how far the shown joints are from their common middle on average: a
-// scene that leans moves them by its angle times that.
-func reach(poses [][Joints]vec3, states [][Joints]State) float64 {
-	var middle vec3
-	n, sum := 0.0, 0.0
-	each := func(visit func(p vec3)) {
-		for i := range poses {
-			for j, s := range states[i] {
-				if s != Missing {
-					visit(poses[i][j])
-				}
-			}
-		}
-	}
-	each(func(p vec3) { middle, n = middle.add(p), n+1 })
-	middle = middle.mul(1 / n)
-	each(func(p vec3) { sum += p.distance(middle) })
-	return sum / n
 }
 
 // reported tells which joints at least one phone saw at least once.
