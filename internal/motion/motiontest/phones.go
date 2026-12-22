@@ -26,6 +26,7 @@ type Conditions struct {
 	Jitter    float64 // error that changes slowly from frame to frame
 	Outliers  float64 // share of detections that are plainly wrong
 	Hidden    float64 // share of joints reported unseen, in runs
+	Exchanged float64 // share of time in which left and right are mixed up, in runs
 	ClockStep float64 // error left after the phones compared clocks (1 sigma)
 	Tilt      float64 // error of the gravity sensor, radians (1 sigma)
 	FrameRate float64
@@ -90,6 +91,7 @@ func (p *Phone) film(a *Athlete, seconds float64, c Conditions, r *rand.Rand) *m
 		}
 	}
 	step := 1 / c.FrameRate
+	var mixed [2]int // frames left with exchanged arms and legs
 	for now := p.phase * step; now < seconds; now += step * (1 + 0.04*(r.Float64()-0.5)) {
 		joints := a.At(now)
 		f := motion.TrackFrame{Time: now + residual}
@@ -115,6 +117,26 @@ func (p *Phone) film(a *Athlete, seconds float64, c Conditions, r *rand.Rand) *m
 				continue
 			}
 			f.Points[j] = motion.Point{X: x, Y: y, Confidence: min(max(0.82+0.1*r.NormFloat64(), 0.35), 1)}
+		}
+		if c.Exchanged > 0 {
+			// Runs of 3 to 27 frames: the whole body, only the arms or only the legs.
+			if mixed == [2]int{} && r.Float64() < c.Exchanged/(1-min(c.Exchanged, 0.95))/12 {
+				length, kind := 3+r.IntN(25), r.IntN(4)
+				if kind != 1 {
+					mixed[0] = length
+				}
+				if kind != 2 {
+					mixed[1] = length
+				}
+			}
+			for half, joints := range [2][2]int{{motion.LeftShoulder, motion.LeftHip}, {motion.LeftHip, motion.Joints}} {
+				if mixed[half] > 0 {
+					mixed[half]--
+					for j := joints[0]; j < joints[1]; j += 2 {
+						f.Points[j], f.Points[j+1] = f.Points[j+1], f.Points[j]
+					}
+				}
+			}
 		}
 		t.Frames = append(t.Frames, f)
 	}

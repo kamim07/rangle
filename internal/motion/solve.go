@@ -54,11 +54,14 @@ const (
 	filledSpread   = 0.12
 
 	// Detector errors repeat from frame to frame, so agreement between phones
-	// understates them. Both factors were set by comparing predictions with the
-	// known truth of artificial athletes (go test -motion.trials).
+	// understates them. The factors were set by comparing predictions with the
+	// known truth of artificial athletes (go test -motion.trials) and with
+	// calibrated public footage (docs/motion-accuracy.md).
 	detectorInflation  = 2.2 // shared between the phones that could contradict each other
 	placementInflation = 3.0
 	depthInflation     = 1.4
+	overallInflation   = 1.1
+	pairInflation      = 1.5 // two phones cannot contradict each other in depth
 )
 
 // Solve turns joint tracks of one person into a motion. It fails with a
@@ -112,12 +115,7 @@ func Solve(tracks []*Track, options Options) (*Motion, *Report, error) {
 		return nil, nil, trackError("more than %d frames at this rate", MaxMotionFrames)
 	}
 
-	busy := busiest(views, times)
-	starts, err := firstRigs(views, thin(busy, searchFrames))
-	if err != nil {
-		return nil, nil, err
-	}
-	a, err := bestPlacement(views, starts, thin(busy, calibrationFrames), stature)
+	a, err := placement(views, times, stature)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -133,10 +131,83 @@ func Solve(tracks []*Track, options Options) (*Motion, *Report, error) {
 	return finish(views, times, a, options, rate, stature)
 }
 
+// placement finds the phones, and repairs the views in which the detector had
+// exchanged left and right.
+func placement(views []*view, times []float64, stature float64) (*adjustment, error) {
+	busy := busiest(views, times)
+	try := func() (*adjustment, float64, error) {
+		starts, err := firstRigs(views, thin(busy, searchFrames))
+		if err != nil {
+			return nil, math.Inf(1), err
+		}
+		return bestPlacement(views, starts, thin(busy, calibrationFrames), stature)
+	}
+	turn := func(v *view) {
+		for half := range halves {
+			if v.uncertain[half] || !v.uncertain[0] && !v.uncertain[1] {
+				v.exchange(half, 0, len(v.times))
+			}
+		}
+	}
+	best, cost, err := try()
+	// Where a detector changed its mind often, its majority may be the wrong
+	// side. When nothing fits, any single view may be.
+	var suspects []*view
+	for _, v := range views {
+		if v.uncertain[0] || v.uncertain[1] {
+			suspects = append(suspects, v)
+		}
+	}
+	single := len(suspects) == 0 && err != nil && len(views) > 2
+	if single {
+		suspects = views
+	}
+	if len(suspects) > 0 {
+		answer := 0
+		for mask := 1; mask < 1<<min(len(suspects), 6); mask++ {
+			if single && mask&(mask-1) != 0 || !single && mask >= 4 {
+				continue
+			}
+			for i, v := range suspects {
+				if mask>>i&1 == 1 {
+					turn(v)
+				}
+			}
+			if a, c, e := try(); e == nil && c < 0.97*cost {
+				best, cost, err, answer = a, c, nil, mask
+			}
+			for i, v := range suspects {
+				if mask>>i&1 == 1 {
+					turn(v)
+				}
+			}
+		}
+		for i, v := range suspects {
+			if answer>>i&1 == 1 {
+				turn(v)
+			}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	for range 3 {
+		if settleSides(views, best.cameras, best.body) == 0 {
+			break
+		}
+		if a, _, e := try(); e == nil {
+			best = a
+		} else {
+			best.look(best.cameras)
+		}
+	}
+	return best, nil
+}
+
 // bestPlacement refines every candidate and keeps the one that explains the
 // sightings best. When a clearly different figure explains them almost as well,
 // the phones simply have not seen enough, and guessing would be dishonest.
-func bestPlacement(views []*view, starts []*rig, times []float64, stature float64) (*adjustment, error) {
+func bestPlacement(views []*view, starts []*rig, times []float64, stature float64) (*adjustment, float64, error) {
 	var best, second *adjustment
 	bestCost, secondCost := math.Inf(1), math.Inf(1)
 	for _, start := range starts {
@@ -157,12 +228,12 @@ func bestPlacement(views []*view, starts []*rig, times []float64, stature float6
 		}
 	}
 	if best == nil {
-		return nil, problem(CodeGeometry, "カメラの位置関係を求められません。全身が2台以上に映っているか確認してください")
+		return nil, bestCost, problem(CodeGeometry, "カメラの位置関係を求められません。全身が2台以上に映っているか確認してください")
 	}
 	if second != nil && secondCost < bestCost*ambiguousCost && figureGap(best.points, second.points) > ambiguousGap {
-		return nil, problem(CodeParallax, "この配置では形を1つに決められません。1台を真横の位置へ動かしてください")
+		return nil, bestCost, problem(CodeParallax, "この配置では形を1つに決められません。1台を真横の位置へ動かしてください")
 	}
-	return best, nil
+	return best, bestCost, nil
 }
 
 const (
@@ -378,7 +449,11 @@ func finish(views []*view, times []float64, calibrated *adjustment, options Opti
 		// whole figure when that angle is small, which no residual reveals.
 		sin := math.Sin(r.parallax * math.Pi / 180)
 		depth := sigma * calibrated.pixelSize() * depthInflation / (sin * sin)
-		report.ErrorMM = math.Round(math.Hypot(math.Hypot(median(errors)*detectorInflation/math.Sqrt(float64(len(cameras)-1)), placement), depth))
+		overall := overallInflation
+		if len(cameras) == 2 {
+			overall = pairInflation
+		}
+		report.ErrorMM = math.Round(overall * math.Hypot(math.Hypot(median(errors)*detectorInflation/math.Sqrt(float64(len(cameras)-1)), placement), depth))
 	}
 	report.CrossCheckMM = math.Round(crossCheck(views, cameras, times))
 	for c := range cameras {

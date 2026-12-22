@@ -1,0 +1,97 @@
+package motion_test
+
+import (
+	"testing"
+
+	"github.com/Hosi121/rangle/internal/motion"
+	"github.com/Hosi121/rangle/internal/motion/motiontest"
+)
+
+// exchange mixes up left and right in one frame, joints first..Joints.
+func exchange(f *motion.TrackFrame, first int) {
+	for j := first; j < motion.Joints; j += 2 {
+		f.Points[j], f.Points[j+1] = f.Points[j+1], f.Points[j]
+	}
+}
+
+func TestExchangedSidesAreRepaired(t *testing.T) {
+	const stature, seconds = 1.6, 2.8
+	for _, c := range []struct {
+		name     string
+		bearings []float64
+		spoil    func(phone, frame int, f *motion.TrackFrame)
+	}{
+		{"short runs in every phone", []float64{20, 95, 175}, func(phone, frame int, f *motion.TrackFrame) {
+			if (frame+17*phone)%40 < 9 {
+				exchange(f, motion.LeftShoulder)
+			}
+		}},
+		{"legs only", []float64{20, 95, 175}, func(phone, frame int, f *motion.TrackFrame) {
+			if phone == 1 && frame > 30 && frame < 62 {
+				exchange(f, motion.LeftHip)
+			}
+		}},
+		{"most of one phone", []float64{20, 95, 175}, func(phone, frame int, f *motion.TrackFrame) {
+			if phone == 1 && frame%50 < 33 {
+				exchange(f, motion.LeftShoulder)
+			}
+		}},
+		{"all of one phone", []float64{20, 95, 175}, func(phone, _ int, f *motion.TrackFrame) {
+			if phone == 2 {
+				exchange(f, motion.LeftShoulder)
+			}
+		}},
+		{"half of one phone of two", []float64{20, 105}, func(phone, frame int, f *motion.TrackFrame) {
+			if phone == 1 && frame > 25 && frame < 70 {
+				exchange(f, motion.LeftShoulder)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			a := motiontest.NewAthlete(motiontest.Run, stature, 4)
+			film := func() []*motion.Track {
+				return motiontest.Film(a, motiontest.Place(c.bearings, 4.6, 4), seconds, motiontest.Typical, 4)
+			}
+			clean, spoilt := film(), film()
+			for phone, track := range spoilt {
+				for i := range track.Frames {
+					c.spoil(phone, i, &track.Frames[i])
+				}
+			}
+			want, got := judge(a, clean, stature, seconds), judge(a, spoilt, stature, seconds)
+			if want.err != nil || got.err != nil {
+				t.Fatal(want.err, got.err)
+			}
+			if got.mean > want.mean+10 {
+				t.Errorf("mean error %.0f mm with exchanged sides, %.0f mm without", got.mean, want.mean)
+			}
+		})
+	}
+}
+
+func TestAnotherPersonInViewIsIgnored(t *testing.T) {
+	const stature, seconds = 1.6, 2.8
+	a := motiontest.NewAthlete(motiontest.Throw, stature, 4)
+	film := func() []*motion.Track {
+		return motiontest.Film(a, motiontest.Place([]float64{20, 95, 175}, 4.6, 4), seconds, motiontest.Typical, 4)
+	}
+	clean, spoilt := film(), film()
+	for i := 20; i < 64; i++ {
+		// The detector follows somebody at the edge of the picture for a while.
+		for j := range spoilt[0].Frames[i].Points {
+			p := &spoilt[0].Frames[i].Points[j]
+			if p.Confidence > 0 {
+				p.X, p.Y = 40+p.X/6, 60+p.Y/3
+			}
+		}
+	}
+	want, got := judge(a, clean, stature, seconds), judge(a, spoilt, stature, seconds)
+	if want.err != nil || got.err != nil {
+		t.Fatal(want.err, got.err)
+	}
+	// Half of the time only two phones are left, so some loss is normal.
+	if got.mean > want.mean+30 {
+		t.Errorf("mean error %.0f mm with a second person, %.0f mm without", got.mean, want.mean)
+	}
+}

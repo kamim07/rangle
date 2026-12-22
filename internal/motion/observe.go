@@ -27,6 +27,9 @@ type view struct {
 	level      bool
 	clockSigma float64
 	size       [2]float64 // half width and half height in image units
+
+	stretches [2][]stretch // per body half, see sides.go
+	uncertain [2]bool
 }
 
 func newView(t *Track) *view {
@@ -48,6 +51,8 @@ func newView(t *Track) *view {
 		}
 		v.times, v.xy, v.conf = append(v.times, f.Time), append(v.xy, xy), append(v.conf, conf)
 	}
+	v.oneSubject()
+	v.followSides()
 	return v
 }
 

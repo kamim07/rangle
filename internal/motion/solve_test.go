@@ -111,7 +111,11 @@ func attempt(move motiontest.Move, bearings []float64, c motiontest.Conditions, 
 	}
 	stature := 1.35 + 0.05*float64(seed%10)
 	a := motiontest.NewAthlete(move, stature, seed)
-	tracks := motiontest.Film(a, motiontest.Place(bearings, 4.6, seed), seconds, c, seed)
+	return judge(a, motiontest.Film(a, motiontest.Place(bearings, 4.6, seed), seconds, c, seed), stature, seconds)
+}
+
+// judge solves tracks and compares the result with the athlete's true movement.
+func judge(a *motiontest.Athlete, tracks []*motion.Track, stature, seconds float64) outcome {
 	m, report, err := motion.Solve(tracks, motion.Options{Stature: stature})
 	if err != nil {
 		return outcome{report: report, err: err}
@@ -121,6 +125,14 @@ func attempt(move motiontest.Move, bearings []float64, c motiontest.Conditions, 
 	return outcome{mean: mean, p95: p95, report: report, motion: m,
 		knee:  bendError(m, a, start, [2][3]int{{motion.LeftHip, motion.LeftKnee, motion.LeftAnkle}, {motion.RightHip, motion.RightKnee, motion.RightAnkle}}),
 		elbow: bendError(m, a, start, [2][3]int{{motion.LeftShoulder, motion.LeftElbow, motion.LeftWrist}, {motion.RightShoulder, motion.RightElbow, motion.RightWrist}})}
+}
+
+// mixedUp is a typical take in which every detector exchanges left and right
+// about a fifth of the time, as real ones did on public footage.
+func mixedUp() motiontest.Conditions {
+	c := motiontest.Typical
+	c.Exchanged = 0.2
+	return c
 }
 
 func TestAccuracyTable(t *testing.T) {
@@ -137,7 +149,7 @@ func TestAccuracyTable(t *testing.T) {
 		for _, c := range []struct {
 			name string
 			motiontest.Conditions
-		}{{"typical", motiontest.Typical}, {"poor", motiontest.Poor}} {
+		}{{"typical", motiontest.Typical}, {"poor", motiontest.Poor}, {"mixed up", mixedUp()}} {
 			for _, move := range motiontest.Moves {
 				results := make([]outcome, *trials)
 				var wait sync.WaitGroup
