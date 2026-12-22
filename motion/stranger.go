@@ -194,6 +194,7 @@ func (a *adjustment) tall(view int) float64 {
 const (
 	flippedAlready = 0.8  // a reflection that was turned back before fits better than this much when it is taken as such
 	flippedDoubt   = 0.15 // cost per sighting below which nobody has to ask
+	flippedFrames  = 24   // looked at; a rough answer is enough to compare
 	flippedFits    = 0.22 // cost per sighting that is good enough where nothing fits as it was given; other bad takes show 0.31 and more
 )
 
@@ -226,7 +227,7 @@ func flipped(ctx context.Context, found *adjustment, tracks []*Track, origin flo
 	for _, t := range []*Track{turned, &renamed} {
 		views := []*view{newView(tracks[0], origin), newView(t, origin)}
 		views[1].track, views[1].reflection = 1, true
-		p := &placer{ctx: ctx, views: views, busy: busiest(views, times), stature: stature, focal: focal}
+		p := &placer{ctx: ctx, views: views, busy: thin(busiest(views, times), flippedFrames), stature: stature, focal: focal}
 		if a, cost, err := p.atMirror(views); err == nil && cost < limit*sightings(views, a.times) && !a.strange(times) {
 			return true
 		}
