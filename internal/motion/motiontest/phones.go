@@ -48,14 +48,7 @@ func Place(bearings []float64, distance float64, seed uint64) []Phone {
 		s, c := math.Sincos(b * math.Pi / 180)
 		p := vec{d * c, d * s, 0.9 + 0.7*r.Float64()}
 		aim := vec{0.4*r.Float64() - 0.2, 0.4*r.Float64() - 0.2, 0.9 + 0.2*r.Float64()}
-		f := vec{aim[0] - p[0], aim[1] - p[1], aim[2] - p[2]}
-		n := math.Sqrt(f[0]*f[0] + f[1]*f[1] + f[2]*f[2])
-		f = scale(f, 1/n)
-		right := vec{f[1], -f[0], 0}
-		right = scale(right, 1/math.Hypot(right[0], right[1]))
-		down := vec{f[1]*right[2] - f[2]*right[1], f[2]*right[0] - f[0]*right[2], f[0]*right[1] - f[1]*right[0]}
-		m := mat{right[0], right[1], right[2], down[0], down[1], down[2], f[0], f[1], f[2]}
-		m = mul(rz((r.Float64()-0.5)*0.12), m)
+		m := mul(rz((r.Float64()-0.5)*0.12), towards(p, aim))
 		out[i] = Phone{Position: p, rotation: m, Width: 1280, Height: 720,
 			Focal: 1280 * (0.72 + 0.18*r.Float64()), ClockError: (r.Float64() - 0.5) * 0.2, phase: r.Float64()}
 		if i%2 == 1 && i%3 != 0 {
@@ -64,6 +57,25 @@ func Place(bearings []float64, distance float64, seed uint64) []Phone {
 		}
 	}
 	return out
+}
+
+// Raise puts phones at another height above the floor and points them at the
+// middle of the body.
+func Raise(phones []Phone, height float64) {
+	for i := range phones {
+		phones[i].Position[2] = height
+		phones[i].rotation = towards(phones[i].Position, vec{0, 0, 0.95})
+	}
+}
+
+// towards is the orientation of a level phone at p that looks at aim.
+func towards(p, aim vec) mat {
+	f := vec{aim[0] - p[0], aim[1] - p[1], aim[2] - p[2]}
+	f = scale(f, 1/math.Sqrt(f[0]*f[0]+f[1]*f[1]+f[2]*f[2]))
+	right := vec{f[1], -f[0], 0}
+	right = scale(right, 1/math.Hypot(right[0], right[1]))
+	down := vec{f[1]*right[2] - f[2]*right[1], f[2]*right[0] - f[0]*right[2], f[0]*right[1] - f[1]*right[0]}
+	return mat{right[0], right[1], right[2], down[0], down[1], down[2], f[0], f[1], f[2]}
 }
 
 // Film returns what each phone would send for a take of the given length.

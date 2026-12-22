@@ -2,6 +2,7 @@ package motion
 
 import (
 	"math"
+	"slices"
 )
 
 // The joint adjustment refines, at the same time, every phone (rotation,
@@ -19,7 +20,8 @@ const (
 	sightingKnee  = 12.0 // residual, image units, where a sighting starts to lose its vote
 	focalSigma    = 0.10
 	levelSigma    = 2.0 * math.Pi / 180
-	unlevelSigma  = 9.0 * math.Pi / 180
+	unlevelSigma  = 9.0 * math.Pi / 180  // of a phone that could not measure how it stands
+	looseSigma    = 25.0 * math.Pi / 180 // the same if another phone could
 	clockFloor    = 0.004
 	anchorSigma   = 1.0 // metres; keeps unseen joints finite
 )
@@ -116,9 +118,13 @@ func robust(squared, knee float64) (cost, weight float64) {
 
 func (a *adjustment) cameraPrior(c int, cam *camera) (level vec3, sigma, focal, clock, clockSigma float64) {
 	v := a.views[c]
-	sigma = unlevelSigma
-	if v.level {
+	switch {
+	case v.level:
 		sigma = levelSigma
+	case slices.ContainsFunc(a.views, func(v *view) bool { return v.level }):
+		sigma = looseSigma
+	default:
+		sigma = unlevelSigma
 	}
 	return v.up.sub(cam.r.apply(vec3{0, 0, 1})), sigma, math.Log(cam.focal / focalPrior), cam.offset, max(v.clockSigma, clockFloor)
 }

@@ -2,7 +2,9 @@ package motion
 
 import (
 	"context"
+	"errors"
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -134,7 +136,7 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 		return nil, nil, ctx.Err()
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, explain(err, views)
 	}
 	for round := range 4 {
 		a.run(6 + 2*round)
@@ -145,15 +147,35 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	if handedness(solved) < sureHanded {
 		return nil, nil, problem(CodeGeometry, "左右の見分けがつきません。全身が正面または背中から映る位置へ1台を動かしてください")
 	}
-	m, report, err := finish(ctx, used, times, a, options, rate, stature)
+	doubt, err := a.standUp()
+	if err != nil {
+		return nil, nil, err
+	}
+	m, report, err := finish(ctx, used, times, a, options, rate, stature, doubt)
+	if doubt > 0 && err == nil {
+		report.Warnings = append(report.Warnings, noLevel+"。上下は体の姿勢から推定したため、全体が少し傾いていることがあります")
+	}
 	if len(used) == len(views) || ctx.Err() != nil {
-		return m, report, err
+		return m, report, explain(err, views)
 	}
 	if err != nil {
 		return nil, report, problem(CodeFit, "1台の見え方が合わず、残りの端末だけでは足りません。途中で動いたか、別の人を追った可能性があります")
 	}
 	report.Warnings = append(report.Warnings, "1台は、ほかの端末と見え方が合わないため使いませんでした。途中で動いたか、別の人を追った可能性があります")
 	return m, report, nil
+}
+
+const noLevel = "どの端末も傾きを測れていません"
+
+// explain names the likely reason when the phones could not be placed well and
+// none of them knew how it stands: one that does is easier to get than another
+// place for a phone.
+func explain(err error, views []*view) error {
+	var p *Problem
+	if !errors.As(err, &p) || p.Code != CodeGeometry && p.Code != CodeParallax && p.Code != CodeError || slices.ContainsFunc(views, func(v *view) bool { return v.level }) {
+		return err
+	}
+	return problem(p.Code, noLevel+"。1台以上で「モーションと画面の向き」の利用を許可して、撮り直してください")
 }
 
 // placement finds the phones and repairs the views in which the detector had
@@ -642,7 +664,7 @@ func dense(points [][Joints]vec3, seen [][Joints]bool) [][Joints]vec3 {
 
 // finish solves the poses at all times between the phones, whose places are now
 // known, and judges the result.
-func finish(ctx context.Context, views []*view, times []float64, calibrated *adjustment, options Options, rate, stature float64) (*Motion, *Report, error) {
+func finish(ctx context.Context, views []*view, times []float64, calibrated *adjustment, options Options, rate, stature, tilt float64) (*Motion, *Report, error) {
 	cameras := calibrated.cameras
 	r, _ := assemble(views, cameras, everyone(len(views)), times)
 	if r == nil {
@@ -736,8 +758,12 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 		overall := 1 + filledExcess*float64(filled)/float64(measured+filled)
 		if len(cameras) == 2 {
 			overall *= pairInflation
+			if views[0].level != views[1].level {
+				overall *= 1.3 // how one phone is tilted rests on the pictures alone
+			}
 		}
-		report.ErrorMM = math.Round(overall * math.Hypot(math.Hypot(median(errors)*detectorInflation/math.Sqrt(float64(len(cameras)-1)), placement), depth))
+		joints := math.Hypot(math.Hypot(median(errors)*detectorInflation/math.Sqrt(float64(len(cameras)-1)), placement), depth)
+		report.ErrorMM = math.Round(math.Hypot(overall*joints, tilt*reach(poses, states)*1000))
 	}
 	report.CrossCheckMM = math.Round(crossCheck(views, cameras, times))
 	for c := range cameras {
@@ -757,6 +783,26 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 		return nil, report, problem(CodeCoverage, "足が2台以上に映っていないため、床の高さが決まりません。足元まで入るように置いてください")
 	}
 	return m, report, nil
+}
+
+// reach is how far the shown joints are from their common middle on average: a
+// scene that leans moves them by its angle times that.
+func reach(poses [][Joints]vec3, states [][Joints]State) float64 {
+	var middle vec3
+	n, sum := 0.0, 0.0
+	each := func(visit func(p vec3)) {
+		for i := range poses {
+			for j, s := range states[i] {
+				if s != Missing {
+					visit(poses[i][j])
+				}
+			}
+		}
+	}
+	each(func(p vec3) { middle, n = middle.add(p), n+1 })
+	middle = middle.mul(1 / n)
+	each(func(p vec3) { sum += p.distance(middle) })
+	return sum / n
 }
 
 // reported tells which joints at least one phone saw at least once.

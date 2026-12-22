@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -354,11 +355,61 @@ func TestSolveRecoversKnownMovement(t *testing.T) {
 	}
 }
 
+// Phones on high stands or on the floor look at the athlete at up to 18 degrees.
+// Without a gravity sensor they cannot know, and the athlete has to tell.
 func TestSolveWithoutGravitySensor(t *testing.T) {
-	c := motiontest.Typical
-	c.NoGravity = true
-	if o := attempt(motiontest.Run, []float64{20, 95, 175}, c, 1); o.err != nil || o.mean > 90 {
-		t.Errorf("error %v, mean %.0f mm", o.err, o.mean)
+	const stature, seconds = 1.7, 3.2
+	for _, c := range []struct {
+		name     string
+		bearings []float64
+		height   float64
+		knowing  int // phones with the sensor
+		warnings int
+	}{
+		{"two high phones", []float64{20, 105}, 2.2, 0, 1},
+		{"two phones on the floor", []float64{20, 105}, 0.2, 0, 1},
+		{"three high phones", []float64{20, 95, 175}, 2.2, 0, 1},
+		{"one of two high phones knows", []float64{20, 105}, 2.2, 1, 0},
+		{"one of three high phones knows", []float64{20, 95, 175}, 2.2, 1, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			a := motiontest.NewAthlete(motiontest.Throw, stature, 1)
+			phones := motiontest.Place(c.bearings, 4.4, 1)
+			motiontest.Raise(phones, c.height)
+			tracks := motiontest.Film(a, phones, seconds, motiontest.Typical, 1)
+			for i := c.knowing; i < len(tracks); i++ {
+				tracks[i].Up = [3]float64{}
+			}
+			o := judge(a, tracks, stature, seconds)
+			if o.err != nil && c.knowing == 0 && strings.Contains(o.err.Error(), "傾き") {
+				return // says what helps
+			}
+			if o.err != nil {
+				t.Fatal(o.err)
+			}
+			if o.mean > 80 || o.mean > 1.5*o.report.ErrorMM {
+				t.Errorf("mean error %.0f mm, claimed %.0f mm", o.mean, o.report.ErrorMM)
+			}
+			if len(o.report.Warnings) != c.warnings {
+				t.Errorf("warnings %q", o.report.Warnings)
+			}
+		})
+	}
+}
+
+func TestUpsideDownIsRefused(t *testing.T) {
+	a := motiontest.NewAthlete(motiontest.Throw, 1.7, 2)
+	tracks := motiontest.Film(a, motiontest.Place([]float64{20, 95, 175}, 4.6, 2), 3.2, motiontest.Typical, 2)
+	for _, track := range tracks {
+		for k := range track.Up {
+			track.Up[k] = -track.Up[k] // some systems report the pull, others the push
+		}
+	}
+	_, _, err := motion.Solve(tracks, motion.Options{Stature: 1.7})
+	var p *motion.Problem
+	if !errors.As(err, &p) || p.Code != motion.CodeGeometry {
+		t.Errorf("an athlete who hangs from the ceiling: %v", err)
 	}
 }
 
