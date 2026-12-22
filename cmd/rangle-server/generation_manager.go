@@ -17,7 +17,7 @@ func newGenerationManager(cfg config, logger *slog.Logger) (app *application, er
 	if cfg.GenerationManagerURL != "" || cfg.GenerationFile == "" || cfg.CatalogFile == "" ||
 		cfg.Web.UIRoot != "" || cfg.Web.SceneDir != "" || cfg.Web.SceneID != "" ||
 		cfg.FirestoreProject != "" || cfg.CommunityStore != nil || cfg.CommunityMemory ||
-		cfg.LiveIndex != "" || cfg.LiveAssetsRoot != "" || cfg.AssetRoot != "" || cfg.AssetOrigin != "" {
+		cfg.LiveIndex != "" || cfg.LiveAssetsRoot != "" || cfg.AssetRoot != "" || cfg.AssetOrigin != "" || cfg.Motion || cfg.MotionDemo {
 		return nil, fmt.Errorf("generation manager requires only a catalog, isolated generation config and manager identity options")
 	}
 	app = &application{}

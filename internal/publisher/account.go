@@ -85,6 +85,9 @@ const (
 	CancelGeneration Permission = "generation.jobs.cancel"
 	PublishClip      Permission = "clips.publish"
 	WithdrawClip     Permission = "clips.withdraw"
+	RecordMotion     Permission = "motion.takes.record"
+	ShareMotion      Permission = "motion.takes.share"
+	DeleteMotion     Permission = "motion.takes.delete"
 	ManageStaff      Permission = "staff.manage"
 	RequestDeletion  Permission = "account.deletion.request"
 )
@@ -104,7 +107,8 @@ func (a Account) Allows(actor StaffPrincipal, staff StaffAccount, permission Per
 // the caller or replacing account/staff lifecycle checks.
 func (role Role) Allows(permission Permission) bool {
 	switch permission {
-	case ReadPresets, CreateGeneration, ReadGeneration, CancelGeneration, PublishClip, WithdrawClip:
+	case ReadPresets, CreateGeneration, ReadGeneration, CancelGeneration, PublishClip, WithdrawClip,
+		RecordMotion, ShareMotion, DeleteMotion:
 		return role == Administrator || role == Editor
 	case ManageStaff, RequestDeletion:
 		return role == Administrator

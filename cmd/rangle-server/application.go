@@ -21,6 +21,7 @@ import (
 	"github.com/Hosi121/rangle/internal/livesource"
 	"github.com/Hosi121/rangle/internal/privatepreview"
 	"github.com/Hosi121/rangle/internal/publisher"
+	"github.com/Hosi121/rangle/internal/takes"
 )
 
 type config struct {
@@ -45,6 +46,9 @@ type config struct {
 	LiveAssetsRoot          string
 	PrivateSceneRoot        string
 	ServingRevision         string
+	Motion                  bool
+	MotionDemo              bool
+	TakeStore               takes.Store
 }
 
 type application struct {
@@ -92,6 +96,9 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 	}
 	if cfg.GenerationFile != "" && (cfg.FirestoreProject == "" || !cfg.SecureCookies || cfg.CatalogFile == "") {
 		return nil, fmt.Errorf("generation requires persistent accounts, secure cookies and a catalog")
+	}
+	if err := checkMotion(cfg); err != nil {
+		return nil, err
 	}
 	var clips *catalog.Catalog
 	if cfg.CatalogFile != "" {
@@ -191,6 +198,10 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 	})
 	for _, pattern := range []string{"/api/v1/auth/", "/api/v1/publisher-auth/", "/api/v1/operations/publishers", "/api/v1/operations/publishers/", "/api/v1/publishers/", "/api/v1/me/cheered-clips", "/api/v1/me/subscriptions", "/api/v1/clips/{clip}/engagement", "/api/v1/clips/{clip}/cheers", "/api/v1/clips/{clip}/likes", "/api/v1/clips/{clip}/comments", "/api/v1/clips/{clip}/comments/{comment}"} {
 		mux.Handle(pattern, interactions)
+	}
+	motionTakes, err := mountMotion(mux, app, cfg, store, interactions, logger)
+	if err != nil {
+		return app, err
 	}
 	privateScenes, err = privatepreview.New(privatepreview.Config{Directory: cfg.PrivateSceneRoot, Logger: logger,
 		Authorize: func(r *http.Request) error {
@@ -347,7 +358,7 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 			return app, err
 		}
 		mux.Handle("/api/v1/operations/publishers/{account}/generation/", grants)
-		mux.Handle("/api/v1/operations/publishers/{account}/deletion", publisherDeletionHandler(store, generationRemote, adminOwner, logger))
+		mux.Handle("/api/v1/operations/publishers/{account}/deletion", publisherDeletionHandler(store, withTakesCleanup(generationRemote, motionTakes), adminOwner, logger))
 		mux.Handle("/api/v1/clips/{clip}", jobs.ClipHandler(api))
 	}
 	if generationService != nil {
@@ -378,7 +389,7 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 			return app, err
 		}
 		mux.Handle("/api/v1/operations/publishers/{account}/generation/", grants)
-		mux.Handle("/api/v1/operations/publishers/{account}/deletion", publisherDeletionHandler(store, generationService, adminOwner, logger))
+		mux.Handle("/api/v1/operations/publishers/{account}/deletion", publisherDeletionHandler(store, withTakesCleanup(generationService, motionTakes), adminOwner, logger))
 		mux.Handle("/api/v1/clips/{clip}", jobs.ClipHandler(api))
 	}
 	mux.Handle("/api/", api)

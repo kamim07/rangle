@@ -45,6 +45,8 @@ func main() {
 	liveIndex := flag.String("live-index", os.Getenv("RANGLE_LIVE_INDEX"), "optional local live index or gs://bucket/live/index.json")
 	liveAssetsRoot := flag.String("live-assets-root", "", "optional local live-assets directory; production media uses the CDN")
 	privateSceneRoot := flag.String("private-scene-root", "/mnt/catalog/private-scenes", "administrator-only scene snapshots directory; empty disables assets")
+	motionReplay := flag.Bool("motion", false, "record movements with phones and share them by personal links; requires an account store and a single instance")
+	motionDemo := flag.Bool("motion-demo", false, "try the motion replay alone on this computer, without login and in memory only; requires a loopback listener")
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
@@ -73,6 +75,8 @@ func main() {
 		LiveAssetsRoot:          *liveAssetsRoot,
 		PrivateSceneRoot:        *privateSceneRoot,
 		ServingRevision:         os.Getenv("K_REVISION"),
+		Motion:                  *motionReplay,
+		MotionDemo:              *motionDemo,
 	}
 
 	if err := run(ctx, *address, cfg, logger); err != nil {
@@ -89,6 +93,9 @@ func run(ctx context.Context, address string, cfg config, logger *slog.Logger) (
 	}
 	if !ip.IsLoopback() && (cfg.CommunityMemory || !cfg.SecureCookies && (cfg.CommunityStore != nil || cfg.FirestoreProject != "")) {
 		return fmt.Errorf("ephemeral community storage and insecure cookies require a loopback listener")
+	}
+	if !ip.IsLoopback() && cfg.MotionDemo {
+		return fmt.Errorf("the motion demo needs no login and requires a loopback listener")
 	}
 
 	handler, err := newApplication(cfg, logger)
@@ -109,7 +116,7 @@ func run(ctx context.Context, address string, cfg config, logger *slog.Logger) (
 		ReadHeaderTimeout: 5 * time.Second,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
-	logger.Info("server started", "scene_id", cfg.Web.SceneID, "clip_count", handler.clipCount, "api_max_active_requests", serverlimit.MaxConcurrentAPIRequests, "api_queue_capacity", 0, "live_enabled", cfg.LiveIndex != "")
+	logger.Info("server started", "scene_id", cfg.Web.SceneID, "clip_count", handler.clipCount, "api_max_active_requests", serverlimit.MaxConcurrentAPIRequests, "api_queue_capacity", 0, "live_enabled", cfg.LiveIndex != "", "motion_enabled", cfg.Motion || cfg.MotionDemo)
 
 	serveError := make(chan error, 1)
 	go func() { serveError <- server.Serve(listener) }()
