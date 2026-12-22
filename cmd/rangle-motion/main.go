@@ -1,5 +1,6 @@
 // rangle-motion rebuilds a movement from joint tracks, inspects the two binary
-// formats and converts a movement for other tools. It works offline.
+// formats, converts a movement for other tools, and offers the solver to other
+// applications over HTTP. It never connects to anything by itself.
 package main
 
 import (
@@ -20,11 +21,12 @@ import (
 const usage = `usage:
   rangle-motion solve [-stature metres] [-standard] [-rate fps] -o movement.rgm track.rgk track.rgk [track.rgk ...]
   rangle-motion inspect file.rgm|file.rgk ...
-  rangle-motion export -format csv|trc|bvh|glb|json movement.rgm > out`
+  rangle-motion export -format csv|trc|bvh|glb|json movement.rgm > out
+  rangle-motion serve [-listen 127.0.0.1:8095] [-parallel n]`
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "rangle-motion")
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	if err := run(os.Args[1:], os.Stdout, logger); err != nil {
 		var refusal *motion.Problem
 		if errors.As(err, &refusal) {
 			logger.Error("movement could not be rebuilt", "code", refusal.Code, "message", refusal.Message)
@@ -35,7 +37,7 @@ func main() {
 	}
 }
 
-func run(args []string, out io.Writer) error {
+func run(args []string, out io.Writer, logger *slog.Logger) error {
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -46,6 +48,8 @@ func run(args []string, out io.Writer) error {
 		return inspect(args[1:], out)
 	case "export":
 		return convert(args[1:], out)
+	case "serve":
+		return serve(args[1:], logger)
 	}
 	return errors.New(usage)
 }
