@@ -39,7 +39,7 @@ func (a *adjustment) stance() (vec3, bool) {
 // far up may still be off, in radians: zero when a phone knows.
 func (a *adjustment) standUp() (doubt float64, err error) {
 	up, ok := a.stance()
-	if ok && up[2] < 0 {
+	if ok && up[2] < -0.5 { // more than somebody who lies on the floor
 		return 0, problem(CodeGeometry, "上下が逆に見えます。逆さの姿勢だけの記録は扱えません。体を起こした動きを入れて撮ってください")
 	}
 	for _, v := range a.views {

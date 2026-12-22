@@ -69,8 +69,7 @@ const (
 	detectorInflation  = 2.2 // shared between the phones that could contradict each other
 	placementInflation = 3.0
 	depthInflation     = 1.4
-	pairInflation      = 1.2 // two phones cannot contradict each other in depth
-	filledExcess       = 4.0 // a joint that was filled in is five times as far off as a measured one
+	filledExcess       = 3.0 // a joint that was filled in is four times as far off as a measured one
 )
 
 // Solve turns joint tracks of one person into a motion. It fails with a
@@ -756,11 +755,8 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 		sin := math.Sin(r.parallax * math.Pi / 180)
 		depth := sigma * calibrated.pixelSize() * depthInflation / (sin * sin)
 		overall := 1 + filledExcess*float64(filled)/float64(measured+filled)
-		if len(cameras) == 2 {
-			overall *= pairInflation
-			if views[0].level != views[1].level {
-				overall *= 1.3 // how one phone is tilted rests on the pictures alone
-			}
+		if len(cameras) == 2 && views[0].level != views[1].level {
+			overall *= 1.5 // how one phone is tilted rests on the pictures alone
 		}
 		joints := math.Hypot(math.Hypot(median(errors)*detectorInflation/math.Sqrt(float64(len(cameras)-1)), placement), depth)
 		report.ErrorMM = math.Round(math.Hypot(overall*joints, tilt*reach(poses, states)*1000))

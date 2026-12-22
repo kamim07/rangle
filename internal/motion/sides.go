@@ -22,7 +22,7 @@ var halves = [2][][2]int{
 
 const (
 	sideKnee     = 60.0 // image units; a single joint cannot argue louder than this
-	sideChange   = 4.5  // image units; an exchange needs at least this much evidence
+	sideChange   = 4.5  // image units at 30 pictures a second; an exchange needs at least this much evidence
 	sidePrior    = 0.02 // image units per frame; prefers the labels as they came
 	sideTogether = 0.25 // image units per frame; arms and legs are mostly exchanged together
 	sideCertain  = 8.0  // image units; below this an exchange may go unnoticed. Less than two
@@ -192,8 +192,10 @@ func (v *view) followSides() {
 		if k > 1 {
 			b = frames[k-2]
 		}
-		if v.times[at]-v.times[a] <= maxFrameHole {
-			change[k] = sideChange
+		if step := v.times[at] - v.times[a]; step <= maxFrameHole {
+			// Where a limb goes is guessed from its speed. How far that is off
+			// grows with the square of the time between two pictures.
+			change[k] = sideChange * max(1, step*step*900)
 		}
 		for half := range halves {
 			for b1 := range 2 {
