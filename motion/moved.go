@@ -14,7 +14,7 @@ const (
 	movedRest = 0.6 // seconds before and after that moment, at least
 )
 
-var errMoved = problem(CodeFit, "記録の途中で端末が動きました。固定してから、撮り直してください")
+var errMoved = problem("phone_moved")
 
 // step returns the largest such change of any phone, in image units.
 func (a *adjustment) step() float64 {

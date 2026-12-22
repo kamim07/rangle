@@ -290,7 +290,7 @@ type pair struct {
 
 // errSameView is final: with left and right exchanged in one of two equal
 // pictures, a wrong place for its phone would fit.
-var errSameView = problem(CodeParallax, "カメラ同士の角度が小さすぎます。1台を真横の位置へ動かしてください")
+var errSameView = problem("same_view")
 
 // maxRigs is how many different placements are refined and compared.
 const maxRigs = 3
@@ -377,9 +377,9 @@ func firstRigs(ctx context.Context, views []*view, times []float64, search func(
 	case flat:
 		return nil, errSameView
 	case mirrored:
-		return nil, problem(CodeGeometry, noSides)
+		return nil, problem("no_sides")
 	}
-	return nil, problem(CodeGeometry, "カメラの位置関係を求められません。全身が2台以上に映っているか確認してください")
+	return nil, problem("no_places")
 }
 
 // differentHeadings compares the turns between phones, which do not depend on

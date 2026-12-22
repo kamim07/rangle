@@ -1,0 +1,103 @@
+{
+  "clocks_apart": {
+    "code": "too_little_overlap",
+    "ja": "端末の時計のずれが大きすぎます。通信の安定した場所で、つなぎ直してください",
+    "en": "The clocks of the phones are too far apart. Connect them again where the network is stable."
+  },
+  "few_cameras": {
+    "code": "too_few_cameras",
+    "ja": "カメラが2台以上必要です",
+    "en": "At least two cameras are needed."
+  },
+  "large_error": {
+    "code": "error_too_large",
+    "ja": "位置の誤差が大きすぎます。カメラの角度を広げるか、近づけてください",
+    "en": "The places of the joints are too uncertain. Move the cameras further apart around the person, or closer."
+  },
+  "leveled_by_body": {
+    "ja": "どの端末も傾きを測れていません。上下は体の姿勢から推定したため、全体が少し傾いていることがあります",
+    "en": "No phone could measure how it is tilted. Up was guessed from the body, so everything may lean a little."
+  },
+  "little_measured": {
+    "code": "body_not_covered",
+    "ja": "2台以上で測れた関節が少なすぎます。全身が入る位置まで下がってください",
+    "en": "Too few joints were seen by two cameras. Step back until the whole body fits."
+  },
+  "many_cameras": {
+    "code": "too_few_cameras",
+    "ja": "カメラは6台までです",
+    "en": "No more than six cameras can be used."
+  },
+  "narrow_angle": {
+    "ja": "カメラ同士の角度が小さく、奥行きの精度が下がっています",
+    "en": "The cameras stand close together, so depth is less accurate."
+  },
+  "no_feet": {
+    "code": "body_not_covered",
+    "ja": "足が2台以上に映っていないため、床の高さが決まりません。足元まで入るように置いてください",
+    "en": "Fewer than two cameras saw the feet, so the floor is unknown. Place them so that they see the feet."
+  },
+  "no_level": {
+    "code": "error_too_large",
+    "ja": "どの端末も傾きを測れていません。1台以上で「モーションと画面の向き」の利用を許可して、撮り直してください",
+    "en": "No phone could measure how it is tilted. Allow access to motion and orientation on at least one and record again."
+  },
+  "no_places": {
+    "code": "geometry_not_found",
+    "ja": "カメラの位置関係を求められません。全身が2台以上に映っているか確認してください",
+    "en": "It is not possible to tell where the cameras stand. Check that at least two of them see the whole body."
+  },
+  "no_sides": {
+    "code": "geometry_not_found",
+    "ja": "左右の見分けがつきません。別の人を追っている端末がなければ、全身が正面か背中から映る位置へ1台を動かしてください",
+    "en": "Left and right cannot be told apart. If no phone followed somebody else, move one to where it sees the whole body from the front or the back."
+  },
+  "one_left_out": {
+    "ja": "1台は、ほかの端末と見え方が合わないため使いませんでした。途中で動いたか、別の人を追った可能性があります",
+    "en": "One phone did not fit the others and was not used. It may have been moved or have followed somebody else."
+  },
+  "one_odd_rest_short": {
+    "code": "views_disagree",
+    "ja": "1台の見え方が合わず、残りの端末だけでは足りません。途中で動いたか、別の人を追った可能性があります",
+    "en": "One phone does not fit, and the others are not enough. It may have been moved or have followed somebody else."
+  },
+  "phone_moved": {
+    "code": "views_disagree",
+    "ja": "記録の途中で端末が動きました。固定してから、撮り直してください",
+    "en": "A phone was moved during the recording. Fix it in place and record again."
+  },
+  "rarely_whole": {
+    "code": "body_not_covered",
+    "ja": "全身が2台以上に映っている時間が足りません",
+    "en": "At least two cameras have to see the whole body for longer."
+  },
+  "same_view": {
+    "code": "cameras_too_close",
+    "ja": "カメラ同士の角度が小さすぎます。1台を真横の位置へ動かしてください",
+    "en": "The cameras see the person from almost the same side. Move one of them a quarter of the way around."
+  },
+  "short_overlap": {
+    "code": "too_little_overlap",
+    "ja": "同時に撮れている時間が1秒未満です。全台を同時に動かしてください",
+    "en": "The phones recorded together for less than a second. Let all of them record at the same time."
+  },
+  "size_unknown": {
+    "ja": "身長が未入力のため、大きさは目安です",
+    "en": "The height was not given, so the size is only a guess."
+  },
+  "two_shapes": {
+    "code": "cameras_too_close",
+    "ja": "この配置では形を1つに決められません。1台を真横の位置へ動かしてください",
+    "en": "From these places the movement cannot be told apart from another one. Move one camera a quarter of the way around."
+  },
+  "upside_down": {
+    "code": "geometry_not_found",
+    "ja": "上下が逆に見えます。逆さの姿勢だけの記録は扱えません。体を起こした動きを入れて撮ってください",
+    "en": "The person seems to be upside down all the time. Record a movement that is upright at least in part."
+  },
+  "views_differ": {
+    "code": "views_disagree",
+    "ja": "カメラ同士の見え方が一致しません。途中で端末が動いたか、別の人を追っています",
+    "en": "The cameras do not agree. One was moved during the recording or followed somebody else."
+  }
+}

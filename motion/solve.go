@@ -38,6 +38,7 @@ type Report struct {
 	ParallaxDegrees float64  `json:"parallax_degrees"`
 	SizeKnown       bool     `json:"size_known"`
 	Warnings        []string `json:"warnings"`
+	Notes           []string `json:"notes"` // the keys of Warnings in Reasons
 }
 
 type CameraReport struct {
@@ -84,10 +85,10 @@ func Solve(tracks []*Track, options Options) (*Motion, *Report, error) {
 // of a second after ctx has ended and returns the error of ctx.
 func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motion, *Report, error) {
 	if len(tracks) < 2 {
-		return nil, nil, problem(CodeCameras, "カメラが2台以上必要です")
+		return nil, nil, problem("few_cameras")
 	}
 	if len(tracks) > 6 {
-		return nil, nil, problem(CodeCameras, "カメラは6台までです")
+		return nil, nil, problem("many_cameras")
 	}
 	rate := options.FrameRate
 	if rate == 0 {
@@ -111,13 +112,13 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	from, to := math.Inf(-1), math.Inf(1)
 	for i, t := range tracks {
 		if t.ClockSigma > maxClockSigma {
-			return nil, nil, problem(CodeOverlap, "端末の時計のずれが大きすぎます。通信の安定した場所で、つなぎ直してください")
+			return nil, nil, problem("clocks_apart")
 		}
 		v := newView(t, origin)
 		views[i], from, to = v, max(from, v.times[0]), min(to, v.times[len(v.times)-1])
 	}
 	if to-from < minSeconds {
-		return nil, nil, problem(CodeOverlap, "同時に撮れている時間が1秒未満です。全台を同時に動かしてください")
+		return nil, nil, problem("short_overlap")
 	}
 	// Keep a margin for the clock corrections still to be found.
 	margin := 0.0
@@ -152,7 +153,7 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	a.run(12)
 	solved := &rig{cameras: a.cameras, points: a.points, seen: a.sharedJoints()}
 	if handedness(solved) < sureHanded {
-		return nil, nil, problem(CodeGeometry, noSides)
+		return nil, nil, problem("no_sides")
 	}
 	if a.tooAlike() {
 		return nil, nil, errSameView
@@ -163,21 +164,17 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	}
 	m, report, err := finish(ctx, used, times, a, options, rate, stature, doubt)
 	if doubt != (leaning{}) && err == nil {
-		report.Warnings = append(report.Warnings, noLevel+"。上下は体の姿勢から推定したため、全体が少し傾いていることがあります")
+		report.note("leveled_by_body")
 	}
 	if len(used) == len(views) || ctx.Err() != nil {
 		return m, report, explain(err, views)
 	}
 	if err != nil {
-		return nil, report, problem(CodeFit, "1台の見え方が合わず、残りの端末だけでは足りません。途中で動いたか、別の人を追った可能性があります")
+		return nil, report, problem("one_odd_rest_short")
 	}
-	report.Warnings = append(report.Warnings, "1台は、ほかの端末と見え方が合わないため使いませんでした。途中で動いたか、別の人を追った可能性があります")
+	report.note("one_left_out")
 	return m, report, nil
 }
-
-const noSides = "左右の見分けがつきません。別の人を追っている端末がなければ、全身が正面か背中から映る位置へ1台を動かしてください"
-
-const noLevel = "どの端末も傾きを測れていません"
 
 // explain names the likely reason when the phones could not be placed well and
 // none of them knew how it stands: one that does is easier to get than another
@@ -187,7 +184,9 @@ func explain(err error, views []*view) error {
 	if !errors.As(err, &p) || p.Code != CodeGeometry && p.Code != CodeParallax && p.Code != CodeError || slices.ContainsFunc(views, func(v *view) bool { return v.level }) {
 		return err
 	}
-	return problem(p.Code, noLevel+"。1台以上で「モーションと画面の向き」の利用を許可して、撮り直してください")
+	unlevel := problem("no_level")
+	unlevel.Code = p.Code
+	return unlevel
 }
 
 // placement finds the phones and repairs the views in which the detector had
@@ -262,7 +261,7 @@ func (p *placer) place() (*adjustment, float64, error) {
 		return p.best, p.cost, p.err
 	}
 	if p.otherCost < ambiguousSides*p.cost && (p.other == nil || figureGap(p.best.points, p.other.points) > ambiguousGap) {
-		return nil, 0, problem(CodeGeometry, noSides)
+		return nil, 0, problem("no_sides")
 	}
 	p.turn(p.answer)
 	best, cost := p.settle(p.best, p.cost, len(p.suspects) > 0)
@@ -501,7 +500,7 @@ func bestPlacement(ctx context.Context, views []*view, starts []*rig, times []fl
 		}
 	}
 	if best == nil {
-		return nil, bestCost, problem(CodeGeometry, "カメラの位置関係を求められません。全身が2台以上に映っているか確認してください")
+		return nil, bestCost, problem("no_places")
 	}
 	rivals := func() bool {
 		return second != nil && secondCost < bestCost*ambiguousCost && figureGap(best.points, second.points) > ambiguousGap
@@ -519,7 +518,7 @@ func bestPlacement(ctx context.Context, views []*view, starts []*rig, times []fl
 		}
 	}
 	if rivals() {
-		return nil, bestCost, problem(CodeParallax, "この配置では形を1つに決められません。1台を真横の位置へ動かしてください")
+		return nil, bestCost, problem("two_shapes")
 	}
 	return best, bestCost, nil
 }
@@ -704,7 +703,7 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 	cameras := calibrated.cameras
 	r, _ := assemble(views, cameras, everyone(len(views)), times)
 	if r == nil {
-		return nil, nil, problem(CodeCoverage, "全身が2台以上に映っている時間が足りません")
+		return nil, nil, problem("rarely_whole")
 	}
 	points := dense(r.points, r.seen)
 	fits, support := make([][]float64, len(cameras)), make([][Joints]int, 0, len(times))
@@ -736,7 +735,7 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 		support = append(support, s...)
 	}
 
-	report := &Report{Seconds: float64(len(times)-1) / rate, SizeKnown: options.Stature != 0, ParallaxDegrees: math.Round(r.parallax), Warnings: []string{}}
+	report := &Report{Seconds: float64(len(times)-1) / rate, SizeKnown: options.Stature != 0, ParallaxDegrees: math.Round(r.parallax), Warnings: []string{}, Notes: []string{}}
 	noise := 0.0
 	for c := range cameras {
 		noise = max(noise, median(append([]float64(nil), fits[c]...)))
@@ -817,7 +816,7 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 		return nil, report, err
 	}
 	if m == nil {
-		return nil, report, problem(CodeCoverage, "足が2台以上に映っていないため、床の高さが決まりません。足元まで入るように置いてください")
+		return nil, report, problem("no_feet")
 	}
 	return m, report, nil
 }
@@ -1009,20 +1008,20 @@ const soleHeight = 0.02
 func accept(r *Report, fits [][]float64, covered int) error {
 	for c := range r.Cameras {
 		if len(fits[c]) == 0 || !(r.Cameras[c].FitPixels <= maxFit) {
-			return problem(CodeFit, "カメラ同士の見え方が一致しません。途中で端末が動いたか、別の人を追っています")
+			return problem("views_differ")
 		}
 	}
 	if covered < minMeasured {
-		return problem(CodeCoverage, "2台以上で測れた関節が少なすぎます。全身が入る位置まで下がってください")
+		return problem("little_measured")
 	}
 	if r.ErrorMM > maxErrorMM {
-		return problem(CodeError, "位置の誤差が大きすぎます。カメラの角度を広げるか、近づけてください")
+		return problem("large_error")
 	}
 	if r.ParallaxDegrees < 45 {
-		r.Warnings = append(r.Warnings, "カメラ同士の角度が小さく、奥行きの精度が下がっています")
+		r.note("narrow_angle")
 	}
 	if !r.SizeKnown {
-		r.Warnings = append(r.Warnings, "身長が未入力のため、大きさは目安です")
+		r.note("size_unknown")
 	}
 	return nil
 }
