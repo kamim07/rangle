@@ -12,6 +12,10 @@ import { MotionPlayer } from './motion-player.js';
  * never shows a movement that was not asked for last. It stays as it is when it is
  * moved to another place in the page.
  *
+ * It is as wide as the place it stands in. Where the content decides, as in a row or a
+ * centred column, it behaves like a picture of 480 px. The style of the page overrides
+ * width and height; an aspect-ratio needs height:auto.
+ *
  * Attributes: src, paused, compact. Events: "ready", "time" and "joint" with the
  * details documented in MotionPlayer, and "error".
  */

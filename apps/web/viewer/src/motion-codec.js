@@ -1,5 +1,5 @@
 /**
- * Joint-only motion files. This is the browser twin of internal/motion: the
+ * Joint-only motion files. This is the browser twin of motion: the
  * layouts are documented in track.go, motion.go and compact.go, and
  * testdata/motion holds files that both sides must read identically.
  *

@@ -8,7 +8,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>rangle — 動きの再生</title>
   <style>
-    :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101010;color:#f0f2ed;line-height:1.6;word-break:auto-phrase}
+    :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101010;color:#f0f2ed;line-height:1.6;word-break:auto-phrase;overflow-anchor:none}
     *{box-sizing:border-box}[hidden]{display:none!important}
     body{margin:0;height:100vh;height:100dvh;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr)}
     header{display:flex;gap:4px 16px;align-items:baseline;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid #2c2622}
@@ -24,15 +24,15 @@
     button{cursor:pointer}button.main{background:#ff6500;border-color:#ff6500;color:#101010;font-weight:600}button:disabled{opacity:.5;cursor:default}
     :is(button,select,textarea,a,summary):focus-visible{outline:2px solid #ff6500;outline-offset:2px}
     textarea{width:100%;min-height:76px;resize:vertical}form{display:grid;gap:8px;margin-top:14px}label{display:grid;gap:4px;font-size:14px}
-    dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:14px}dt{color:#c7c0ba}dd{margin:0;overflow-wrap:anywhere}
+    dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:14px}dt{color:#c7c0ba}dd{margin:0}p,dd{overflow-wrap:anywhere}
     a{color:inherit}#problem{display:grid;grid-template:none;place-content:center;text-align:center;padding:24px}
     #late{padding:0 16px;animation:late 4s step-end}@keyframes late{from{visibility:hidden}}
     /* A long name takes two lines on small screens; all of it is under the notes. */
     @media (max-width:820px),(max-height:500px){h1{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}}
-    /* A phone held sideways: the figure gets the whole height, the name goes above the notes. */
+    /* A phone held sideways: the figure stands still and gets the whole height. The name scrolls with the notes; an open keyboard leaves no room for it. */
     @media (max-height:500px) and (min-width:560px){
-      .open{grid-template:auto minmax(0,1fr)/minmax(0,1fr) min(340px,42%)}.open #main{display:contents}
-      .open header{grid-area:1/2;border-left:1px solid #2c2622}.open #player{grid-area:1/1/3/2}.open aside{grid-area:2/2}
+      .open{--w:min(340px,42%);display:block;height:auto;padding-left:calc(100% - var(--w))}.open #main{display:block}
+      .open #player{position:fixed;inset:0 var(--w) 0 0;border-right:1px solid #2c2622}.open aside{border:0;overflow:visible}
     }
     /* A narrow page: the notes come below the figure. */
     :root{--h:1vh}@supports (height:1svh){:root{--h:1svh}}
@@ -42,7 +42,7 @@
     }
     /* The figure stays at the top and gets smaller while the notes are read, and also above an open keyboard. */
     @media (max-width:820px) and (min-height:500.1px),(max-width:559.9px) and (min-height:270px){
-      :root{--small:clamp(150px,38*var(--h),290px);scroll-padding-top:calc(var(--small) + 10px);overflow-anchor:none}
+      :root{--small:clamp(150px,38*var(--h),290px);scroll-padding-top:calc(var(--small) + 10px)}
       #player{--large:max(260px,min(68*var(--h),100*var(--h) - var(--head,60px)));--now:clamp(var(--small),var(--large) - var(--gone,0px),var(--large));position:sticky;top:0;z-index:1;height:var(--now);margin-bottom:calc(var(--large) - var(--now))}
     }
   </style>
@@ -56,7 +56,7 @@
         <h2 id="notes-title">助言</h2>
         <ol id="list"></ol>
         <p id="empty" class="quiet">まだありません。</p>
-        <form id="form">
+        <form id="form" autocomplete="off">
           <label>場所<select id="joint"></select></label>
           <label><span id="when">時刻 0.00秒 への助言</span><textarea id="text" maxlength="300" required></textarea></label>
           <button id="send" class="main">書き込む</button>

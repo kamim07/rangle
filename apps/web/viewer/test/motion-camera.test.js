@@ -50,3 +50,15 @@ test('a vertical swipe that the page takes over does not move the figure, a side
     assert.notEqual(other.look()[1], start[1]);
   }
 });
+
+test('a view that is wanted at once is there before the next picture, any other one glides', () => {
+  const { made } = camera(false), at = azimuth => Math.abs(made.azimuth - azimuth) < 1e-9;
+  made.goTo({ azimuth: 1, height: 0.3 }, true);
+  assert.ok(at(1));
+  assert.equal(made.step(0), false, 'nothing is left to be done');
+  made.goTo({ azimuth: 2, height: 0.3 }, false);
+  assert.ok(at(1));
+  assert.equal(made.step(0), true);
+  made.step(9999);
+  assert.ok(at(2));
+});

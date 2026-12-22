@@ -86,6 +86,8 @@ export class OrbitCamera {
     const turn = ((azimuth - this.azimuth + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
     const from = [this.azimuth, this.height, this.zoomed, ...this.shift], to = [this.azimuth + turn, height, zoomed, 0, 0, 0];
     this.glide = { from, to, start: null, time: instant ? 0 : 450 };
+    // At once means before the next picture is drawn, whoever draws it.
+    if (instant) this.step(0);
     this.onChange();
   }
   /** Advances a running transition; true while it runs. */

@@ -16,9 +16,9 @@ const TRAILS = [[J.leftHand, COLOURS.left, J.leftWrist], [J.rightHand, COLOURS.r
 const BLIND = 'この端末では立体表示を使えません。ブラウザを更新するか、別の端末で開いてください。', LOST = '図を表示できなくなりました。';
 
 const STYLE = `
-:host{display:block;position:relative;container-type:size;height:min(480px,90vh);min-height:220px;overflow:hidden;color:#f0f2ed;background:#101010;font:14px/1.5 system-ui,sans-serif}
-*{box-sizing:border-box}.all{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1fr)}
-.stage{position:relative}.pane,canvas{position:absolute;inset:0;width:100%;height:100%}.pane{cursor:grab}.pane:active{cursor:grabbing}
+:host{display:block;position:relative;contain:layout;height:min(480px,90vh);min-height:220px;min-width:max(90px,min(200px,20%));max-width:100%;overflow:hidden;color:#f0f2ed;background:#101010;font:14px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}.all{position:absolute;inset:0;container-type:size;display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1fr)}
+.stage{position:relative}.width{display:block;width:480px;max-width:100%;height:0;visibility:hidden}.pane,.pane canvas{position:absolute;inset:0;width:100%;height:100%}.pane{cursor:grab}.pane:active{cursor:grabbing}
 button,select{font:inherit;color:inherit;background:#25201d;border:1px solid #7a716a;border-radius:8px;min-height:40px;padding:6px 12px;cursor:pointer;white-space:nowrap}
 button[aria-pressed=true]{background:#ff6500;border-color:#ff6500;color:#101010}:is(button,select,input,canvas):focus-visible{outline:2px solid #ff6500;outline-offset:2px}canvas:focus-visible{outline-offset:-3px}
 .views{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}.views button{pointer-events:auto}.views button[aria-pressed=false]{background:#25201dcc}
@@ -108,7 +108,10 @@ export class MotionPlayer extends Playback {
     this.all = make('div', { className: 'all empty' }, this.stage = make('div', { className: 'stage' }, this.pane, group, this.legend, this.spot),
       make('div', { className: 'bar' }, make('div', { className: 'track' }, this.slider, this.marks),
         make('div', { className: 'row' }, this.playButton, button('◀', '1コマ戻る', () => this.step(-1)), button('▶', '1コマ進む', () => this.step(1)), speed, trail, this.clock)));
-    this.root.replaceChildren(this.all);
+    // Rows, centred columns, tables and dialogs of a host page ask how wide the element wants to be. Everything in it
+    // fills the space there is and has no answer, so it would be 0 px wide. This canvas answers like a picture:
+    // 480 px, and less where there is less. It takes no context.
+    this.root.replaceChildren(this.all, make('canvas', { className: 'width' }));
     try {
       const sheet = new CSSStyleSheet();
       sheet.replaceSync(STYLE);
@@ -142,6 +145,7 @@ export class MotionPlayer extends Playback {
   renew() {
     const focused = this.canvas && this.root.activeElement === this.canvas;
     this.canvas = make('canvas', { tabIndex: 0 });
+    this.drawn = false;
     this.canvas.setAttribute('role', 'img');
     this.canvas.setAttribute('aria-label', `動きを表す人形。ドラッグ、または上下とShift+左右の矢印キーで向き、${this.captive ? '' : 'Ctrl+'}ホイールまたは+と-のキーで大きさ、左右の矢印キーで時刻を変えます`);
     this.pane.replaceChildren(this.canvas);
@@ -193,6 +197,9 @@ export class MotionPlayer extends Playback {
     this.view('front', true, 0.55);
     this.markView(null);
     if (autoplay && !this.blind) this.play(); else this.pause();
+    // A canvas that was drawn on still holds the movement before. That would come into view for a moment if the
+    // new one waited for its turn, above all outside the screen, where nothing is drawn.
+    this.paint(this.drawn);
     this.explain();
     return !this.blind;
   }
@@ -250,9 +257,16 @@ export class MotionPlayer extends Playback {
     if (!this.ready || this.stopped) return;
     // What nobody can see stands still, but still says where it is.
     if (this.visible) this.advance(now);
-    const { motion, time } = this, shown = sampleAt(this.ready, time), turning = this.visible && this.camera.step(now);
+    const turning = this.visible && this.camera.step(now), { frame } = this.paint(this.visible);
+    if (frame !== this.told) { this.told = frame; this.dispatchEvent(new CustomEvent('time', { detail: { frame } })); }
+    if (this.visible && (this.playing || turning)) this.changed();
+  }
+  /** Puts the present moment on the screen: the figure, the clock and the ring. */
+  paint(figure) {
+    const { motion, time } = this, shown = sampleAt(this.ready, time);
     this.camera.centre = shown.centre;
-    if (this.visible) {
+    if (figure) {
+      this.drawn = true;
       poseBones(shown.joints, this.pose);
       supportOf(shown.known, this.support);
       this.renderer.draw({ camera: this.camera, pose: this.pose, known: this.support, centre: shown.centre, colours: COLOURS, trails: this.trails ? this.trailsAt(time) : [] });
@@ -268,8 +282,7 @@ export class MotionPlayer extends Playback {
       this.spot.classList.toggle('west', at[0] > this.canvas.clientWidth - 140);
       this.spot.firstChild.textContent = `${JOINT_LABELS[this.selected]}${shown.known[this.selected] === MEASURED ? '' : '（推定）'}`;
     }
-    if (shown.frame !== this.told) { this.told = shown.frame; this.dispatchEvent(new CustomEvent('time', { detail: { frame: shown.frame } })); }
-    if (this.visible && (this.playing || turning)) this.changed();
+    return shown;
   }
   trailsAt(time) { return this.trailing.map(([joint, tint]) => ({ tint, points: trailAt(this.ready, joint, Math.min(time, this.motion.duration)) })); }
 

@@ -19,7 +19,7 @@ const $ = id => document.getElementById(id);
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 const ROLES = { athlete: '選手', guardian: '保護者', coach: '指導者', manager: '責任者', staff: '団体' };
 const link = readLink(location.hash), notes = new Map();
-let player, motion, watch;
+let player, motion, watch, unsent = false;
 
 $('late').remove();
 // Another link pasted into the same tab changes only the fragment, and browsers do
@@ -38,10 +38,12 @@ const broken = () => new Refusal('このデータは再生できません', 'デ
 /** Reads one answer to its end. If it stops on the way, the connection is to blame and not the data. */
 async function get(url, read, options) {
   let response;
+  // Safari before 16 has no AbortSignal.timeout, and without a limit one answer that never comes would end the watch.
+  const limit = new AbortController(), timer = setTimeout(() => limit.abort(), 15000);
   try {
-    response = await fetch(url, { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout?.(15000), ...options });
+    response = await fetch(url, { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: limit.signal, ...options });
     if (response.ok) return await read(response);
-  } catch (error) { throw error instanceof Refusal ? error : error instanceof SyntaxError ? later() : offline(); }
+  } catch (error) { throw error instanceof Refusal ? error : error instanceof SyntaxError ? later() : offline(); } finally { clearTimeout(timer); }
   throw later(response.status);
 }
 async function ask(path, read, options = {}) {
@@ -101,10 +103,16 @@ function rowOf(note) {
 /** On a narrow page the figure stays at the top and covers what scrolls under it. */
 const stays = () => getComputedStyle($('player')).position === 'sticky';
 
-/** Changes the list without moving what somebody is writing or reading. */
-function calmly(change) {
-  const side = $('side'), edge = stays() ? $('player').getBoundingClientRect().bottom : side.getBoundingClientRect().top;
-  const held = side.contains(document.activeElement) ? document.activeElement : [...$('list').children].find(row => row.getBoundingClientRect().bottom > edge);
+/**
+ * Changes the list without moving what somebody is writing or reading: the place in
+ * use if it can be seen, otherwise the first thing beside or under the figure that
+ * can. Until somebody scrolls into the notes that is their heading, so nothing
+ * scrolls and the figure keeps its size.
+ */
+function calmly(change, held) {
+  const side = $('side'), edge = stays() ? $('player').getBoundingClientRect().bottom : Math.max(0, side.getBoundingClientRect().top), active = document.activeElement;
+  const seen = part => { const { top, bottom } = part.getBoundingClientRect(); return bottom > edge && top < innerHeight; };
+  held ??= side.contains(active) && seen(active) ? active : [...side.querySelectorAll('h2,li,label,p:not(#empty),dl,summary')].find(seen);
   const place = () => held?.getBoundingClientRect().top ?? 0, before = place();
   change();
   side.scrollTop += place() - before;
@@ -112,24 +120,27 @@ function calmly(change) {
 }
 
 /** Adds the notes that are not there yet, in the order of the movement, and says how many there were. */
-function showNotes(list) {
+function showNotes(list, held) {
   const fresh = list.filter(note => !notes.has(note.id));
   if (fresh.length) calmly(() => {
     for (const note of fresh) notes.set(note.id, { note, row: rowOf(note) });
     const sorted = [...notes.values()].sort((a, b) => a.note.frame - b.note.frame);
     sorted.forEach(({ row }, i) => { if ($('list').children[i] !== row) $('list').insertBefore(row, $('list').children[i] ?? null); });
     player.setMarks(sorted.map(({ note }) => note.frame));
-  });
-  $('empty').hidden = notes.size > 0;
+    $('empty').hidden = true;
+  }, held);
   return fresh.length;
 }
 
-const WHY = { 400: '使えない文字が入っているか、長すぎます。文章を直して、もう一度書き込んでください。', 409: '助言は1つの記録に100件までです。' };
+// The server limits the notes of a link, of all links together and of a take. It does not say which limit was met.
+const WHY = { 400: '使えない文字が入っているか、長すぎます。文章を直して、もう一度書き込んでください。', 409: '書き込める助言の数が上限に達しています。' };
 
 function prepareForm() {
-  const choice = $('joint'), text = $('text'), send = $('send');
+  const choice = $('joint'), text = $('text'), field = text.parentElement, send = $('send'), near = { block: 'nearest' };
   // Where the figure stays at the top, the text goes right below it, so that both are above the keyboard.
-  const settle = () => { if (stays()) text.parentElement.scrollIntoView(); else $('form').scrollIntoView({ block: 'nearest' }); };
+  // Elsewhere the whole form is shown, or at least the text when there is no room for more.
+  const settle = () => { if (stays()) return field.scrollIntoView(); $('form').scrollIntoView(near); field.scrollIntoView(near); };
+  const tell = words => { say('sent', words); $('sent').scrollIntoView(near); };
   choice.append(new Option('全身', -1), ...JOINT_LABELS.map((name, i) => new Option(name, i)));
   choice.addEventListener('change', () => player.select(Number(choice.value)));
   player.addEventListener('joint', event => { choice.value = event.detail.joint; });
@@ -142,16 +153,19 @@ function prepareForm() {
     if (!words || send.disabled) return;
     player.pause();
     send.disabled = true;
+    unsent = false;
     say('sent', '');
     try {
       // Once the server has said yes the note is kept, even if the rest of the answer gets lost.
       const { note } = await ask('/notes', response => response.json().catch(() => ({})), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ frame: player.frame, joint: Number(choice.value), text: words }) });
+      if (watch.ended) return;
       if (cleanText(text.value) === words) text.value = '';
-      if (note) showNotes([note]); else void watch.look();
-      say('sent', '書き込みました。このデータを見られる人全員に表示されます。');
+      if (note) showNotes([note], send); else void watch.look();
+      tell('書き込みました。このデータを見られる人全員に表示されます。');
     } catch (error) {
-      if (error.status === 404) refuse(error);
-      else say('sent', `書き込めませんでした。${WHY[error.status] ?? `${error.status ? 'しばらく待ってから' : '通信を確認して'}、もう一度書き込んでください。`}`);
+      if (error.status === 404) return refuse(error);
+      unsent = true;
+      tell(`書き込めませんでした。${WHY[error.status] ?? `${error.status ? 'しばらく待ってから' : '通信を確認して'}、もう一度書き込んでください。`}`);
     } finally { send.disabled = false; }
   });
 }
@@ -215,9 +229,13 @@ async function open() {
   let { end } = showTake(view);
   watch = new LinkWatch({ end: () => end, looking: () => !document.hidden, check: async () => {
     try {
-      const now = showTake(await ask('', takeOf));
+      const answer = await ask('', takeOf);
+      // Sending a note may have found out in the meantime that the link has ended.
+      if (watch.ended) return;
+      const now = showTake(answer);
       end = now.end;
-      if (now.fresh) say('sent', '新しい助言が届きました。');
+      // That a note was not sent is more important, and stays until it is sent again.
+      if (now.fresh && !unsent) say('sent', '新しい助言が届きました。');
     } catch (error) { if (error.status === 404) refuse(error); }
   } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) watch.plan(); else void watch.look(); });
