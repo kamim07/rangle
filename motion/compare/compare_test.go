@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -335,5 +336,57 @@ func TestReasonsAreShared(t *testing.T) {
 	}
 	if got, err := os.ReadFile(file); err != nil || !bytes.Equal(got, want.Bytes()) {
 		t.Errorf("compare-reasons.json differs from Reasons, run with -compare.update: %v", err)
+	}
+}
+
+func TestStrangeRecordingsStayWhole(t *testing.T) {
+	random := rand.New(rand.NewPCG(8, 1))
+	compares := 0
+	for round := range 60 {
+		var both [2]*motion.Motion
+		for i := range both {
+			m := performed(motiontest.Moves[round%4], 1.7, 1+4*random.Float64(), func(t float64) float64 { return t * (0.7 + 0.6*random.Float64()*0.1) })
+			m.FrameRate, m.ErrorMM = []float64{10, 30, 60, 120, 240}[random.IntN(5)], random.IntN(300)
+			if m.Duration() < 1 {
+				m.FrameRate = 10
+			}
+			for range random.IntN(12) { // joints and whole bodies get lost for a while
+				from, long, joint := random.IntN(len(m.Frames)), random.IntN(40), random.IntN(motion.Joints+4)
+				state := motion.State(random.IntN(2))
+				for k := from; k < min(from+long, len(m.Frames)); k++ {
+					for j := range m.Frames[k] {
+						if j == joint || joint >= motion.Joints {
+							if m.Frames[k][j].State = state; state == motion.Missing {
+								m.Frames[k][j].Position = [3]float64{}
+							}
+						}
+					}
+				}
+			}
+			both[i] = m
+		}
+		r, err := Movements(both[0], both[1])
+		if err != nil {
+			var p *motion.Problem
+			if !errors.As(err, &p) {
+				t.Fatal(err)
+			}
+			continue
+		}
+		compares++
+		compared(t, both[0], both[1])
+		if _, err := json.Marshal(r); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range r.Findings {
+			for _, d := range f.Differences {
+				if max(d.Size, -d.Size) < d.Limit-1 || d.Limit <= 0 || f.Teacher[0] > f.Teacher[1] || f.Learner[0] > f.Learner[1] || f.At[0] < f.Teacher[0] || f.At[0] > f.Teacher[1] {
+					t.Fatalf("%+v", f)
+				}
+			}
+		}
+	}
+	if compares < 10 {
+		t.Errorf("only %d of the recordings were compared", compares)
 	}
 }

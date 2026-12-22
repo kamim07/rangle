@@ -174,12 +174,16 @@ func (r *Result) tempo(found []match, dt, rate float64) {
 	for i := 1; i < len(found); i++ {
 		if p, q := &found[i-1], &found[i]; q.fresh {
 			longer := q.time - p.time - (q.at - p.at)
+			if math.Abs(longer) < waiting*step {
+				continue
+			}
 			r.Tempo = append(r.Tempo, Tempo{Teacher: [2]int{p.frame, q.frame}, Learner: [2]int{p.learner(rate), q.learner(rate)}, Wait: int(math.Round(longer * 1000))})
 		}
 	}
 	slices.SortStableFunc(r.Tempo, func(a, b Tempo) int { return a.Teacher[0] - b.Teacher[0] })
 }
 
+// told sums up what a difference of 0.3 seconds had to exceed.
 func told(all []series, dt, mistake float64) []Limit {
 	var out []Limit
 	for i := range all {

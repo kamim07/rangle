@@ -161,6 +161,7 @@ func TestDancersFalse(t *testing.T) {
 		n, refused, any, findings, tempo int
 		seconds, told, flagged           float64
 		size                             map[string]int
+		seen                             map[string]float64 // percent, summed
 	}
 	all := takes(t)
 	for _, set := range []string{"calibration", "heldout"} {
@@ -177,10 +178,10 @@ func TestDancersFalse(t *testing.T) {
 						continue
 					}
 					r, err := Movements(x, y)
-					for _, key := range []string{"all", layouts[0] + "/" + layouts[1], k.kind} {
+					for _, key := range []string{"all", layouts[0] + "/" + layouts[1], k.kind, k.dancer} {
 						c := count[key]
 						if c == nil {
-							c = &tally{size: map[string]int{}}
+							c = &tally{size: map[string]int{}, seen: map[string]float64{}}
 							count[key] = c
 						}
 						if c.n++; err != nil {
@@ -197,6 +198,11 @@ func TestDancersFalse(t *testing.T) {
 						}
 						for _, l := range r.Limits {
 							c.told += float64(l.Percent) / 100 * float64(len(r.Matches))
+							if part(l.Joint) == "hips" {
+								c.seen["hips"] += float64(l.Percent)
+							} else {
+								c.seen[part(l.Joint)] += float64(l.Percent) / 2
+							}
 						}
 						for _, f := range r.Findings {
 							for _, d := range f.Differences {
@@ -214,6 +220,11 @@ func TestDancersFalse(t *testing.T) {
 				c := count[key]
 				t.Logf("%-10s %4d comparisons, %2d refused, %3d show something (%.1f %%), %2d of them in tempo; %3d findings in %.0f s, %.3f %% of joint moments %v",
 					key, c.n, c.refused, c.any, 100*float64(c.any)/float64(c.n), c.tempo, c.findings, c.seconds, 100*c.flagged/max(c.told, 1), c.size)
+				line := ""
+				for _, joint := range []string{"shoulder", "elbow", "wrist", "hips", "knee", "ankle"} {
+					line += fmt.Sprintf("  %s %.0f %%", joint, c.seen[joint]/float64(max(c.n-c.refused, 1)))
+				}
+				t.Logf("           compared moments:%s", line)
 			}
 		})
 	}
@@ -322,7 +333,7 @@ func TestDancersPower(t *testing.T) {
 				continue
 			}
 			cameras := fmt.Sprintf("%d and %d phones", len(layouts[0]), len(layouts[1]))
-			if len(layouts[0]) != 3 && len(layouts[0]) != len(layouts[1]) || len(layouts[1]) != len(layouts[0]) {
+			if len(layouts[0]) != len(layouts[1]) {
 				continue
 			}
 			a, b := newPerson(x), newPerson(y)
