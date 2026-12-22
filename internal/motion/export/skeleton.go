@@ -116,13 +116,14 @@ var segments = [...][2]place{
 	face:          {one(motion.Head), one(motion.Nose)},
 }
 
-// lengths measures the segments, both sides alike. One that was never seen is
-// taken from the standard body, enlarged or reduced like the others.
+// lengths measures the segments, both sides alike. One that was never seen has
+// its length on the standard body, or else the one that people usually have,
+// enlarged or reduced like the segments that were seen.
 func lengths(m *motion.Motion, points [][motion.Joints]vec, shown [][motion.Joints]bool) (long [len(segments)]float64) {
 	var usual [len(segments)]float64
 	seen, expected := 0.0, 0.0
 	for k, s := range segments {
-		usual[k] = motion.StandardLength(s[0], s[1])
+		usual[k] = motion.SegmentLength(s[0], s[1], m.Standard)
 		long[k] = span(points, shown, s[0], s[1])
 		if k <= foot {
 			right := span(points, shown, one(s[0][0]+1), one(s[1][0]+1))

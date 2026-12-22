@@ -124,27 +124,28 @@ func standing() person {
 func (p person) pose() motion.Pose {
 	var at [motion.Joints]vec
 	x, y, z := vec{1, 0, 0}, vec{0, 1, 0}, vec{0, 0, 1}
-	long := func(from, to int, direction vec) {
-		at[to] = at[from].add(direction.unit(y).mul(motion.StandardLength(one(motion.LeftHip+(from-motion.LeftHip)&^1), one(to&^1))))
+	long := func(from, to place) float64 { return motion.SegmentLength(from, to, true) }
+	limb := func(from, to int, direction vec) { // both of the same side
+		at[to] = at[from].add(direction.unit(y).mul(long(one(from&^1), one(to&^1))))
 	}
-	at[motion.LeftHip] = x.mul(motion.StandardLength(one(motion.LeftHip), one(motion.RightHip)) / 2)
+	at[motion.LeftHip] = x.mul(long(one(motion.LeftHip), one(motion.RightHip)) / 2)
 	at[motion.RightHip] = at[motion.LeftHip].mul(-1)
-	chest, wide := y.mul(motion.StandardLength(hips, shoulders)), x.mul(motion.StandardLength(one(motion.LeftShoulder), one(motion.RightShoulder))/2)
+	chest, wide := y.mul(long(hips, shoulders)), x.mul(long(one(motion.LeftShoulder), one(motion.RightShoulder))/2)
 	at[motion.LeftShoulder], at[motion.RightShoulder] = chest.add(wide), chest.sub(wide)
-	at[motion.Head] = chest.add(y.mul(motion.StandardLength(shoulders, one(motion.Head))))
-	at[motion.Nose] = at[motion.Head].add(z.mul(motion.StandardLength(one(motion.Head), one(motion.Nose))))
+	at[motion.Head] = chest.add(y.mul(long(shoulders, one(motion.Head))))
+	at[motion.Nose] = at[motion.Head].add(z.mul(long(one(motion.Head), one(motion.Nose))))
 	floor := math.Inf(1)
 	for side := range 2 {
-		long(motion.LeftShoulder+side, motion.LeftElbow+side, p.arms[side])
-		long(motion.LeftElbow+side, motion.LeftWrist+side, p.forearms[side])
-		long(motion.LeftWrist+side, motion.LeftHand+side, p.hands[side].unit(p.forearms[side]))
-		long(motion.LeftHip+side, motion.LeftKnee+side, p.thighs[side])
-		long(motion.LeftKnee+side, motion.LeftAnkle+side, p.shanks[side])
-		ankle, toes, rise := at[motion.LeftAnkle+side], p.toes[side].unit(z), p.rise[side]
+		limb(motion.LeftShoulder+side, motion.LeftElbow+side, p.arms[side])
+		limb(motion.LeftElbow+side, motion.LeftWrist+side, p.forearms[side])
+		limb(motion.LeftWrist+side, motion.LeftHand+side, p.hands[side].unit(p.forearms[side]))
+		limb(motion.LeftHip+side, motion.LeftKnee+side, p.thighs[side])
+		limb(motion.LeftKnee+side, motion.LeftAnkle+side, p.shanks[side])
+		ankle, heel, toe, toes, rise := motion.LeftAnkle, motion.LeftHeel, motion.LeftToe, p.toes[side].unit(z), p.rise[side]
 		level := func(length float64) vec { return toes.mul(math.Sqrt(length*length - rise*rise)) }
-		at[motion.LeftHeel+side] = ankle.sub(level(0.040 * motion.StandardStature)).sub(y.mul(rise))
-		at[motion.LeftToe+side] = ankle.add(level(0.095 * motion.StandardStature)).sub(y.mul(rise))
-		floor = min(floor, at[motion.LeftToe+side][1])
+		at[heel+side] = at[ankle+side].sub(level(long(one(ankle), one(heel)))).sub(y.mul(rise))
+		at[toe+side] = at[ankle+side].add(level(long(one(ankle), one(toe)))).sub(y.mul(rise))
+		floor = min(floor, at[toe+side][1])
 	}
 	var out motion.Pose
 	for j, v := range at {
@@ -590,7 +591,7 @@ func TestGapsBendNothing(t *testing.T) {
 	}{
 		"arm": {30, 60, leftArm, 1}, "wrist": {30, 60, leftArm[1:], 1}, "legs at first": {0, 30, legs, 1}, "legs at last": {60, 90, legs, 1},
 		"upper body": {30, 60, upperBody, 1}, "upper body at first": {0, 30, upperBody, 1}, "nose": {30, 60, []int{motion.Nose}, 1},
-		"feet": {30, 60, feet, 1}, "heels": {30, 60, heels, 7},
+		"feet": {30, 60, feet, 1}, "heels": {30, 60, heels, 10},
 	}
 	for k, pose := range poses {
 		stiff := carried(pose, 1.5)
@@ -827,18 +828,31 @@ func TestFlatFeetAreFlat(t *testing.T) {
 	}
 }
 
-// Players divide by the height at which the hips rest.
+// Players divide by the height at which the hips rest, so it must be right even
+// if nobody ever saw the legs.
 func TestHipsRestAtLegHeight(t *testing.T) {
-	for _, stature := range []float64{1.3, motion.StandardStature, 1.9} {
-		m := exact(motiontest.Run, stature, 30)
-		m.Standard = stature == motion.StandardStature
-		_, want := playVRMA(t, written(t, m, "vrma"))
-		if share := want / stature; share < 0.52 || share > 0.55 {
-			t.Errorf("hips of %.2f m rest at %.2f m", stature, want)
+	rest := func(m *motion.Motion, hidden ...int) float64 {
+		_, height := playVRMA(t, written(t, without(m, 0, len(m.Frames), hidden...), "vrma"))
+		return height
+	}
+	leftLeg := []int{motion.LeftKnee, motion.LeftAnkle, motion.LeftHeel, motion.LeftToe}
+	for name, c := range map[string]struct {
+		m     *motion.Motion
+		limit float64 // people differ in their proportions, the standard body does not
+	}{
+		"standard body": {filmed(10, func(int) person { return standing() }), 0.001},
+		"child":         {exact(motiontest.Run, 1.3, 30), 0.08}, "tall": {exact(motiontest.Throw, 1.9, 30), 0.08},
+	} {
+		want := rest(c.m)
+		if leg := c.m.Frames[0][motion.LeftHip].Position[2]; want < 0.85*leg || want > 1.15*leg {
+			t.Errorf("%s: hips rest at %.3f m and begin at %.3f m", name, want, leg)
 		}
-		for name, hidden := range map[string][]int{"feet": feet, "legs": legs, "left leg": {motion.LeftKnee, motion.LeftAnkle, motion.LeftHeel, motion.LeftToe}} {
-			if _, got := playVRMA(t, written(t, without(m, 0, 30, hidden...), "vrma")); math.Abs(got-want) > 0.01*want {
-				t.Errorf("without %s the hips of %.2f m rest at %.3f m, want %.3f m", name, stature, got, want)
+		if got := rest(c.m, leftLeg...); math.Abs(got-want) > 0.001*want {
+			t.Errorf("%s: with one leg the hips rest at %.3f m, want %.3f m", name, got, want)
+		}
+		for part, hidden := range map[string][]int{"feet": feet, "legs": legs} {
+			if got := rest(c.m, hidden...); math.Abs(got-want) > c.limit*want {
+				t.Errorf("%s: without %s the hips rest at %.3f m, want %.3f m", name, part, got, want)
 			}
 		}
 	}

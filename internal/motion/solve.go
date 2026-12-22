@@ -228,7 +228,7 @@ func (p *placer) place() (*adjustment, float64, error) {
 func (p *placer) settle(best *adjustment, cost float64, again bool) (*adjustment, float64) {
 	best.look(best.cameras)
 	for range 3 {
-		if settleSides(p.views, best.cameras, best.body)+settleFigure(p.views, best.cameras) == 0 && !again {
+		if settleSides(p.views, best.cameras, best.body) == 0 && !again {
 			break
 		}
 		again = false

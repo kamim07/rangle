@@ -30,6 +30,7 @@ type view struct {
 
 	stretches [2][]stretch // per body half, see sides.go
 	exchanged [2][]bool    // per body half and frame: sides are not as they came
+	smooth    [2][]bool    // exchanged as the pictures of this phone alone suggest
 	uncertain bool         // left and right were exchanged for much of the take
 }
 
@@ -47,7 +48,7 @@ func raw(t *Track) *view {
 	v := &view{clockSigma: t.ClockSigma, up: vec3{0, -1, 0},
 		size: [2]float64{float64(t.Width) * scale / 2, float64(t.Height) * scale / 2}}
 	for half := range v.exchanged {
-		v.exchanged[half] = make([]bool, len(t.Frames))
+		v.exchanged[half], v.smooth[half] = make([]bool, len(t.Frames)), make([]bool, len(t.Frames))
 	}
 	if t.Up != [3]float64{} {
 		v.up, v.level = vec3(t.Up).unit(v.up), true
