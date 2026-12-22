@@ -29,6 +29,8 @@ const (
 	//                     changes, because one odd frame says nothing about the rest.
 	sideRough    = 30.0 // image units for both sides of a pair; smooth movement costs less
 	sideMinority = 0.20 // share of exchanged frames above which the majority proves little
+
+	fastestSubject = 6000.0 // image units per second, about 12 m/s seen from 2.5 m
 )
 
 // stretch is a run of frames within which sides cannot have been exchanged
@@ -351,7 +353,8 @@ func (v *view) certain() (restore func()) {
 }
 
 // oneSubject drops stretches in which the detector had jumped to another
-// person: nobody crosses an eighth of the picture between two frames.
+// person. A sprinter close to the phone also crosses a good part of the picture
+// between two frames, but arrives where the movement so far was leading.
 func (v *view) oneSubject() {
 	n := len(v.times)
 	middle := make([][2]float64, n)
@@ -370,9 +373,33 @@ func (v *view) oneSubject() {
 	}
 	type run struct{ from, to, size int } // first and last seen frame
 	var runs []run
+	// drift is the movement per second around frame k, looking to one side.
+	drift := func(k, step int) (x, y float64) {
+		o := k + step
+		if o < 0 || o >= n || !seen[o] || math.Abs(v.times[k]-v.times[o]) > maxFrameHole {
+			return 0, 0
+		}
+		dt := v.times[k] - v.times[o]
+		x, y = (middle[k][0]-middle[o][0])/dt, (middle[k][1]-middle[o][1])/dt
+		if math.Hypot(x, y) > fastestSubject { // that was a jump itself
+			return 0, 0
+		}
+		return x, y
+	}
 	near := func(a, b int) bool {
-		allowed := imageUnit/8 + 1500*max(v.times[b]-v.times[a]-1.0/15, 0)
-		return math.Hypot(middle[a][0]-middle[b][0], middle[a][1]-middle[b][1]) < allowed
+		dt := v.times[b] - v.times[a]
+		allowed := imageUnit/8 + 1500*max(dt-1.0/15, 0)
+		reach := min(dt, maxFrameHole)
+		for _, from := range [3][2]int{{a, 0}, {a, -1}, {b, 1}} {
+			x, y := 0.0, 0.0
+			if from[1] != 0 {
+				x, y = drift(from[0], from[1])
+			}
+			if math.Hypot(middle[a][0]+x*reach-middle[b][0], middle[a][1]+y*reach-middle[b][1]) < allowed {
+				return true
+			}
+		}
+		return false
 	}
 	for k := range n {
 		if !seen[k] {
