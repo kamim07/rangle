@@ -13,9 +13,9 @@ import { fragmentOf } from './src/any-pack.js';
  *
  *   npm run build:static && node check-anywhere.mjs [--pictures=folder] [--minutes=15]
  *
- * Serves dist-motion in a sub-folder without any special header, stores the programs,
- * and does everything else without a network: opens a link with two movements and
- * records in front of a camera. pictures is a folder of numbered JPEG files, 30 for
+ * Serves dist-motion in a sub-folder without any special header and opens a link with
+ * two movements without a network, first with the pages alone on the device and then with
+ * the programs. After that it records in front of a camera, still without a network. pictures is a folder of numbered JPEG files, 30 for
  * each second, of a person before a mirror. Without it nothing is recorded. Whether a
  * movement comes out depends on the pictures; that an answer comes does not.
  *
@@ -89,6 +89,20 @@ try {
   const first = await visit();
   await first.waitForSelector('#keep:not([hidden])');
   expect('the page says what it would store', /\d+\sMB/.test(await first.textContent('#stored-text')), await first.textContent('#stored-text'));
+
+  // Whoever has opened the page once has the pages, but not the solver.
+  const movements = await Promise.all(['example.rgm', 'attempt.rgm'].map(test)), link = `#${fragmentOf(movements, [{ joint: 5, frame: 64, text: 'Up' }])}`;
+  on = false;
+  const bare = await visit(link);
+  await bare.waitForSelector('#pair:not([hidden])');
+  expect('without the solver the marks are there, and nobody says that the two cannot be compared', /Up/.test(await bare.textContent('#pair-marks')) && await bare.isVisible('#pair-retry'), (await bare.innerText('#pair-refused')).replace(/\s+/g, ' '));
+  on = true;
+  await bare.click('#pair-retry');
+  await bare.waitForSelector('#working:not([hidden])');
+  await bare.waitForSelector('#pair:not([hidden])');
+  expect('with a network again it can be tried again', await bare.isVisible('#pair-list li'));
+  await bare.close();
+
   await first.click('#keep');
   await first.waitForSelector('#drop:not([hidden])');
   await first.waitForSelector('#keep', { state: 'hidden' });
@@ -96,8 +110,7 @@ try {
   await first.close();
 
   on = false;
-  const asked = served.length, movements = await Promise.all(['example.rgm', 'attempt.rgm'].map(test));
-  const pair = await visit(`#${fragmentOf(movements, [{ joint: 5, frame: 64, text: 'Up' }])}`);
+  const asked = served.length, pair = await visit(link);
   await pair.waitForSelector('#pair:not([hidden]),#sorry:not([hidden])');
   await pair.waitForTimeout(500);
   expect('without a network a link with two movements opens and is compared', await pair.isVisible('#pair-list li'), (await pair.innerText(await pair.isVisible('#pair') ? '#pair-list' : '#sorry')).replace(/\s+/g, ' '));
@@ -123,6 +136,11 @@ try {
     await page.waitForSelector('#one:not([hidden]),#sorry:not([hidden])');
     expect('the solver answers', true, (await page.innerText(await page.isVisible('#one') ? '#one-notes' : '#sorry-text') || 'a movement').replace(/\s+/g, ' '));
     await shot(page, 'real-end');
+    if (await page.isVisible('#one')) {
+      await page.goto(`${root}anywhere.html`);
+      await page.waitForSelector('#saved-list li');
+      expect('it is on the device without anybody having saved it', true, (await page.innerText('#saved-list')).replace(/\s+/g, ' '));
+    }
     await page.close();
   }
   expect('the server was not asked', served.length === asked);
