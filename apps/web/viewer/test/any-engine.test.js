@@ -69,6 +69,10 @@ test('what only one of the two does is found among the steps, and so is the pace
   assert.deepEqual(only, [{ from: 2, to: 12, example: true, frames: 10 }, { from: 15, to: 25, example: false, frames: 10 }]);
   assert.deepEqual(only.map(part => onlyWords(en, part, [10, 20]).replace(/\s/g, ' ')), ['Only in the example, for 1.0 s', 'Only in the movement to compare, for 0.5 s']);
   assert.equal(timeWords(en, only[0], matches, 20).replace(/\s/g, ' '), 'At 0.1 s');
+  // Where steps repeat both go on, and the longer stretch need not be that of the one who goes on for longer.
+  const { only: stretches } = comparisonOf({ matches, turns: matches.map(() => 0), findings: [], tempo: [], limits: [], notes: [], only: [{ teacher: [0, 13], learner: [0, 3], about: 1740 }, { teacher: [13, 15], learner: [3, 15], about: -700 }] });
+  assert.deepEqual(stretches, [{ from: 0, to: 13, at: 0, example: false, about: 1740 }, { from: 13, to: 25, at: 13, example: true, about: 700 }]);
+  assert.deepEqual(stretches.map(part => onlyWords(en, part, [10, 20]).replace(/\s/g, ' ')), ['the movement to compare goes on for about 1.5 s', 'the example goes on for about 0.5 s'].map(what => `Somewhere in this stretch, ${what} longer. The steps are too much alike to tell where.`));
   assert.equal(paceWords(en, pace).replace(/\s/g, ' '), 'The whole movement is 60% slower');
   assert.equal(paceWords(ja, { percent: 25 }), '動き全体が25%速い');
   // A solver of an older version tells neither.

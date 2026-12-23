@@ -75,7 +75,9 @@ func summary(r *compare.Result, rate, learner float64) string {
 		fmt.Fprintf(&b, "%.1f-%.1f s  %s (limit %d %%)\n", at(t.Teacher[0]), at(t.Teacher[1]), either(t.Percent, "% faster", "% slower"), t.Limit)
 	}
 	for _, o := range r.Only {
-		if o.Teacher[1] > o.Teacher[0] {
+		if o.About != 0 {
+			fmt.Fprintf(&b, "%.1f-%.1f s  somewhere in this, about %s\n", at(o.Teacher[0]), at(o.Teacher[1]), either(o.About, " ms more by the learner", " ms more by the teacher"))
+		} else if o.Teacher[1] > o.Teacher[0] {
 			fmt.Fprintf(&b, "%.1f-%.1f s  only the teacher does this\n", at(o.Teacher[0]), at(o.Teacher[1]))
 		} else {
 			fmt.Fprintf(&b, "%.1f s  only the learner does what is at %.1f-%.1f s there\n", at(o.Teacher[0]), float64(o.Learner[0])/learner, float64(o.Learner[1])/learner)

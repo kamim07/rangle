@@ -50,8 +50,9 @@ func compared(t *testing.T, teacher, learner *motion.Motion) *Result {
 		t.Fatalf("%d turns for %d matches", len(r.Turns), len(r.Matches))
 	}
 	for _, o := range r.Only {
-		// One of them does it, the other one stays, and a page can go there.
-		if (o.Teacher[0] < o.Teacher[1]) == (o.Learner[0] < o.Learner[1]) || !slices.Contains(r.Matches, [2]int{o.Teacher[0], o.Learner[0]}) || !slices.Contains(r.Matches, [2]int{o.Teacher[1], o.Learner[1]}) {
+		// One of them does it, the other one stays unless nobody knows where it is, and a
+		// page can go there.
+		if o.About == 0 && (o.Teacher[0] < o.Teacher[1]) == (o.Learner[0] < o.Learner[1]) || !slices.Contains(r.Matches, [2]int{o.Teacher[0], o.Learner[0]}) || !slices.Contains(r.Matches, [2]int{o.Teacher[1], o.Learner[1]}) {
 			t.Fatalf("nobody can show %+v", o)
 		}
 	}

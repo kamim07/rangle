@@ -183,10 +183,13 @@ const plain = {
   'pair.none': 'Aucune différence n’a dépassé l’imprécision de la mesure. On ne peut pas savoir s’il y en a de plus petites.',
   'pair.noneBoth': 'Là où les deux ont fait la même chose, aucune différence n’a dépassé l’imprécision de la mesure. On ne peut pas savoir s’il y en a de plus petites.',
   'pair.hardly': 'Comparé pendant moins de la moitié du temps : {joints}. On ne peut pas savoir s’il y a des différences dans le reste.',
-  'pair.only': 'Dans un seul des deux mouvements',
+  'pair.only': 'Plus long ou plus court que l’exemple',
   'pair.onlyExample': 'Seulement dans l’exemple, pendant {seconds}',
   'pair.onlyAttempt': 'Seulement dans le mouvement à comparer, pendant {seconds}',
+  'pair.aboutExample': 'Quelque part dans ce passage, l’exemple dure environ {seconds} de plus. Les pas se ressemblent trop pour savoir où.',
+  'pair.aboutAttempt': 'Quelque part dans ce passage, le mouvement à comparer dure environ {seconds} de plus. Les pas se ressemblent trop pour savoir où.',
   'pair.judge': 'Une différence n’est pas une erreur. C’est à la personne qui enseigne de dire s’il faut la changer.',
+  'pair.part': 'Si une seule partie a été travaillée, comparez-la à un exemple de cette partie seule.',
   'pair.tempo': 'Vitesse comparée à l’exemple',
   'pair.unseen': 'Pas assez bien mesuré pour être comparé : {joints}',
   'pair.refused': 'Ces deux mouvements ne peuvent pas être comparés',
@@ -423,7 +426,7 @@ const plain = {
   'reason.ends_unseen': 'Les mains, les pieds ou la tête ont à peine été mesurés. On ne peut pas savoir s’ils diffèrent.',
   'reason.body_unseen': 'L’une des deux personnes n’a pas été vue pendant une partie du temps. On ne peut rien en dire.',
   'reason.other_movement': 'Les deux mouvements sont trop différents pour savoir quels instants vont ensemble. Vérifiez que les deux enregistrements montrent le même mouvement.',
-  'reason.part_only': 'Le même mouvement n’a été trouvé que dans une partie des enregistrements. Le reste n’a pas été comparé.',
+  'reason.part_only': 'Seule une partie des enregistrements a pu être comparée.',
   'reason.too_short': 'Un mouvement est trop court ou a trop peu de poses par seconde pour être comparé. Utilisez au moins une seconde et dix poses par seconde.',
 };
 

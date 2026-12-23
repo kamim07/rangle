@@ -17,6 +17,7 @@ type match struct {
 	turn  float64 // that was needed for it, radians
 	fresh bool    // what is common begins here, or begins again after a gap
 	rest  bool    // both stand still
+	vague bool    // the learner may as well be at another moment of the teacher
 
 	all, moving elapsed // see wind
 }
@@ -33,6 +34,7 @@ const (
 // teacher. Where a body moves fast, its places tell the instant sharply, where it
 // rests not at all; a smooth pace bridges that. It starts anew after a wait.
 func refine(a, b *person, rough alignment) []match {
+	rough.vague = rough.doubted()
 	var out []match
 	for _, pairs := range rough.stretches() {
 		part := follow(a, b, pairs, rough)
@@ -71,7 +73,7 @@ func follow(a, b *person, pairs [][2]int, rough alignment) []match {
 		if q[0] > p[0] {
 			u = (t - float64(p[0])) / float64(q[0]-p[0])
 		}
-		out = append(out, match{frame: i, at: float64(i) * dt, time: (float64(p[1]) + u*float64(q[1]-p[1])) * step[1]})
+		out = append(out, match{frame: i, at: float64(i) * dt, time: (float64(p[1]) + u*float64(q[1]-p[1])) * step[1], vague: rough.vague[p[1]]})
 	}
 	noise := math.Hypot(a.error, b.error)/math.Sqrt(3) + 0.01
 	// A teacher who shows it slowly takes more frames for the same movement, but they

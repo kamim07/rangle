@@ -304,6 +304,14 @@ test('what only one of the two does, the pace, and what the comparison is silent
   await page.click('#only-list button');
   assert.equal(await page.getAttribute('#only-list button', 'aria-pressed'), 'true');
   await leave(page);
+  // Steps that repeat: the row has the stretch, its sentence the length, and nothing says that only one of the two did it.
+  page = await compare({ only: [{ teacher: [20, 90], learner: [20, 97], about: 2360 }], notes: ['part_only'] });
+  assert.match(await page.innerText('#pair-only'), /^Longer or shorter than the example\s+0\.7\ss to 3\.2\ss\s+Somewhere in this stretch, the movement to compare goes on for about 2\.5\ss longer\./);
+  await page.click('#only-list button');
+  // The player begins where the stretch does.
+  await page.waitForFunction(() => document.querySelector('#pair-player').shadowRoot.querySelector('input').getAttribute('aria-valuetext') === '0.67 seconds');
+  assert.ok(await page.isVisible('[data-t="pair.part"]'));
+  await leave(page);
   page = await compare({ notes: ['little_compared', 'body_unseen'] });
   assert.doesNotMatch(await page.innerText('#pair-found'), /No difference|no difference/);
   assert.match(await page.textContent('#pair-none'), /Too little of the body was measured/);

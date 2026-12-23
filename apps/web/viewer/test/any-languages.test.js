@@ -51,9 +51,9 @@ test('no language judges, promises or hides more than the English words do', () 
 });
 
 test('whoever reads or hears that something is lower also reads than what', () => {
-  // The sentences only say "lower". The heading of the screen and those of both lists say with what it was compared.
+  // The sentences only say "lower". The heading of the screen and those of the lists say with what it was compared.
   const example = { ja: /手本/, en: /example/, es: /ejemplo/, fr: /exemple/, pt: /exemplo/, zh: /示范/, hi: /उदाहरण/, ar: /نموذج/, id: /contoh/ };
-  for (const code of Object.keys(LANGUAGES)) for (const key of ['pair.title', 'pair.found', 'pair.tempo']) assert.match(new Speech(code).say(key), example[code], `${code} ${key}`);
+  for (const code of Object.keys(LANGUAGES)) for (const key of ['pair.title', 'pair.found', 'pair.only', 'pair.tempo']) assert.match(new Speech(code).say(key), example[code], `${code} ${key}`);
 });
 
 test('marks belong to nobody in particular, because anybody can write a link', () => {

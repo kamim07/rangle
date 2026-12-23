@@ -35,8 +35,8 @@
     "en": "Movements of up to one minute can be compared. Cut out a shorter part."
   },
   "part_only": {
-    "ja": "同じ動きが見つかったのは一部だけです。残りは比べていません",
-    "en": "The same movement was found in only a part of the recordings. The rest was not compared."
+    "ja": "比べられたのは、記録の一部だけです",
+    "en": "Only a part of the recordings could be compared."
   },
   "too_short": {
     "code": "not_comparable",
