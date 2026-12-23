@@ -357,7 +357,7 @@ func TestSilenceIsExplained(t *testing.T) {
 		{"all of it was measured", a, b, "nothing_larger"},
 		{"a detector without hands and feet", hide(a, motion.Missing, 0, always, ends...), hide(b, motion.Missing, 0, always, ends...), "nothing_larger ends_unseen"},
 		{"no arms in one of them", hide(a, motion.Missing, 0, always, arms...), b, "nothing_larger joints_unseen ends_unseen"},
-		{"one of them guessed throughout", hide(a, motion.Estimated, 0, always, every...), b, "little_compared joints_unseen ends_unseen"},
+		{"one of them guessed throughout", hide(a, motion.Estimated, 0, always, every...), b, "little_compared body_unseen joints_unseen ends_unseen"},
 		{"nobody there for a while", a, hide(b, motion.Missing, 70, 190, every...), "body_unseen"},
 	} {
 		r := compared(t, c.teacher, c.learner)

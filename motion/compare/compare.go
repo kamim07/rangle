@@ -160,7 +160,7 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 	r.Findings = grouped(events, found, b.rate)
 	r.Limits = told(all, dt, scale)
 	r.tempo(found, dt, b.rate, pace, limit)
-	r.Notes = r.notes(found, dt, everything)
+	r.Notes = r.notes(a, b, everything)
 	return r, nil
 }
 
@@ -182,7 +182,7 @@ func (r *Result) tempo(found []match, dt, rate, pace, limit float64) {
 const enough = 50
 
 // notes says what silence means: how much of the body and of the time it covers.
-func (r *Result) notes(found []match, dt float64, everything bool) []string {
+func (r *Result) notes(a, b *person, everything bool) []string {
 	sum, bodies, ends := 0, false, false
 	for _, l := range r.Limits {
 		switch part := l.Joint[strings.Index(l.Joint, "_")+1:]; part {
@@ -195,14 +195,7 @@ func (r *Result) notes(found []match, dt float64, everything bool) []string {
 	}
 	// In a stretch without one of the two, something could have been done that
 	// would have been told had it been seen.
-	seen, away, longest := 0, 0, 0
-	for i := range found {
-		if away++; found[i].a.here() && found[i].b.here() {
-			seen, away = seen+1, 0
-		}
-		longest = max(longest, away)
-	}
-	unseen := float64(seen) < whole*float64(len(found)) || float64(longest)*dt > partly
+	unseen := max(a.away, b.away) > partly || a.shown < whole*a.seconds() || b.shown < whole*b.seconds()
 	notes := []string{}
 	add := func(note string, so bool) {
 		if so {

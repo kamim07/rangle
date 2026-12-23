@@ -154,28 +154,30 @@ const (
 // time, costs the same however long that takes. Whoever does a part twice or stands
 // and watches does no less of the rest, and a path that went on over it would run
 // into whatever is a little alike.
+// Of two that are worth the same the first one is taken, so a path begins as late
+// and ends as early as it can: where nobody was seen, going on costs nothing.
 var hops = [...]struct {
 	does, did int
 	by        [2]int
 	long      float32
 	price     float32
 }{
+	{goes, nowhere, [2]int{1, 1}, 1, 0},
 	{goes, goes, [2]int{1, 1}, 1, 0},
 	{goes, goes, [2]int{2, 1}, 1.5, detour},
 	{goes, goes, [2]int{1, 2}, 1.5, detour},
 	{goes, teacherGoes, [2]int{1, 1}, 1, 0},
 	{goes, learnerGoes, [2]int{1, 1}, 1, 0},
 	{goes, apart, [2]int{1, 1}, 1, 0},
-	{goes, nowhere, [2]int{1, 1}, 1, 0},
 	{teacherGoes, teacherGoes, [2]int{1, 0}, 0.5, 0},
 	{teacherGoes, goes, [2]int{1, 0}, 0.5, stopping},
 	{learnerGoes, learnerGoes, [2]int{0, 1}, 0.5, 0},
 	{learnerGoes, goes, [2]int{0, 1}, 0.5, stopping},
 	{apart, apart, [2]int{1, 1}, 1, 0},
 	{apart, goes, [2]int{1, 1}, 1, inTime},
-	{nowhere, goes, [2]int{0, 0}, 0, elsewhere},
 	{nowhere, nowhere, [2]int{1, 0}, 0.5, 0},
 	{nowhere, nowhere, [2]int{0, 1}, 0.5, 0},
+	{nowhere, goes, [2]int{0, 0}, 0, elsewhere},
 }
 
 // chain finds what is common: the paths, in the order of time, on which likeness
@@ -196,7 +198,7 @@ func (d *distances) chain(throughout bool) []path {
 		for j := range m {
 			var worth [ways]float32
 			if i > 0 && j > 0 {
-				here := float32(max(alike-float64(d.of[(i-1)*d.m+j-1]), -alike))
+				here := max(alike-d.of[(i-1)*d.m+j-1], -alike)
 				mine, theirs := d.still[0][i-1], d.still[1][j-1]
 				worth[goes] = here
 				if mine != theirs {
@@ -237,14 +239,19 @@ func (d *distances) chain(throughout bool) []path {
 		}
 	}
 	var out []path
+	known := 0.0
 	for i, j, w := n-1, m-1, nowhere; hop[(i*m+j)*ways+w] > 0; {
 		h := &hops[hop[(i*m+j)*ways+w]-1]
 		if w == nowhere && h.did == goes {
 			out = append(out, path{})
 		}
 		if w != nowhere {
-			p, off := &out[len(out)-1], min(float64(d.of[(i-1)*d.m+j-1]), alike)
-			p.pairs, p.mean = append(p.pairs, [2]int{i - 1, j - 1}), p.mean+off
+			p, apart := &out[len(out)-1], d.of[(i-1)*d.m+j-1]
+			off := min(float64(apart), alike)
+			p.pairs = append(p.pairs, [2]int{i - 1, j - 1})
+			if apart != alike { // that is what distance says when somebody was not seen
+				p.mean, known = p.mean+off, known+1
+			}
 			if mine, theirs := d.still[0][i-1], d.still[1][j-1]; !(mine && theirs || mine && h.by[1] == 0 || theirs && h.by[0] == 0) {
 				p.gain += (alike - off) * float64(h.long)
 				if h.by[0] != h.by[1] {
@@ -252,7 +259,7 @@ func (d *distances) chain(throughout bool) []path {
 				}
 			}
 			if h.did == nowhere {
-				p.mean /= float64(len(p.pairs))
+				p.mean, known = p.mean/known, 0
 				slices.Reverse(p.pairs)
 			}
 		}

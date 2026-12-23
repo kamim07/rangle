@@ -2,6 +2,7 @@ package compare
 
 import (
 	"math"
+	"slices"
 
 	"github.com/Hosi121/rangle/motion"
 )
@@ -40,19 +41,28 @@ type person struct {
 	poses []pose
 	error float64 // claimed, metres
 	shown float64 // seconds in which the body was seen
+	away  float64 // longest time in seconds in which it was not
 	rests []bool  // whether they stand still, for every step
 }
 
 func newPerson(m *motion.Motion) *person {
 	m = m.OnStandardBody()
 	p := &person{rate: m.FrameRate, poses: make([]pose, len(m.Frames)), error: float64(m.ErrorMM) / 1000}
+	away := 0.0
 	for i := range m.Frames {
 		f, q := &m.Frames[i], &p.poses[i]
 		left, right := f[motion.LeftHip], f[motion.RightHip]
-		if left.State == motion.Missing || right.State == motion.Missing {
+		here := left.State != motion.Missing && right.State != motion.Missing
+		// The solver fills in the first and the last moments of a gap.
+		if here && slices.ContainsFunc(f[:], func(s motion.Sample) bool { return s.State == motion.Measured }) {
+			p.shown, away = p.shown+1/p.rate, 0
+		} else {
+			away += 1 / p.rate
+			p.away = max(p.away, away)
+		}
+		if !here {
 			continue
 		}
-		p.shown += 1 / p.rate
 		q.hips = vec(left.Position).add(right.Position).mul(0.5)
 		for j, s := range f {
 			if s.State != motion.Missing {

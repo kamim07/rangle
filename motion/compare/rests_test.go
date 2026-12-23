@@ -77,12 +77,12 @@ func TestWhoeverWasNotSeenMayHaveDoneTheSame(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		from, to int
-	}{{"end", 180, 241}, {"beginning", 0, 60}, {"middle", 90, 150}} {
+	}{{"end", 180, 241}, {"beginning", 0, 60}, {"middle", 90, 150}, {"end, and four more before", 60, 241}, {"beginning, and four more", 0, 180}, {"middle, and three more", 45, 195}} {
 		hidden := hide(learner, motion.Missing, c.from, c.to, every...)
 		for _, pair := range [][2]*motion.Motion{{teacher, hidden}, {hidden, teacher}} {
 			r := compared(t, pair[0], pair[1])
 			if len(r.Only)+len(r.Findings)+len(r.Tempo) > 0 || slices.Contains(r.Notes, "nothing_larger") || !slices.Contains(r.Notes, "part_only") && !slices.Contains(r.Notes, "body_unseen") {
-				t.Errorf("nobody there for two seconds at the %s: only %v, findings %+v, tempo %v, notes %v", c.name, r.Only, r.Findings, r.Tempo, r.Notes)
+				t.Errorf("nobody there at the %s: only %v, findings %+v, tempo %v, notes %v", c.name, r.Only, r.Findings, r.Tempo, r.Notes)
 			}
 		}
 	}
