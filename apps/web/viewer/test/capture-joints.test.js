@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bodyDirection, choosePerson, companyOf, countSeen, coverage, distinct, ENOUGH, followPerson, framing, jointsOf, LINES, othersThan, useful } from '../src/capture-joints.js';
+import { framing } from '../src/capture-device.js';
+import { bodyDirection, choosePerson, companyOf, countSeen, coverage, distinct, ENOUGH, followPerson, jointsOf, LINES, othersThan, useful } from '../src/capture-joints.js';
 import { JOINT as J, JOINTS } from '../src/motion-codec.js';
 
 // The 33 points of the pose model, in its published order.

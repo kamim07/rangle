@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { ESTIMATED, JOINT as J, MEASURED, MISSING, parseCompact } from '../src/motion-codec.js';
 import { facingOf, OrbitCamera } from '../src/motion-camera.js';
-import { JOINT_LABELS, prepare, sampleAt } from '../src/motion-player.js';
+import { JOINT_LABELS } from '../src/motion-player.js';
+import { prepare, sampleAt } from '../src/motion-pose.js';
 
 const load = async name => parseCompact(await readFile(new URL(`../../../../testdata/motion/${name}`, import.meta.url)));
 

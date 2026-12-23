@@ -1,12 +1,13 @@
+import { make } from './dom.js';
 import { JOINT as J, MEASURED } from './motion-codec.js';
 import { BONES, poseBones, supportOf } from './motion-body.js';
 import { facingOf, OrbitCamera } from './motion-camera.js';
 import { canDraw, FigureRenderer } from './motion-gl.js';
 import { Playback } from './motion-playback.js';
-import { everSeen, pickJoint, prepare, sampleAt, trailAt } from './motion-pose.js';
+import { everSeen, pickJoint, sampleAt, trailAt } from './motion-pose.js';
 import { fill, JOINT_NAMES, PLAYER_WORDS } from './motion-words.js';
 
-export { PLAYER_WORDS, prepare, sampleAt };
+export { PLAYER_WORDS };
 export const COLOURS = { base: '#e9e2d8', left: '#6cbfe6', right: '#f39a4e' };
 export const JOINT_LABELS = JOINT_NAMES.map(name => PLAYER_WORDS[name]);
 const SPEEDS = [1, 2, 4, 10];
@@ -37,12 +38,6 @@ button[aria-pressed=true]{background:#ff6500;border-color:#ff6500;color:#101010}
 @container (max-width:370px){.total{display:none}}
 @container (max-height:300px){.views,.key,.row>:not(:first-child,.clock){display:none}.bar{grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:4px 12px}.row{display:contents}.row>:first-child{order:-1}}
 @media (forced-colors:active){.key i,.marks i,.spot,button[aria-pressed=true]{forced-color-adjust:none}button[aria-pressed=true]{background:Highlight;color:HighlightText;border-color:Highlight}}`;
-
-export const make = (tag, properties = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), properties);
-  node.append(...children);
-  return node;
-};
 
 /**
  * One figure with playback controls. Emits "time" (detail.frame) with every frame

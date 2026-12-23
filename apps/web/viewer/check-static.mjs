@@ -1,13 +1,12 @@
-import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { createServer as createSocket } from 'node:net';
-import { createRequire } from 'node:module';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { entry, GROUPS, listFiles, offlineWorker } from './build-offline.mjs';
+import { cross, dot, unit } from './src/motion-body.js';
 import { encodeTrack, JOINTS, parseCompact } from './src/motion-codec.js';
+import { openWitness, playwright, report } from './test/browser.js';
 
 /**
  * Does dist-motion do in a browser what it promises?
@@ -26,17 +25,7 @@ const { values: options } = parseArgs({ options: { seconds: { type: 'string', de
 const folder = fileURLToPath(new URL('dist-motion', import.meta.url)), PLACE = '/any/place/', CONTROL = 'control.invalid';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm' };
 
-function playwright() {
-  for (const place of [() => import.meta.url, () => join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'x.js')]) {
-    try { return createRequire(place())('playwright'); } catch { /* the next place */ }
-  }
-  throw new Error('Playwright was not found. Install it, or run this where it is installed globally.');
-}
-let failures = 0;
-function expect(what, right, detail = '') {
-  if (!right) failures++;
-  console.log(`${right ? 'ok   ' : 'WRONG'} ${what}${detail === '' ? '' : `: ${detail}`}`);
-}
+const { expect, end } = report();
 
 // ---- a file server that can be changed, cut and switched off ------------------
 
@@ -46,7 +35,8 @@ const change = (name, text) => changed.set(name, Buffer.from(text));
 const read = name => changed.has(name) ? changed.get(name) : readFile(join(folder, name));
 /** Publishes the folder with the changed files, as a new build would. */
 async function publish() {
-  const list = await listFiles(folder, { ...GROUPS, pages: ['index.html', ...GROUPS.pages] });
+  // check.html stands for a page of somebody's own, which adds the parts that it uses.
+  const list = await listFiles(folder, { ...GROUPS, pages: ['index.html', ...GROUPS.pages, 'viewer/engine.js', 'viewer/offline.js'] });
   for (const [name, data] of changed) if (name !== 'motion-offline.js') list[name] = entry(list[name]?.[0] ?? 'pages', data);
   change('motion-offline.js', await offlineWorker(list));
   return list;
@@ -71,29 +61,23 @@ const root = `http://127.0.0.1:${server.address().port}${PLACE}`;
 
 // ---- what three phones would send ---------------------------------------------
 
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const unit = v => v.map(x => x / Math.hypot(...v));
-function film(motion, bearing) {
+/** The movement from one side. Two phones never take their pictures at the same moments, and the solver refuses tracks in which they do. */
+function film(motion, bearing, phone) {
   const angle = bearing * Math.PI / 180, place = [4.5 * Math.cos(angle), 4.5 * Math.sin(angle), 1.3];
   const forward = unit([-place[0], -place[1], -0.3]), right = unit(cross(forward, [0, 0, 1])), down = cross(forward, right);
-  const frames = Array.from({ length: motion.frames }, (_, i) => ({ time: i / motion.frameRate, points: Array.from({ length: JOINTS }, (_, j) => {
+  const frames = Array.from({ length: motion.frames }, (_, i) => ({ time: phone / 300 + i / motion.frameRate, points: Array.from({ length: JOINTS }, (_, j) => {
     if (!motion.state[i * JOINTS + j]) return null;
     const p = motion.at(i, j).map((v, k) => v - place[k]), z = dot(p, forward);
     return [640 + 1000 * dot(p, right) / z, 360 + 1000 * dot(p, down) / z, 0.9];
   }) }));
   return [...encodeTrack({ width: 1280, height: 720, up: [right[2], down[2], forward[2]], clockSigma: 0.02, frames })];
 }
-const sample = parseCompact(await readFile(join(folder, 'motion-sample.rgm'))), tracks = [0, 80, 200].map(bearing => film(sample, bearing));
+const sample = parseCompact(await readFile(join(folder, 'motion-sample.rgm'))), tracks = [0, 80, 200].map((bearing, phone) => film(sample, bearing, phone));
 
 // ---- the browser ---------------------------------------------------------------
 
-const reached = [];
-const witness = createSocket(socket => {
-  socket.on('error', () => {});
-  socket.once('data', data => { reached.push(data.toString('latin1').split('\r\n')[0]); socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'); });
-});
-await new Promise(done => witness.listen(0, '127.0.0.1', done));
-const browser = await playwright().chromium.launch({ proxy: { server: `http://127.0.0.1:${witness.address().port}`, bypass: '127.0.0.1' }, args: ['--enable-unsafe-swiftshader'] });
+const witness = await openWitness(), { reached } = witness;
+const browser = await playwright().chromium.launch({ proxy: { server: witness.address, bypass: '127.0.0.1' }, args: ['--enable-unsafe-swiftshader'] });
 
 async function visit(context, name) {
   const page = await context.newPage();
@@ -253,5 +237,4 @@ try {
   server.close();
   witness.close();
 }
-console.log(failures ? `\n${failures} WRONG` : '\nOK');
-process.exitCode = failures ? 1 : 0;
+end();

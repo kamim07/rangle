@@ -4,13 +4,13 @@ import { Eyes, Timed } from './any-eyes.js';
 import { Sound } from './any-sound.js';
 import { AnyTake } from './any-take.js';
 import { Trouble } from './any-trouble.js';
-import { advice, flawOf, LiveTwo } from './any-two.js';
-import { $, say } from './capture-dom.js';
+import { advice, flawOfReflection, LiveTwo } from './any-two.js';
 import { DetectorPool } from './capture-detector.js';
 import { MEGABYTES, PoseFiles } from './capture-files.js';
 import { GravitySensor, pictureStands, STILL, stood } from './capture-gravity.js';
-import { bodyDirection, choosePerson, LINES, seen } from './capture-joints.js';
+import { bodyDirection, choosePerson, flawOf, LINES, seen } from './capture-joints.js';
 import { MARGIN } from './capture-take.js';
+import { $, say } from './dom.js';
 
 /**
  * Recording by one phone for itself: the live picture with the joints found in
@@ -38,7 +38,6 @@ export const troubleOf = error => error?.name === 'Trouble' || error?.name === '
 export class Recorder {
   /**
    * offline is the promise of Offline.start(). The page hears about
-   *   onReady()             the first time that a recording can begin
    *   onPhase(phase)        opening, ready, counting, recording, finding
    *   onProgress(done, all, what)  what is "programs", in bytes, or "joints"
    *   onTracks(files, notes)
@@ -159,8 +158,8 @@ export class Recorder {
   /** Writes what is seen, also again when another language was chosen. */
   tell() {
     if (!this.last) return;
-    for (const name of ['person', 'mirror']) {
-      const flaw = flawOf(this.last[name === 'mirror' ? 'reflection' : name], ...this.size), state = this.steady(name, !flaw ? 'yes' : flaw === 'missing' ? 'none' : 'no'), chip = $(`chip-${name}`);
+    for (const [name, flaw] of [['person', flawOf(this.last.person, ...this.size)], ['mirror', flawOfReflection(this.last.reflection, ...this.size)]]) {
+      const state = this.steady(name, !flaw ? 'yes' : flaw === 'missing' ? 'none' : 'no'), chip = $(`chip-${name}`);
       if (chip.dataset.state !== state) { chip.dataset.state = state; chip.querySelector('.state').replaceChildren(sign(state)); }
     }
     const key = this.steady('advice', this.advice);

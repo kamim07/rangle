@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { DeviceRole, hindrance } from '../src/capture-device.js';
-import { facts } from '../src/capture-dom.js';
 import { HostRole, shortened } from '../src/capture-host.js';
+import { facts } from '../src/dom.js';
 import { JOINTS } from '../src/motion-codec.js';
 import { openPage, until } from './capture-dom-fixture.js';
 
@@ -143,6 +143,12 @@ test('a failure to load is said in words, to the staff as well', async t => {
   await until(() => it.reports.length > 2);
   assert.match(it.reports.at(-1).message, /ファイルがサーバーにありません/, 'the reason stays until the phone leaves');
   for (const { message } of it.reports) assert.doesNotMatch(message, /[A-Za-z]{4}/);
+});
+
+test('a phone that was tilted or turned during a recording is noticed', () => {
+  const tilted = degrees => [0, -Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180)];
+  const moved = (after, turned) => DeviceRole.prototype.moved.call({ plumb: () => after, gravity: { turned: () => turned }, clock: { seconds: at => at / 1000 } }, { plumb: tilted(0), from: 1, to: 5 });
+  assert.deepEqual([moved(tilted(2.5), 1.5), moved(null, null), moved(tilted(3.5), 0), moved(tilted(0), 2.5)], [false, false, true, true]);
 });
 
 test('during a recording only the present is shown, and a tilt that comes later counts', async t => {
@@ -285,7 +291,7 @@ test('a list changes only where its values differ', t => {
 });
 
 test('the page has every place the scripts fill, and its forms cannot be wider than the screen', async () => {
-  const names = ['device', 'dom', 'host', 'page'], scripts = await Promise.all(names.map(name => readFile(new URL(`../src/capture-${name}.js`, import.meta.url), 'utf8')));
+  const names = ['capture-device', 'capture-dom', 'capture-host', 'capture-page'], scripts = await Promise.all(names.map(name => readFile(new URL(`../src/${name}.js`, import.meta.url), 'utf8')));
   const used = new Set(scripts.flatMap(text => [...text.matchAll(/(?:\$|\bon)\('([a-z-]+)'/g)].map(match => match[1]))), there = new Set([...page.matchAll(/ id="([a-z-]+)"/g)].map(match => match[1]));
   assert.ok(used.size > 60);
   assert.deepEqual([...used].filter(id => !there.has(id)), []);

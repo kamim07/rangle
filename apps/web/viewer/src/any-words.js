@@ -1,8 +1,7 @@
-import { learned, MORE } from './any-languages.js';
-import { REASONS } from './any-reasons.js';
+import compare from '../../../../testdata/motion/compare-reasons.json' with { type: 'json' };
+import solve from '../../../../testdata/motion/reasons.json' with { type: 'json' };
 import { ENGINE_REASONS } from './engine.js';
-import { JOINT } from './motion-codec.js';
-import { fill, PLAYER_WORDS } from './motion-words.js';
+import { PLAYER_WORDS } from './motion-words.js';
 import { PAIR_WORDS } from './motion-pair.js';
 import { OFFLINE_REASONS } from './offline.js';
 
@@ -13,6 +12,9 @@ import { OFFLINE_REASONS } from './offline.js';
  *
  * Sentences are short and stand alone, because word order differs. A difference
  * between two movements is never called a mistake: that is for the teacher to say.
+ *
+ * No page loads this list. The build takes one language out of it for each of
+ * any-words-ja.js and any-words-en.js.
  */
 export const WORDS = Object.freeze({
   // ---- the page itself
@@ -314,7 +316,7 @@ const PLAYER = Object.freeze({
 const JAPANESE = { ...PAIR_WORDS, figure: PLAYER_WORDS.figure, pairFigure: PAIR_WORDS.figure };
 
 /** Sentences of the solver, the comparison and the storage, which have their words where they arise. */
-const OTHERS = Object.freeze({ ...OFFLINE_REASONS, ...ENGINE_REASONS, ...REASONS });
+const OTHERS = Object.freeze({ ...OFFLINE_REASONS, ...ENGINE_REASONS, ...solve, ...compare });
 
 /** Everything that has to be translated, as { key: { note, ja, en } }. */
 export function table() {
@@ -322,70 +324,5 @@ export function table() {
   const reasons = Object.entries(OTHERS).map(([key, { ja, en }]) => [`reason.${key}`, { note: 'Why something did not work, or a remark on a result', ja, en }]);
   return { ...WORDS, ...Object.fromEntries([...player, ...reasons]) };
 }
-
-/** Languages that can be chosen, each by its own name. */
-export const LANGUAGES = Object.freeze({ ja: '日本語', en: 'English', ...Object.fromEntries(Object.entries(MORE).map(([code, { name }]) => [code, name])) });
-const RIGHT_TO_LEFT = new Set(['ar', 'ckb', 'dv', 'fa', 'he', 'ps', 'sd', 'ug', 'ur', 'yi']);
-
-/** The first language that somebody reads and this page speaks; English if there is none. */
-export function languageFor(wanted, known = Object.keys(LANGUAGES)) {
-  for (const tag of wanted) {
-    const parts = tag.split('-');
-    for (let n = parts.length; n; n--) {
-      const found = known.find(code => code.toLowerCase() === parts.slice(0, n).join('-').toLowerCase());
-      if (found) return found;
-    }
-  }
-  return 'en';
-}
-
-/** All words in one language, with numbers and units as they are written there. */
-export class Speech {
-  /** tags are the languages of the browser: somebody in London writes numbers and days as in London. */
-  constructor(code, tags = []) {
-    this.code = code;
-    this.words = table();
-    this.direction = RIGHT_TO_LEFT.has(code) ? 'rtl' : 'ltr';
-    this.tag = tags.find(tag => tag.toLowerCase().startsWith(`${code.toLowerCase()}-`)) ?? code;
-  }
-  has(key) { return Object.hasOwn(this.words, key); }
-  /** The words of any-languages.js, as soon as they were loaded. */
-  get own() { return learned[this.code] ?? {}; }
-  /** The words of a key with its values. A number is written as in this language. */
-  say(key, values = {}) {
-    const text = this.own[key] ?? this.words[key]?.[this.code] ?? this.words[key]?.en;
-    if (text === undefined) throw new Error(`no words for ${key}`);
-    return fill(text, Object.fromEntries(Object.entries(values).map(([name, value]) => [name, typeof value === 'number' ? this.number(value) : value])));
-  }
-  /** One sentence for an error, a Trouble or a refusal of the solver. */
-  sorry(error) {
-    const own = [`trouble.${error?.key}`, `trouble.${error?.reason ?? error?.code}`, `reason.${error?.key}`, `reason.${error?.reason ?? error?.code}`].find(key => this.has(key));
-    // A solver that is newer than this page may have reasons of its own.
-    return this.say(own ?? (error?.name === 'EngineError' ? 'trouble.refused' : 'trouble.unknown'), error?.values);
-  }
-  /** The words for MotionPlayer or, with pair, for PairPlayer. */
-  player(pair = false) {
-    const words = Object.fromEntries(Object.keys(PLAYER).map(key => [key, this.say(`player.${key}`)]));
-    return { ...words, lang: this.tag, figure: pair ? words.pairFigure : words.figure };
-  }
-  /** Name of a joint by its number in the files, 20 for the hips, -1 for the whole body. */
-  joint(number) { return this.say(`player.${[...Object.keys(JOINT), 'hips'][number] ?? 'body'}`); }
-
-  number(value, options) { return new Intl.NumberFormat(this.tag, options).format(value); }
-  /** A number with its unit, which must not be torn apart at the end of a line. Japanese and Chinese write no space between them. */
-  unit(value, unit, digits = 0) {
-    const text = this.number(value, { style: 'unit', unit, unitDisplay: unit === 'degree' ? 'narrow' : 'short', minimumFractionDigits: digits, maximumFractionDigits: digits });
-    return text.replace(/\s/g, /^(ja|zh)/.test(this.code) ? '' : '\u00a0');
-  }
-  /** Written as on the clock of the player. */
-  seconds(value, digits = 1) { return this.say('player.clock', { time: this.number(value, { minimumFractionDigits: digits, maximumFractionDigits: digits }) }).replace(' ', '\u00a0'); }
-  length(millimetres) { return this.unit(millimetres / 10, 'centimeter'); }
-  metres(value) { return this.unit(value, 'meter'); }
-  angle(degrees) { return this.unit(degrees, 'degree'); }
-  percent(value) { return this.number(value / 100, { style: 'percent' }); }
-  megabytes(bytes) { return this.unit(bytes / 1e6, 'megabyte', bytes < 1e7 ? 1 : 0); }
-  date(time) { return new Intl.DateTimeFormat(this.tag, { dateStyle: 'medium', timeStyle: 'short' }).format(time); }
-  /** With 24 hours in every language: people compare it between phones, and these may speak different ones. */
-  clock(time) { return new Intl.DateTimeFormat(this.tag, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(time); }
-  list(parts) { return Intl.ListFormat ? new Intl.ListFormat(this.tag, { type: 'conjunction' }).format(parts) : parts.join(', '); }
-}
+/** One of these two languages, in the form of the files with the others. */
+export const wordsIn = code => Object.fromEntries(Object.entries(table()).map(([key, row]) => [key, row[code]]));

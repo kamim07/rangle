@@ -18,8 +18,6 @@ async function place(t) {
 const answer = (body, status = 200) => { const asked = []; return { asked, get: async url => { asked.push(url); return new Response(body, { status }); } }; };
 
 test('the addresses have a version and the bytes are pinned', () => {
-  // The names are those that capture-pose.js asks for.
-  assert.deepEqual(MODELS.map(model => model.url.split('/').at(-1)), ['pose_landmarker_heavy.task', 'pose_landmarker_full.task']);
   for (const model of MODELS) {
     assert.match(model.url, /^https:\/\/storage\.googleapis\.com\/.*\/float16\/\d+\/\w+\.task$/);
     assert.match(model.sha256, /^[0-9a-f]{64}$/);

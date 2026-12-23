@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { arrowOf, PAIR_WORDS } from '../src/motion-pair.js';
 import { PLAYER_WORDS } from '../src/motion-words.js';
-import { asked, leave, options, settled, visit } from './browser-fixture.js';
+import { leave, parts, settled, visit } from './browser-fixture.js';
 
 const ELBOW = 5;
 const PAIR = `import { PairPlayer } from '/motion-pair.js'; import { parseCompact } from '/motion-codec.js'; import { pairOf } from '/pair-fixture.js';
@@ -46,7 +46,7 @@ test('an arrow ends exactly at its goal, and none is drawn where it could not be
   for (const to of [[10, 22], [60, 10], [-90, -300]]) assert.equal(arrowOf([10, 10], to).split('L')[3], to.map(v => v.toFixed(1)).join(' '));
 });
 
-test('the teacher can be seen where the two differ and hardly where they do not', options, async () => {
+test('the teacher can be seen where the two differ and hardly where they do not', parts.options, async () => {
   const page = await open();
   assert.equal(await page.evaluate(() => canShow), true);
   const counts = await page.evaluate(async () => {
@@ -69,7 +69,7 @@ test('the teacher can be seen where the two differ and hardly where they do not'
   await leave(page);
 });
 
-test('a finding shows the way from the learner\'s joint to the teacher\'s, in both ways to look', options, async () => {
+test('a finding shows the way from the learner\'s joint to the teacher\'s, in both ways to look', parts.options, async () => {
   for (const look of [{ width: 390, height: 600 }, { width: 667, height: 290 }]) {
     const page = await open(look);
     for (const mode of ['laid', 'beside']) {
@@ -105,7 +105,7 @@ test('a finding shows the way from the learner\'s joint to the teacher\'s, in bo
   }
 });
 
-test('an arrow is hollow where a joint was guessed and gone where nobody saw it', options, async () => {
+test('an arrow is hollow where a joint was guessed and gone where nobody saw it', parts.options, async () => {
   const page = await open();
   const look = async state => {
     await page.evaluate(state => { learner.state.fill(state, 0); learner.state.fill(2, 0); for (let f = 0; f < learner.frames; f++) learner.state[f * 20 + 5] = state; player.show(teacher, learner, matched); player.setFinding(finding); }, state);
@@ -118,7 +118,7 @@ test('an arrow is hollow where a joint was guessed and gone where nobody saw it'
   await leave(page);
 });
 
-test('with reduced motion a finding stands still at its clearest moment', options, async () => {
+test('with reduced motion a finding stands still at its clearest moment', parts.options, async () => {
   const page = await open();
   await page.evaluate(() => player.setFinding(finding));
   await settled(page);
@@ -128,7 +128,7 @@ test('with reduced motion a finding stands still at its clearest moment', option
   await leave(page);
 });
 
-test('a finding repeats slowly until somebody goes elsewhere, and then everything is as before', options, async () => {
+test('a finding repeats slowly until somebody goes elsewhere, and then everything is as before', parts.options, async () => {
   const page = await open({ reducedMotion: 'no-preference' });
   const seen = await page.evaluate(async () => {
     player.setSpeed(0.5);
@@ -159,7 +159,7 @@ test('a finding repeats slowly until somebody goes elsewhere, and then everythin
   await leave(page);
 });
 
-test('a stretch on the time line can be chosen by finger and by keyboard, and says what it is', options, async () => {
+test('a stretch on the time line can be chosen by finger and by keyboard, and says what it is', parts.options, async () => {
   const page = await open({ width: 320, height: 480 });
   await page.evaluate(() => player.setMarks([finding, { joint: 'hips', from: 5, to: 9 }, { from: 48, to: 70 }]));
   const boxes = await page.evaluate(() => { const line = player.slider.getBoundingClientRect(); return [...player.marks.children].map(b => { const { x, y, width, height } = b.getBoundingClientRect(); return { x, y, width, height, name: b.getAttribute('aria-label'), at: (x - line.x - 8) / (line.width - 16) }; }); });
@@ -177,7 +177,7 @@ test('a stretch on the time line can be chosen by finger and by keyboard, and sa
   await leave(page);
 });
 
-test('"time" tells the frames of both, and the clock the time of the learner', options, async () => {
+test('"time" tells the frames of both, and the clock the time of the learner', parts.options, async () => {
   const page = await open();
   const rows = await page.evaluate(async () => { const out = []; for (const step of [0, 33, 60, 94]) { player.seek(step); await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); out.push([told.findLast(t => t.type === 'time'), player.root.querySelector('.clock').textContent, matched[step], learner.duration]); } return out; });
   rows.forEach(([detail, clock, pair, whole], i) => {
@@ -188,7 +188,7 @@ test('"time" tells the frames of both, and the clock the time of the learner', o
   await leave(page);
 });
 
-test('a tap chooses a joint of the figure that was tapped, and says nothing about a difference', options, async () => {
+test('a tap chooses a joint of the figure that was tapped, and says nothing about a difference', parts.options, async () => {
   const page = await open();
   await page.evaluate(() => { player.setMode('beside'); player.pause(); player.seek(30); player.view('front', true); });
   await settled(page);
@@ -203,7 +203,7 @@ test('a tap chooses a joint of the figure that was tapped, and says nothing abou
   await leave(page);
 });
 
-test('everything fits on phones, in long words and in both directions, and has a name', options, async () => {
+test('everything fits on phones, in long words and in both directions, and has a name', parts.options, async () => {
   const long = { lang: 'de', front: 'Vorne', left: 'Links', right: 'Rechts', back: 'Hinten', top: 'Oben', teacher: 'Vorbild', learner: 'Übende', play: 'Abspielen', speed1: 'Normal', trails: 'Spuren', legendEstimated: 'geschätzt' };
   for (const html of ['lang="ja"', 'lang="ar" dir="rtl"']) for (const [width, height] of [[320, 480], [430, 700], [568, 280], [740, 320]]) {
     const page = await open({ width, height, html });
@@ -228,7 +228,7 @@ test('everything fits on phones, in long words and in both directions, and has a
   }
 });
 
-test('arrow, rings and stretches keep their colours where the system chooses all others', options, async () => {
+test('arrow, rings and stretches keep their colours where the system chooses all others', parts.options, async () => {
   const page = await open({ forcedColors: 'active' });
   await page.evaluate(() => { player.setMode('beside'); player.setMarks([finding]); player.setFinding(finding); });
   await settled(page);
@@ -237,7 +237,7 @@ test('arrow, rings and stretches keep their colours where the system chooses all
   await leave(page);
 });
 
-test('a lost graphics context comes back with both figures', options, async () => {
+test('a lost graphics context comes back with both figures', parts.options, async () => {
   const page = await open();
   const differ = await page.evaluate(async () => {
     const look = () => { const to = Object.assign(document.createElement('canvas'), { width: 300, height: 300 }).getContext('2d'); player.paint(true); to.drawImage(player.canvas, 0, 0, 300, 300); return to.getImageData(0, 0, 300, 300).data; };
@@ -260,7 +260,7 @@ test('a lost graphics context comes back with both figures', options, async () =
   await leave(page);
 });
 
-test('two figures outside the screen cost nothing', options, async () => {
+test('two figures outside the screen cost nothing', parts.options, async () => {
   const page = await visit('<div id="p" style="height:400px"></div><div style="height:3000px"></div>', PAIR, { reducedMotion: 'no-preference', prepare: () => { window.steps = 0; const next = window.requestAnimationFrame; window.requestAnimationFrame = run => { window.steps++; return next(run); }; } });
   await page.evaluate(() => player.setFinding(finding));
   await page.waitForFunction(() => window.steps > 6);
@@ -272,7 +272,7 @@ test('two figures outside the screen cost nothing', options, async () => {
   await leave(page);
 });
 
-test('fifty pairs one after the other leave nothing behind', options, async () => {
+test('fifty pairs one after the other leave nothing behind', parts.options, async () => {
   const page = await open({}, 'height:300px'), session = await page.context().newCDPSession(page);
   const run = times => page.evaluate(times => { for (let i = 0; i < times; i++) { player.show(teacher, learner, matched); player.setMarks([finding, { from: 3, to: 9 }]); player.setFinding(finding); player.setMode(i % 2 ? 'beside' : 'laid'); player.paint(true); } player.clear(); }, times);
   const size = async () => { await settled(page); await session.send('HeapProfiler.collectGarbage'); return { heap: (await session.send('Runtime.getHeapUsage')).usedSize, ...await session.send('Memory.getDOMCounters') }; };
@@ -287,7 +287,7 @@ test('fifty pairs one after the other leave nothing behind', options, async () =
   await leave(page);
 });
 
-test('another language reaches every word of two figures, and only this server is asked', options, async () => {
+test('another language reaches every word of two figures, and only this server is asked', parts.options, async () => {
   const page = await open();
   const left = await page.evaluate(async () => {
     const { PAIR_WORDS } = await import('/motion-pair.js');
@@ -300,11 +300,11 @@ test('another language reaches every word of two figures, and only this server i
   assert.deepEqual(left.filter(text => /[\u3040-\u30ff\u4e00-\u9fff]/.test(text)), []);
   for (const key of ['teacher', 'learner', 'modes', 'laid', 'beside', 'marks']) assert.ok(left.some(text => text.startsWith(`«${key}»`)), key);
   assert.ok(left.some(text => /«mark» «rightElbow».* 1,67 2,03/.test(text)));
-  assert.ok(asked.length > 10 && asked.every(url => url.startsWith(page.home) || url.startsWith('data:') || new URL(url).hostname === '127.0.0.1'), asked.join());
+  assert.ok(page.asked.length > 10 && page.asked.every(url => url.startsWith(parts.home) || url.startsWith('data:') || new URL(url).hostname === '127.0.0.1'), page.asked.join());
   await leave(page);
 });
 
-test('a page hears of the moment at which the figures stop', options, async () => {
+test('a page hears of the moment at which the figures stop', parts.options, async () => {
   const page = await open();
   await page.evaluate(() => { player.play(); });
   await page.waitForFunction(() => told.filter(({ type }) => type === 'time').length > 2);

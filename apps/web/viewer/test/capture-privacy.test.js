@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const folder = new URL('../src/', import.meta.url), page = await readFile(new URL('../../web/capture.html', import.meta.url), 'utf8');
-const names = (await readdir(folder)).filter(name => name.startsWith('capture-'));
+const names = (await readdir(folder)).filter(name => name.startsWith('capture-') || name === 'dom.js');
 const sources = new Map(await Promise.all(names.map(async name => [name, await readFile(new URL(name, folder), 'utf8')])));
 
 // Every way a browser offers to keep a picture, or to send one past the policy.

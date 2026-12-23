@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Eyes, partOf, Timed, TimedQueue } from '../src/any-eyes.js';
-import { advice, flawOf, followTwo, LiveTwo, MIRROR, viewsApart } from '../src/any-two.js';
-import { boxOf } from '../src/capture-joints.js';
+import { advice, followTwo, LiveTwo, MIRROR, viewsApart } from '../src/any-two.js';
+import { boxOf, flawOf } from '../src/capture-joints.js';
 import { readTrack } from '../src/capture-take.js';
 
 // An artificial athlete one metre from a mirror, filmed as the page asks for it, with

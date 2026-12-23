@@ -1,11 +1,10 @@
 import { chooseUp } from './capture-gravity.js';
-import { bodyDirection, boxOf, companyOf, countSeen, coverage, ENOUGH, followPerson } from './capture-joints.js';
-import { density, MAX_WAITING } from './capture-frames.js';
-import { MARGIN, Take } from './capture-take.js';
+import { bodyDirection, boxOf, countSeen, coverage, ENOUGH } from './capture-joints.js';
+import { MAX_WAITING } from './capture-frames.js';
+import { FAIR, MARGIN, Take, USELESS } from './capture-take.js';
 import { cutOut, Eyes, partOf, TimedQueue } from './any-eyes.js';
 import { Trouble } from './any-trouble.js';
 import { followTwo } from './any-two.js';
-import { encodeTrack, JOINTS } from './motion-codec.js';
 
 /**
  * One recording of one person by this phone alone, with or without a mirror.
@@ -14,9 +13,6 @@ import { encodeTrack, JOINTS } from './motion-codec.js';
  * device, and keys of any-words.js where something is wrong.
  */
 
-const LEAST = 15; // frames, MinTrackFrames in motion/track.go
-const FAIR = 0.7, USELESS = 0.25; // share of frames that show the whole body
-const NOTICED = 0.2, MOSTLY = 0.5, ALIKE = 0.7; // see capture-take.js
 const TOGETHER = 0.4; // share of frames that have to show both, the person and the reflection
 /**
  * Seconds that the clock of this phone may be off. A network sets it, but some
@@ -34,9 +30,9 @@ export class AnyTake extends Take {
    * recording. So the first one waits until its own pictures have settled it.
    */
   constructor(pool, seconds, { mirror = false, tuned = false } = {}) {
-    super(mirror ? new Eyes(pool) : pool, seconds, MAX_WAITING);
+    super(mirror ? new Eyes(pool) : pool, seconds);
     Object.assign(this, { mirror, detectors: pool, begun: tuned, chosen: tuned });
-    if (mirror) this.queue = new TimedQueue(MAX_WAITING);
+    if (mirror) this.queue = new TimedQueue();
     if (pool.parallel) this.work();
   }
   /** Take calls this before anything above is there, and that call is not meant. */
@@ -81,15 +77,8 @@ export class AnyTake extends Take {
     return this.detectors.tune(three.map(picture => cutOut(picture, part)));
   }
 
-  /** Throws when these pictures cannot become a movement. */
-  check() {
-    const camera = density(this.filmed), times = this.rows.map(row => row.time / 1000), analysed = density(times);
-    if (this.turned) throw new Trouble('take.turned');
-    if (camera.span < this.seconds * 0.8 || !camera.steady) throw new Trouble('take.stopped');
-    if (!camera.enough) throw new Trouble('take.dark', { rate: Math.round(camera.rate) });
-    if (!analysed.enough && this.queue.lost) throw new Trouble('take.slow');
-    if (!analysed.enough || times.length < LEAST || analysed.span < camera.span * 0.9) throw new Trouble('take.part');
-  }
+  /** With keys of any-words.js, where pictures that stopped for a moment have the same words as those that stopped for good. */
+  refuse(key, values) { throw new Trouble(`take.${key === 'jerky' ? 'stopped' : key}`, values); }
 
   /**
    * The files for the solver, and keys of remarks: { files, notes }. With a mirror
@@ -99,27 +88,23 @@ export class AnyTake extends Take {
    * milliseconds between the times of the pictures and the time of day.
    */
   tracks({ plumb, sign, clock }) {
-    this.check();
-    const [width, height] = this.size, frames = this.rows.map(row => ({ ...row, time: row.time / 1000 })), { files, notes } = this.mirror ? this.both(frames) : this.alone(frames, width, height);
+    const { frames } = this.frames(), { bodies, ...remarks } = this.mirror ? this.both(frames) : this.alone(frames);
     // Several phones: their clocks tell this recording from an earlier one of the same movement. Minute
     // and second within the hour are enough for that, and nobody learns from them when somebody was filmed.
     const began = this.mirror ? MARGIN : Math.floor((clock / 1000 + frames[0].time) % HOUR * 10) / 10;
-    const up = chooseUp(plumb, bodyDirection(files[0]), sign), start = frames[0].time - began;
-    const pack = people => encodeTrack({ width, height, up, clockSigma: this.mirror ? 0 : OWN_CLOCK, frames: frames.map(({ time }, i) => ({ time: time - start, points: people[i] ?? new Array(JOINTS).fill(null) })) });
-    return { files: files.map(pack), notes };
+    const facts = { offset: began - frames[0].time, clockSigma: this.mirror ? 0 : OWN_CLOCK, up: chooseUp(plumb, bodyDirection(bodies[0]), sign) };
+    return { files: bodies.map(body => this.pack(frames, body, facts)), notes: Object.keys(remarks).filter(key => remarks[key]) };
   }
   both(frames) {
     const { person, reflection, sure } = followTwo(frames), shared = person.filter((body, i) => body && reflection[i]).length / frames.length;
     // If only one was found, it was the person, whatever following it made of that.
-    if (coverage(person.map((body, i) => body ?? reflection[i])) < USELESS) throw new Trouble('take.person');
-    if (coverage(reflection) < USELESS || shared < TOGETHER) throw new Trouble('take.reflection');
-    if (coverage(person) < USELESS) throw new Trouble('take.person');
-    return { files: [person, reflection], notes: [...Math.min(coverage(person), coverage(reflection)) < FAIR ? ['cut'] : [], ...sure < SURE ? ['mixed'] : []] };
+    if (coverage(person.map((body, i) => body ?? reflection[i])) < USELESS) this.refuse('person');
+    if (coverage(reflection) < USELESS || shared < TOGETHER) this.refuse('reflection');
+    if (coverage(person) < USELESS) this.refuse('person');
+    return { bodies: [person, reflection], cut: Math.min(coverage(person), coverage(reflection)) < FAIR, mixed: sure < SURE };
   }
-  alone(frames, width, height) {
-    const person = followPerson(frames, width, height), company = companyOf(frames, person, width, height), others = company.times > 1 ? company.share : 0, whole = coverage(person);
-    if (others >= MOSTLY && company.likeness >= ALIKE) throw new Trouble('take.crowd');
-    if (whole < USELESS) throw new Trouble('take.person');
-    return { files: [person], notes: [...whole < FAIR ? ['cut'] : [], ...others >= NOTICED ? ['crowd'] : []] };
+  alone(frames) {
+    const { person, cut, crowd } = this.person(frames);
+    return { bodies: [person], cut, crowd };
   }
 }

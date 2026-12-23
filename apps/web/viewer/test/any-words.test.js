@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { learn, learned, MORE } from '../src/any-languages.js';
-import { LANGUAGES, languageFor, Speech, table, WORDS } from '../src/any-words.js';
+import { LANGUAGES, languageFor, learn, LOADED } from '../src/any-languages.js';
+import { Speech } from '../src/any-speech.js';
+import { table, WORDS } from '../src/any-words.js';
+import { REFUSALS } from '../src/capture-take.js';
 import { PAIR_WORDS } from '../src/motion-pair.js';
 import { PLAYER_WORDS } from '../src/motion-words.js';
-import { asModule, reasons } from '../pack-reasons.mjs';
 
 const read = path => readFile(new URL(path, import.meta.url), 'utf8');
 const all = table(), page = await read('../../web/anywhere.html');
-const names = (await readdir(new URL('../src/', import.meta.url))).filter(name => name.startsWith('any-') && !/^any-(words|reasons)/.test(name));
+const names = (await readdir(new URL('../src/', import.meta.url))).filter(name => name.startsWith('any-') && !name.startsWith('any-words'));
 const sources = (await Promise.all(names.map(name => read(`../src/${name}`)))).join('\n');
 const braces = text => [...text.matchAll(/\{(\w+)\}/g)].map(([, name]) => name).sort();
+for (const code of LOADED) await learn(code);
 
 test('every key has a note, Japanese and English with the same braces', () => {
   for (const [key, { note, ja, en }] of Object.entries(all)) {
@@ -21,33 +23,25 @@ test('every key has a note, Japanese and English with the same braces', () => {
   }
 });
 
-test('other languages have the same keys and braces', async () => {
-  for (const [code, { name }] of Object.entries(MORE)) {
-    await learn(code);
-    const words = learned[code];
-    assert.ok(name && words, code);
-    // A solver that is newer than this page may have more reasons; their words may be here already.
-    assert.deepEqual(Object.keys(words).filter(key => !all[key] && !key.startsWith('reason.')), [], `${code} has keys that nobody asks for`);
-    assert.deepEqual(Object.keys(all).filter(key => !words[key]), [], `${code} lacks words`);
-    for (const [key, text] of Object.entries(words)) assert.deepEqual(braces(text), braces(all[key]?.en ?? ''), `${code} ${key}`);
-  }
-});
-
 test('the page asks for no key that is not there, and no key waits in vain', () => {
   const used = new Set([...page.matchAll(/data-(?:t|label)="([^"]+)"/g), ...sources.matchAll(/'((?:app|start|saved|stored|how|height|live|calc|track|gather|view|facts|note|open|pair|diff|tempo|time|mark|send|trouble)\.[\w.]+)'/g)].map(([, key]) => key));
   for (const key of used) assert.ok(WORDS[key], `${key} has no words`);
   // Written in the source without their first part.
   for (const [, key] of sources.matchAll(/new Trouble\('([\w.]+)'/g)) used.add(`trouble.${key}`);
-  for (const key of ['camera.denied', 'camera.failed', 'pose.missing', 'pose.unsafe', 'pose.network', 'too_long', 'unknown', 'refused', 'no_level']) used.add(`trouble.${key}`);
+  for (const key of [...Object.keys(REFUSALS).filter(key => key !== 'jerky'), ...[...sources.matchAll(/\.refuse\('(\w+)'/g)].map(([, key]) => key)]) used.add(`trouble.take.${key}`);
+  for (const key of ['camera.denied', 'camera.failed', 'pose.missing', 'pose.unsafe', 'pose.network', 'too_long', 'no_level']) used.add(`trouble.${key}`);
   for (const flaw of ['missing', 'feet', 'head', 'side', 'small', 'hidden']) for (const body of ['person', 'mirror']) used.add(`live.${body}.${flaw}`);
   for (const key of ['live.mirror.along', 'live.mirror.straight', 'live.sideways', 'live.down', 'live.upright', 'live.level.silent', 'live.level.unsure', 'note.cut', 'note.crowd', 'note.mixed', 'note.unwatched']) used.add(key);
   assert.deepEqual([...used].filter(key => !WORDS[key]), []);
   assert.deepEqual(Object.keys(WORDS).filter(key => !used.has(key)), []);
 });
 
-test('the players get every word they have, in every language', async () => {
+test('no phone gets the notes for translators and a second language', () => {
+  assert.doesNotMatch(sources, /from '\.\/any-words\.js'/, 'words come from any-languages.js and any-words-en.js, which the build makes small');
+});
+
+test('the players get every word they have, in every language', () => {
   for (const code of Object.keys(LANGUAGES)) {
-    await learn(code);
     const words = new Speech(code), one = words.player(), two = words.player(true);
     assert.deepEqual(Object.keys(PLAYER_WORDS).filter(key => !one[key]), []);
     assert.deepEqual(Object.keys(PAIR_WORDS).filter(key => !two[key]), []);
@@ -57,18 +51,15 @@ test('the players get every word they have, in every language', async () => {
   }
 });
 
-test('the sentences of the solver are the ones in testdata', async () => {
-  // After a change there: node pack-reasons.mjs
-  assert.equal(await read('../src/any-reasons.js'), asModule(await reasons()));
-});
-
 test('the language is one that somebody reads', () => {
   assert.equal(languageFor(['ja-JP', 'en']), 'ja');
   assert.equal(languageFor(['tlh', 'ja']), 'ja');
   assert.equal(languageFor(['tlh']), 'en');
   assert.equal(languageFor([]), 'en');
+  assert.equal(languageFor([undefined, 5, 'fr']), 'fr', 'nothing was chosen before, or something strange is stored');
   assert.equal(languageFor(['zh-hant-TW'], ['en', 'zh', 'zh-Hant']), 'zh-Hant');
-  assert.equal(languageFor(['pt-BR'], ['en', 'pt']), 'pt');
+  // As phones name them. Without its own words a region gets those of the language.
+  for (const [tag, code] of Object.entries({ 'zh-CN': 'zh', 'zh-Hans-CN': 'zh', 'zh-SG': 'zh', 'hi-IN': 'hi', 'ar-EG': 'ar', 'ar-MA': 'ar', ar: 'ar', 'id-ID': 'id', 'pt-BR': 'pt' })) assert.equal(languageFor([tag, 'en']), code, tag);
   assert.deepEqual(Object.keys(LANGUAGES).slice(0, 2), ['ja', 'en']);
 });
 

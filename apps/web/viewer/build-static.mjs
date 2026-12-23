@@ -10,8 +10,8 @@ import { GROUPS, writeOffline } from './build-offline.mjs';
  * the first two.
  */
 const at = path => fileURLToPath(new URL(path, import.meta.url)), web = at('../web'), out = at('dist-motion');
-// Served, but not stored on devices: licences, and what only browsers without module workers need.
-const BESIDE = ['viewer/THIRD_PARTY_LICENSES.txt', 'viewer/engine/LICENSE', 'viewer/pose/LICENSE', 'viewer/pose/NOTICE',
+// Served, but not stored on devices: parts for pages that other people make, licences, and what only browsers without module workers need.
+const BESIDE = ['viewer/motion-embed.js', 'viewer/engine.js', 'viewer/offline.js', 'viewer/THIRD_PARTY_LICENSES.txt', 'viewer/engine/LICENSE', 'viewer/pose/LICENSE', 'viewer/pose/NOTICE',
   'viewer/pose/vision_wasm_internal.js', 'viewer/pose/vision_wasm_internal.wasm'];
 
 const place = async (from, to) => {

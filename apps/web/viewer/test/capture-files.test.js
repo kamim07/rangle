@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { MEGABYTES, PoseFiles } from '../src/capture-files.js';
 import { Patience } from '../src/capture-patience.js';
-import { MODELS } from '../fetch-pose.mjs';
+import { GROUPS } from '../build-offline.mjs';
+import { fileOf, MODELS } from '../fetch-pose.mjs';
 
 const EMPTY = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]); // the smallest WebAssembly module
 /** Answers requests from a plan and notes them. */
@@ -25,6 +27,11 @@ test('the page loads each large file once, however many workers need it', async 
   assert.deepEqual(heard.at(-1), [5008, 5008]);
   // What people are told before they load it.
   assert.ok(Math.abs(MODELS[0].bytes + 13.8e6 - MEGABYTES * 1e6) < 1e6);
+  assert.ok((await readFile(new URL('../../web/capture.html', import.meta.url), 'utf8')).includes(`約${MEGABYTES}MBを読み込む`));
+  // The other model that a DetectorPool asks for, by the name under which it is fetched and stored.
+  await files.model('full');
+  assert.deepEqual([asked[0], asked[2]], MODELS.map(fileOf));
+  for (const name of asked) assert.ok(GROUPS.pose.includes(`viewer/pose/${name}`), name);
 });
 
 test('tries again when the connection breaks, and says in words what went wrong', async t => {

@@ -1,7 +1,8 @@
 import { StaffLine } from './capture-api.js';
 import { DeviceRole } from './capture-device.js';
-import { $, keepClear, readCode, say } from './capture-dom.js';
+import { keepClear, readCode } from './capture-dom.js';
 import { HostRole } from './capture-host.js';
+import { $, say } from './dom.js';
 
 /**
  *   capture.html                the staff member who runs the recording

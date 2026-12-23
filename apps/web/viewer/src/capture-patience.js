@@ -1,4 +1,5 @@
 const TICK = 1000; // milliseconds
+export const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
 /**
  * Calls act once nothing was heard for the given time. Phones stop a page while

@@ -1,18 +1,18 @@
-import { BODIES, drawMirror, drawPhones, sign, thumbnail } from './any-draw.js';
+import { BODIES, drawMirror, drawPhones, remover, sign, thumbnail } from './any-draw.js';
 import { AnyEngine, stopped, unanswered } from './any-engine.js';
 import { differenceWords, onlyWords, paceWords, tempoWords, timeWords, unseenJoints } from './any-findings.js';
-import { learn } from './any-languages.js';
+import { LANGUAGES, languageFor, learn } from './any-languages.js';
 import { Marks } from './any-marks.js';
 import { parseMovement, readFile, readText } from './any-pack.js';
 import { nextMinute, Recorder } from './any-record.js';
 import { copyLink, giveTrack, keepTracks, Sender } from './any-send.js';
+import { Speech } from './any-speech.js';
 import { forgetAll, onForgotten, recall, remember, Shelf } from './any-store.js';
-import { Trouble } from './any-trouble.js';
+import { Trouble, troubleWith } from './any-trouble.js';
 import { MIRROR } from './any-two.js';
-import { LANGUAGES, languageFor, Speech } from './any-words.js';
-import { $, make, say } from './capture-dom.js';
 import { MEGABYTES } from './capture-files.js';
 import { readTrack } from './capture-take.js';
+import { $, make, say } from './dom.js';
 import { JOINTS } from './motion-codec.js';
 import { MotionPlayer, STYLE } from './motion-player.js';
 import { PairPlayer } from './motion-pair.js';
@@ -50,7 +50,7 @@ const MOST_PHONES = 4;
 const PROGRAMS = 60e6; // bytes that a device stores for recording, as long as the exact number is not known
 
 const known = recall(), tags = [...navigator.languages ?? [navigator.language ?? 'en']];
-let speech = new Speech(LANGUAGES[known.language] ? known.language : languageFor(tags), tags);
+let speech = new Speech(languageFor([known.language, ...tags]), tags);
 const t = (key, values) => speech.say(key, values);
 
 const shelf = new Shelf(), engine = new AnyEngine();
@@ -229,6 +229,12 @@ $('working-stop').addEventListener('click', () => { void stop(); });
 class Hero extends MotionPlayer {
   static style = `${STYLE}.bar,.views,.key{display:none!important}:host{background:none}`;
   static trails = false;
+  /** Turns by itself until somebody takes hold of it, and never for people who asked for less motion, even if they press "play". */
+  held = this.calm;
+  advance(now) {
+    if (this.playing && !this.held && this.before !== null) this.camera.turn((now - this.before) / 1000 * 0.35, 0);
+    super.advance(now);
+  }
 }
 let sample;
 async function startHero() {
@@ -237,17 +243,8 @@ async function startHero() {
   hero = new Hero($('hero'), { words: speech.player() });
   hero.show(sample);
   hero.view('front', true, 0.6);
-  // It turns by itself until somebody takes hold of it.
-  let still = hero.calm, before = 0;
-  $('hero').addEventListener('pointerdown', () => { still = true; }, { once: true });
-  const turn = now => {
-    if (still || !hero || hero.stopped) return;
-    if (hero.visible && before) hero.camera.turn((now - before) / 1000 * 0.35, 0);
-    before = now;
-    requestAnimationFrame(turn);
-  };
-  requestAnimationFrame(turn);
 }
+$('hero').addEventListener('pointerdown', () => { if (hero) hero.held = true; });
 
 /** One line of the list: what it is, when it was made and where it came from. */
 function entry(row) {
@@ -263,20 +260,25 @@ function entry(row) {
     facts = [...last.received ? [t('view.from')] : [], ...given && !two ? [t('saved.with')] : [], ...what.marks.length ? [t('saved.marks', { n: what.marks.length })] : []];
   }
   if (shelf.loose.has(id)) facts.push(t('saved.not'));
-  const drop = make('button', { type: 'button', className: 'bare', title: t('saved.delete', { date }), onclick: async () => { if (await sure('saved.sure', 'saved.yes')) await remove(id); void drawSaved(); } }, sign('no'));
-  drop.setAttribute('aria-label', drop.title);
+  const drop = remover(t('saved.delete', { date }), async () => { if (await sure('saved.sure', 'saved.yes')) await remove(id); void drawSaved(); });
   return make('li', { className: 'kept' }, make('button', { type: 'button', onclick: open }, picture, make('span', {}, make('b', { textContent: kind }), make('small', { textContent: [date, ...facts].join(' · ') }))), drop);
 }
 async function drawSaved() {
   const rows = await shelf.list();
+  for (const id of parsed.keys()) if (!rows.some(row => row.id === id)) parsed.delete(id);
   // One that cannot be read any more must not hide the others.
   $('saved-list').replaceChildren(...rows.flatMap(row => { try { return [entry(row)]; } catch (error) { console.error(error); return []; } }));
   $('saved').hidden = !rows.length;
   $('drop-all').hidden = deleted && !rows.length;
 }
+/** The movements in the list by the id of their row: reading them takes a slow phone a while, and the list is drawn whenever the start screen appears. */
+const parsed = new Map();
 /** What is on the shelf, as it is shown. Whoever opens it twice finds the same, with the marks set meanwhile. */
 function opened({ id, saved, movements, marks: list, notes, example: given }) {
-  return presented.find(one => one?.id === id) ?? { id, saved, stored: !shelf.loose.has(id), movements: movements.map(movementOf), marks: list, notes, example: given && movementOf(given) };
+  const before = presented.find(one => one?.id === id);
+  if (before) return before;
+  if (!parsed.has(id)) parsed.set(id, { movements: movements.map(movementOf), example: given && movementOf(given) });
+  return { id, saved, stored: !shelf.loose.has(id), marks: list, notes, ...parsed.get(id) };
 }
 /** Puts something on the shelf, or writes there what has changed. Resolves to whether it is on the device now. */
 async function store(what) {
@@ -543,7 +545,7 @@ $('gather-files').addEventListener('change', async () => {
       if (!found) throw new Trouble('trackWanted');
       gather(found);
     }
-  } catch (error) { sorry(error instanceof Trouble ? error : new Trouble('file', {}, error)); }
+  } catch (error) { sorry(troubleWith('file', error)); }
   drawGathered();
 });
 /** Length of the recording of one phone, or an error when the file is damaged. */
@@ -553,11 +555,8 @@ function secondsOf(bytes) {
   return track.frame(track.count - 1).time;
 }
 function drawGathered() {
-  $('gather-list').replaceChildren(...tracks.map((track, i) => {
-    const drop = make('button', { type: 'button', className: 'bare', title: t('gather.drop', { n: i + 1 }), onclick: () => { tracks.splice(i, 1); drawGathered(); } }, sign('no'));
-    drop.setAttribute('aria-label', drop.title);
-    return make('li', { className: 'marked' }, make('b', { textContent: t('gather.file', { n: i + 1, seconds: speech.seconds(secondsOf(track)) }) }), drop);
-  }));
+  $('gather-list').replaceChildren(...tracks.map((track, i) => make('li', { className: 'marked' }, make('b', { textContent: t('gather.file', { n: i + 1, seconds: speech.seconds(secondsOf(track)) }) }),
+    remover(t('gather.drop', { n: i + 1 }), () => { tracks.splice(i, 1); drawGathered(); }))));
   const enough = tracks.length > 1, full = tracks.length >= MOST_PHONES;
   $('gather-go').disabled = !enough;
   $('gather-add').disabled = full;
@@ -596,11 +595,11 @@ $('paste').addEventListener('submit', event => {
 function receive(read, kind) {
   hush();
   let found;
-  try { found = read(); } catch (error) { return sorry(error instanceof Trouble ? error : new Trouble(kind, {}, error)); }
+  try { found = read(); } catch (error) { return sorry(troubleWith(kind, error)); }
   $('paste-text').value = '';
   if (found.track) {
     // The file of one of several phones. There is only one place where it is of use.
-    try { gather(found.track); } catch (error) { if (error.key !== 'twice') return sorry(error instanceof Trouble ? error : new Trouble('file', {}, error)); }
+    try { gather(found.track); } catch (error) { if (error.key !== 'twice') return sorry(troubleWith('file', error)); }
     return go('gather');
   }
   if (purpose === 'view') return void present(received(found));
@@ -900,8 +899,6 @@ function begin() {
     $('main').hidden = false;
     return;
   }
-  $('back').append(sign('back'), make('span', { textContent: '' }));
-  $('back').lastChild.dataset.t = 'app.back';
   for (const node of document.querySelectorAll('[data-sign]')) node.prepend(sign(node.dataset.sign));
   for (const [id, name] of [['chip-person', 'person'], ['chip-mirror', 'mirror']]) { $(id).querySelector('.mark').append(sign(name)); $(id).style.setProperty('--body', BODIES[name === 'mirror' ? 'reflection' : name]); }
   $('draw-phones').append(drawPhones());
@@ -924,7 +921,7 @@ function begin() {
     void present({ ...received(found), linked: true });
   } catch (error) {
     appear('start');
-    sorry(error instanceof Trouble ? error : new Trouble('link', {}, error));
+    sorry(troubleWith('link', error));
   }
 }
 void learn(speech.code).then(begin);

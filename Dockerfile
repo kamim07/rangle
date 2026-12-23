@@ -38,6 +38,8 @@ ARG RANGLE_LIVE_MEDIA_ORIGIN=
 ARG RANGLE_MOTION=false
 COPY apps/web/ ./
 COPY --from=motion-engine /out/engine/ ./web/viewer/engine/
+# Sentences of the solver, which the page shows as well.
+COPY testdata/motion/reasons.json testdata/motion/compare-reasons.json /src/testdata/motion/
 COPY scripts/precompress-web.mjs scripts/precompress-web.test.mjs /src/scripts/
 RUN node --test /src/scripts/precompress-web.test.mjs \
     && npm run build --prefix viewer \

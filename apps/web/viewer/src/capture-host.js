@@ -1,8 +1,11 @@
 import { SENTENCES, ServerError, StaffLine } from './capture-api.js';
 import { SessionClock } from './capture-clock.js';
-import { $, clockTime, confirmed, copyText, count, day, facts, make, readCode, reveal, say } from './capture-dom.js';
+import { clockTime, confirmed, copyText, count, readCode, reveal } from './capture-dom.js';
+import { pause } from './capture-patience.js';
 import { encodeQr, qrPath } from './capture-qr.js';
+import { $, facts, make, say } from './dom.js';
 import { parseCompact } from './motion-codec.js';
+import { bytesOf, dayOf, ROLES } from './motion-link.js';
 import { MotionPlayer } from './motion-player.js';
 
 const POLL = 1000; // milliseconds
@@ -16,8 +19,6 @@ const LIFETIME = 60 * 60, WRAP_UP = 5 * 60; // seconds of a session, and those a
 const COMPLETE = 0.9; // share of the length that was asked for
 const LENGTHS = [4, 6, 8, 10], USUAL_LENGTH = 8;
 const STATES = { waiting: '準備しています', ready: '準備できました', recording: '記録しています', processing: '計算しています', sent: '送りました', failed: '記録できませんでした' };
-export const ROLES = { athlete: '選手', guardian: '保護者', coach: '指導者', manager: '責任者' };
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export const alive = device => device.age <= ALIVE;
 /** Devices that can take part in the next recording. */
@@ -41,7 +42,6 @@ export function shortened({ from, to }, duration) {
 }
 /** Whether a computer has an address that no other device can open. */
 export const onlyHere = host => /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/i.test(host);
-export const bytesOf = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 /** Whole days left, at least one, so that a link never outlives its recording. */
 export const daysLeft = (until, now = Date.now()) => Math.max(1, Math.min(180, Math.floor((new Date(until) - now) / 86400000)));
 
@@ -421,7 +421,7 @@ export class HostRole {
       stop.addEventListener('click', () => this.guard(() => this.uninvite(viewer, minor && viewer.role === 'guardian' && active.filter(v => v.role === 'guardian').length === 1), stop));
       const waits = minor && !guarded;
       return make('li', {}, make('strong', { textContent: `${viewer.name}（${ROLES[viewer.role] ?? viewer.role}）` }),
-        make('span', { className: 'quiet', textContent: `${day(viewer.expires_at)}まで ・ 開いた回数 ${count(viewer.opens)}${waits ? ' ・ 保護者のリンクがないため、いまは使えません' : ''}` }), make('div', {}, stop));
+        make('span', { className: 'quiet', textContent: `${dayOf(viewer.expires_at)}まで ・ 開いた回数 ${count(viewer.opens)}${waits ? ' ・ 保護者のリンクがないため、いまは使えません' : ''}` }), make('div', {}, stop));
     }));
     reveal($('share'));
   }
@@ -451,7 +451,7 @@ export class HostRole {
     const rows = takes.map(take => {
       const manage = make('button', { type: 'button', textContent: '見る人とリンク' }), stop = make('button', { type: 'button', textContent: '停止して削除' }), row = make('li', {},
         make('strong', { textContent: take.label }),
-        make('span', { className: 'quiet', textContent: `${day(take.created_at)}に記録 ・ ${day(take.expires_at)}まで ・ ${take.seconds.toFixed(1)}秒 ・ ${count(take.bytes)}バイト${take.adult ? '' : ' ・ 18歳未満'}` }),
+        make('span', { className: 'quiet', textContent: `${dayOf(take.created_at)}に記録 ・ ${dayOf(take.expires_at)}まで ・ ${take.seconds.toFixed(1)}秒 ・ ${count(take.bytes)}バイト${take.adult ? '' : ' ・ 18歳未満'}` }),
         make('div', { className: 'row' }, manage, stop));
       manage.setAttribute('aria-label', `「${take.label}」を見る人とリンク`);
       stop.setAttribute('aria-label', `「${take.label}」を停止して削除`);

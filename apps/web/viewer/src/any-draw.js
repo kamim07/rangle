@@ -1,4 +1,5 @@
 import { LINES } from './capture-joints.js';
+import { make } from './dom.js';
 import { JOINT as J, JOINTS } from './motion-codec.js';
 import { facingOf } from './motion-camera.js';
 import { COLOURS } from './motion-player.js';
@@ -94,6 +95,13 @@ const SIGNS = {
   back: ['M14.500 5 8 12l6.500 7'],
 };
 export const sign = name => picture('0 0 24 24', 'sign', ...SIGNS[name].map(d => s('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
+
+/** A button that takes something away. It shows a cross only, so its words are read aloud. */
+export function remover(words, onclick) {
+  const button = make('button', { type: 'button', className: 'bare', title: words, onclick }, sign('no'));
+  button.setAttribute('aria-label', words);
+  return button;
+}
 
 /** A movement as a small picture: the figure from the front at the moment in which it reaches out farthest. */
 export function thumbnail(motion) {

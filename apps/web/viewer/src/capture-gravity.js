@@ -17,8 +17,8 @@ const LASTING = 300; // milliseconds; a phone that swings back sooner has spoile
 
 /**
  * Degrees by which a phone that stands still may appear to move. With several
- * phones 2 degrees are hardly seen in the result. At a mirror both views come
- * from the one phone, so its turn moves everything: 1 degree stays within the
+ * phones 2 degrees are hardly seen in the result: the figure is 10 cm beside its
+ * place. At a mirror both views come from the one phone, so its turn moves everything: 1 degree stays within the
  * error that the solver states, 2 degrees are far above it, and nothing in the
  * joints tells (docs/motion-mirror.md).
  */
@@ -57,7 +57,6 @@ export function chooseUp(line, body = null, sign = 0) {
   if (Math.abs(agrees) < UPRIGHT) return null;
   return agrees > 0 ? line.map(v => v + 0) : line.map(v => 0 - v);
 }
-export const upInImage = (samples, angle, body, sign) => chooseUp(gravityLine(samples, angle), body, sign);
 
 /**
  * How the picture stands: "upright", "upside down", or "sideways" when the phone
@@ -143,7 +142,7 @@ export class GravitySensor {
   /**
    * Must run inside a tap: iOS asks for permission only then. The answer does
    * not matter, because browsers word it differently: without permission no
-   * reading arrives, and without readings read() knows nothing.
+   * reading arrives, and without readings line() knows nothing.
    */
   async start() {
     this.target.addEventListener('devicemotion', this.listen);
@@ -168,8 +167,6 @@ export class GravitySensor {
     const fresh = this.samples.filter(s => now - s[3] <= WINDOW);
     return fresh.length && now - fresh.at(-1)[3] < WINDOW / 2 ? gravityLine(fresh, this.angle()) : null;
   }
-  /** The up direction, or null. */
-  read(now, body) { return chooseUp(this.line(now), body, this.sign); }
 
   /**
    * 1 for a phone that reports the push of the ground, -1 for one that reports

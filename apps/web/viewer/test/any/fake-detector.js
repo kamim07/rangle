@@ -24,7 +24,11 @@ export class DetectorPool {
     this.log.push({ searching, width });
     await new Promise(done => setTimeout(done, 4));
     const alone = globalThis.nobody ? [] : globalThis.noMirror ? this.bodies.slice(0, 1) : this.bodies;
-    const people = alone.map(body => body.frame(step < body.count ? step : 2 * body.count - 2 - step).points.map(p => { const at = p && !covers(hidden, p[0] * scale, p[1] * scale) && [p[0] * scale - left, p[1] * scale - top, p[2]]; return at && at[0] >= 0 && at[1] >= 0 && at[0] <= width && at[1] <= height ? at : null; }));
+    const people = alone.map((body, k) => body.frame(step < body.count ? step : 2 * body.count - 2 - step).points.map(p => {
+      if (!p) return null;
+      const size = k && globalThis.farMirror ? 0.8 * scale : scale, [x, y] = [320 + (p[0] - person.width / 2) * size, 180 + (p[1] - person.height / 2) * size], at = [x - left, y - top, p[2]];
+      return !covers(hidden, x, y) && at[0] >= 0 && at[1] >= 0 && at[0] <= width && at[1] <= height ? at : null;
+    }));
     const there = people.filter(body => seen(body) >= 5);
     this.each = 4;
     return searching ? there.reverse() : there.slice(0, 1);

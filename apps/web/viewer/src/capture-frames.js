@@ -12,7 +12,7 @@
  */
 
 export const MAX_WAITING = 160; // pictures of at most 640 x 640 x 4 bytes
-export const LONG_SIDE = 640;
+const LONG_SIDE = 640;
 const FINE = 1000 / 30, COARSE = 1000 / 15; // milliseconds
 const DEBT = 8; // frames that may be paid back after the camera skipped some
 

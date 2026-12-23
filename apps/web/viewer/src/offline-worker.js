@@ -11,7 +11,9 @@ import { Store } from './offline-store.js';
  * where it stopped. Stored files of two versions are never mixed.
  */
 
-const folder = new URL('./', self.location.href), store = new Store(folder);
+// A worker does not hear its own requests, so it needs no query. Without one, most servers answer that a file
+// which the page has just loaded is still the same, and it does not travel a second time.
+const folder = new URL('./', self.location.href), store = new Store(folder, '');
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', wasm: 'application/wasm' };
 
 /**

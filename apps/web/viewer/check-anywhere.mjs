@@ -1,12 +1,10 @@
-import { execFileSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { createServer as createSocket } from 'node:net';
-import { createRequire } from 'node:module';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { fragmentOf } from './src/any-pack.js';
+import { openWitness, playwright, report } from './test/browser.js';
 
 /**
  * Does anywhere.html do with the real solver and the real pose model what it promises?
@@ -25,20 +23,7 @@ const { values: options } = parseArgs({ options: { pictures: { type: 'string' },
 const folder = fileURLToPath(new URL('dist-motion', import.meta.url)), PLACE = '/any/place/', test = name => readFile(new URL(`test/any/${name}`, import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm' };
 
-function playwright() {
-  for (const place of [() => import.meta.url, () => join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'x.js')]) {
-    try { return createRequire(place())('playwright'); } catch { /* the next place */ }
-  }
-  throw new Error('Playwright was not found. Install it, or run this where it is installed globally.');
-}
-const start = Date.now();
-let failures = 0;
-function expect(what, right, detail = '') {
-  if (!right) failures++;
-  console.log(`${right ? 'ok   ' : 'WRONG'} ${what}${detail === '' ? '' : `: ${detail}`} (${Math.round((Date.now() - start) / 1000)} s)`);
-}
-
-const served = [], reached = [];
+const { expect, end } = report(), served = [];
 let on = true;
 const server = createServer(async (request, response) => {
   if (!on) return void request.socket.destroy();
@@ -49,16 +34,11 @@ const server = createServer(async (request, response) => {
   response.writeHead(200, { ...TYPES[extname(name)] ? { 'Content-Type': TYPES[extname(name)] } : {}, 'Content-Length': data.length }).end(data);
 });
 await new Promise(done => server.listen(0, '127.0.0.1', done));
-/** The end of the road for whatever would leave for another origin. */
-const witness = createSocket(socket => {
-  socket.on('error', () => {});
-  socket.once('data', data => { reached.push(data.toString('latin1').split('\r\n')[0]); socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'); });
-});
-await new Promise(done => witness.listen(0, '127.0.0.1', done));
+const witness = await openWitness(), { reached } = witness;
 const root = `http://127.0.0.1:${server.address().port}${PLACE}`;
 const pictures = options.pictures ? await Promise.all((await readdir(options.pictures)).filter(name => /\.jpe?g$/.test(name)).sort().map(name => readFile(join(options.pictures, name), 'base64'))) : [];
 
-const browser = await playwright().chromium.launch({ proxy: { server: `http://127.0.0.1:${witness.address().port}`, bypass: '127.0.0.1' }, args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
+const browser = await playwright().chromium.launch({ proxy: { server: witness.address, bypass: '127.0.0.1' }, args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
 const context = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, locale: 'en-GB', reducedMotion: 'reduce' });
 await context.addInitScript(pictures => {
   // A camera that shows the pictures forwards and backwards, and a phone that stands upright.
@@ -159,5 +139,4 @@ try {
   server.close();
   witness.close();
 }
-console.log(failures ? `\n${failures} WRONG` : '\nOK');
-process.exitCode = failures ? 1 : 0;
+end();

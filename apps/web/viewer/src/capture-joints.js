@@ -9,7 +9,7 @@ import { JOINT as J } from './motion-codec.js';
  */
 
 /** Only above this confidence the solver gives a joint a place in space. */
-export const SEEN = 0.4;
+const SEEN = 0.4;
 /** A frame is useful when this many joints and both feet were seen. */
 export const ENOUGH = 14;
 
@@ -162,7 +162,7 @@ export function companyOf(frames, followed, width, height) {
 }
 
 /** The middle between two joints, or the one of them that was seen, or null. */
-function between(person, a, b) {
+export function between(person, a, b) {
   const rows = [a, b].filter(j => seen(person, j)).map(j => person[j]);
   return rows.length ? [0, 1].map(k => rows.reduce((sum, p) => sum + p[k], 0) / rows.length) : null;
 }
@@ -185,7 +185,7 @@ export function bodyDirection(people) {
 }
 
 const both = (person, left) => seen(person, left) && seen(person, left + 1);
-export const feetSeen = person => both(person, J.leftAnkle) || both(person, J.leftHeel);
+const feetSeen = person => both(person, J.leftAnkle) || both(person, J.leftHeel);
 export const useful = person => !!person && countSeen(person) >= ENOUGH && feetSeen(person);
 
 /** The share of frames that show the body well enough to be used, 0 to 1. */
@@ -198,14 +198,13 @@ const EDGE = 0.015; // a body this close to the border is probably cut off
 // held: 1.4 metres of athlete are still large enough at 4 metres.
 const SMALL = 0.25;
 
-/** What the person placing the phone should do now. */
-export function framing(person, width, height) {
+/** What is wrong with one body in the picture: "missing", "feet", "head", "side", "small", "hidden" or null. */
+export function flawOf(person, width, height, small = SMALL) {
   const box = person && boxOf(person);
-  if (!box || countSeen(person) < 5) return { good: false, text: '人が映っていません' };
-  if (!feetSeen(person) || box.bottom > height * (1 - EDGE)) return { good: false, text: '足が切れています' };
-  if (!seen(person, J.head) && !seen(person, J.nose) || box.top < height * EDGE) return { good: false, text: '頭が切れています' };
-  if (box.left < width * EDGE || box.right > width * (1 - EDGE)) return { good: false, text: '体が横にはみ出しています' };
-  if (box.size < Math.max(width, height) * SMALL) return { good: false, text: 'もっと近づけてください' };
-  if (countSeen(person) < ENOUGH) return { good: false, text: '体の一部が隠れています' };
-  return { good: true, text: '全身が入っています' };
+  if (!box || countSeen(person) < 5) return 'missing';
+  if (!feetSeen(person) || box.bottom > height * (1 - EDGE)) return 'feet';
+  if (!seen(person, J.head) && !seen(person, J.nose) || box.top < height * EDGE) return 'head';
+  if (box.left < width * EDGE || box.right > width * (1 - EDGE)) return 'side';
+  if (box.size < Math.max(width, height) * small) return 'small';
+  return countSeen(person) < ENOUGH ? 'hidden' : null;
 }

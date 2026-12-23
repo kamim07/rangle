@@ -1,8 +1,6 @@
-import { execFileSync } from 'node:child_process';
-import { createServer } from 'node:net';
-import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { openWitness, playwright } from './test/browser.js';
 
 /**
  * Does anything leave the capture page except to its own server?
@@ -25,27 +23,6 @@ const origin = new URL(positionals[0] ?? 'http://127.0.0.1:8080').origin, home =
 const CONTROL = 'control.invalid', HEADER = 40, FRAME = 104;
 
 class Unchecked extends Error {}
-
-function playwright() {
-  for (const place of [() => import.meta.url, () => join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'x.js')]) {
-    try { return createRequire(place())('playwright'); } catch { /* the next place */ }
-  }
-  throw new Unchecked('Playwright was not found. Install it, or run this where it is installed globally.');
-}
-
-/** The end of the road: notes who was to be reached and refuses. */
-async function openWitness() {
-  const reached = [];
-  const server = createServer(socket => {
-    socket.on('error', () => {});
-    socket.once('data', data => {
-      reached.push(data.toString('latin1').split('\r\n')[0]);
-      socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
-    });
-  });
-  await new Promise((done, failed) => server.once('error', failed).listen(0, '127.0.0.1', done));
-  return { reached, address: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
-}
 
 /** Plays the server for one device: a session, one recording, one upload. */
 function actServer() {

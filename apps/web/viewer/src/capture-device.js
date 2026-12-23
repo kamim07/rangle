@@ -3,11 +3,13 @@ import { DeviceLine, ServerError } from './capture-api.js';
 import { SessionClock } from './capture-clock.js';
 import { DetectorPool } from './capture-detector.js';
 import { MEGABYTES, PoseFiles } from './capture-files.js';
-import { angleBetween, chooseUp, GravitySensor, pictureStands } from './capture-gravity.js';
-import { bodyDirection, choosePerson, countSeen, framing, LINES, othersThan, seen, useful } from './capture-joints.js';
+import { chooseUp, GravitySensor, pictureStands, STILL, stood } from './capture-gravity.js';
+import { bodyDirection, choosePerson, countSeen, flawOf, LINES, othersThan, seen, useful } from './capture-joints.js';
+import { pause } from './capture-patience.js';
 import { explained } from './capture-pose.js';
 import { MARGIN, readTrack, Take, TakeError } from './capture-take.js';
-import { $, count, facts, make, readCode, say } from './capture-dom.js';
+import { count, readCode } from './capture-dom.js';
+import { $, facts, make, say } from './dom.js';
 import { JOINT as J } from './motion-codec.js';
 import { COLOURS, JOINT_LABELS } from './motion-player.js';
 
@@ -21,15 +23,12 @@ const SEARCH = 2000; // milliseconds between two looks for other people
 // So many looks together tell how the picture stands. None is older than this, or
 // than the time in which a slow phone looks several times.
 const LOOKS = 9, LONGEST = 15000, SEVERAL = 20;
-// Degrees by which a phone that stands still may appear to tilt, and to turn. At
-// 2 degrees the figure is 10 cm beside its place.
-const TILTED = 3, TURNED = 2;
 const RETRIES = [0, 1000, 3000, 7000]; // milliseconds before each attempt to send
 const IDLE = ['ready', 'sent', 'failed']; // states in which the next recording may begin
+const FLAWS = { missing: '人が映っていません', feet: '足が切れています', head: '頭が切れています', side: '体が横にはみ出しています', small: 'もっと近づけてください', hidden: '体の一部が隠れています' };
 const CROWDED = 'ほかの人が映っています。画面の外へ出てもらってください（鏡に映った姿も同じです）。';
 // Of the head, the point that is sent is the tip of the nose.
 const LABELS = JOINT_LABELS.map((label, j) => j === J.nose ? '鼻' : label);
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const megabytes = bytes => Math.round(bytes / 1e6);
 
 /** Why this phone could not record right now, in words for both pages, or ''. */
@@ -40,6 +39,12 @@ export function hindrance({ hidden, still, alive, stands }) {
   if (stands === 'sideways') return '映像が横に倒れています。端末の「画面の回転ロック」を解除するか、端末を縦に置いてください。';
   if (stands === 'upside down') return '端末が上下逆さまです。向きを直してください。';
   return '';
+}
+
+/** What the person placing the phone should do now. */
+export function framing(person, width, height) {
+  const flaw = flawOf(person, width, height);
+  return { good: !flaw, text: FLAWS[flaw] ?? '全身が入っています' };
 }
 
 /** The page as one camera: join, show what is seen, record, calculate, send. */
@@ -395,8 +400,8 @@ export class DeviceRole {
 
   /** Whether somebody tilted or turned the phone during a recording. */
   moved({ plumb, from, to }) {
-    const after = this.plumb(), now = performance.now(), moment = seconds => now - (this.clock.seconds(now) - seconds) * 1000;
-    return !!plumb && !!after && angleBetween(plumb, after) > TILTED || this.gravity.turned(moment(from), moment(to)) > TURNED;
+    const now = performance.now(), moment = seconds => now - (this.clock.seconds(now) - seconds) * 1000;
+    return stood(plumb, this.plumb(), this.gravity.turned(moment(from), moment(to)), STILL.phones) === 'moved';
   }
 
   /** Nothing can be calculated again, so sending is tried several times. */

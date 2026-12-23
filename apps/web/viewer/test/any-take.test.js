@@ -68,6 +68,11 @@ test('a recording in which the two often meet carries a remark', async () => {
   assert.deepEqual(files(await film(i => i % 30 < 6 ? between(i) : both(i))).notes, ['mixed']);
 });
 
+test('a reflection whose feet are cut off for a while carries a remark', async () => {
+  const cut = other.map(body => body.map((p, j) => j < 14 ? p : null));
+  assert.deepEqual(files(await film(i => i % 30 < 12 ? [own[i], cut[i]] : both(i))).notes, ['cut']);
+});
+
 test('the first recording waits for its own pictures to choose the chip, the next one does not', async () => {
   const first = await film(both);
   assert.equal(first.during, 0);

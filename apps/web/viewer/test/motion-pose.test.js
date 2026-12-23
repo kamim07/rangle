@@ -3,8 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { ESTIMATED, JOINT as J, MEASURED, MISSING, Motion, parseCompact } from '../src/motion-codec.js';
 import { BONES, BONE_JOINTS, dot, poseBones, restingJoints, scale, sub, supportOf, swing, unit } from '../src/motion-body.js';
-import { prepare, sampleAt } from '../src/motion-player.js';
-import { pickJoint, trailAt } from '../src/motion-pose.js';
+import { pickJoint, prepare, sampleAt, trailAt } from '../src/motion-pose.js';
 
 const load = async name => parseCompact(await readFile(new URL(`../../../../testdata/motion/${name}.rgm`, import.meta.url)));
 /** The same movement with some joints in another state; change(frame) lists them. */

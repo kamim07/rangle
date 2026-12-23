@@ -16,15 +16,14 @@ python3 clients/python/test_rgm.py && python3 scripts/motion_reference.test.py  
 
 ## 断る理由と限界
 
-理由と日英の文は、`motion/problem.go`（復元）と`motion/compare/words.go`（比較）だけに書く。写しは次で作り直す。ほかの言語の文は`any-words-*.js`に足す。
+理由と日英の文は、`motion/problem.go`（復元）と`motion/compare/words.go`（比較）だけに書く。写しは次で作り直す。画面は組み立てるときにこの写しを読む。ほかの言語の文は`any-words-*.js`に足す。
 
 ```bash
 go test ./motion -run TestReasonsAreShared -motion.update            # testdata/motion/reasons.json
 go test ./motion/compare -run TestReasonsAreShared -compare.update   # testdata/motion/compare-reasons.json
-node apps/web/viewer/pack-reasons.mjs                                # 画面が読む写し
 ```
 
-忘れると、`TestReasonsAreShared`と`any-words.test.js`が落ちる。
+忘れると、`TestReasonsAreShared`か`any-languages.test.js`が落ちる。
 
 限界の数値は、`motion/`の各ファイルに、決めた理由と一緒にある。変えたら測り直し、[精度](motion-accuracy.md#再現する)の表を置き換える。同じ値を写している画面とスクリプトには、もとのファイル名が書いてある（`grep -rnE '[ (/][a-z_]+\.go\b' apps/web/viewer/src scripts`）。
 

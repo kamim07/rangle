@@ -3,21 +3,22 @@ import { createHash } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { MORE } from './src/any-languages.js';
+import { fileOf, MODELS } from './fetch-pose.mjs';
+import { LOADED } from './src/any-languages.js';
 
 /**
  * The files of the pages that work without a server, in the groups in which a
- * device stores them (src/offline.js). A new page: add it and its script to
- * pages. Paths are relative to the folder of the pages.
+ * device stores them (src/offline.js). A new page: add it and every script that
+ * it names to pages. Paths are relative to the folder of the pages.
  */
 export const GROUPS = {
   // Stored on the first visit. The first one is also what visitors of the folder see.
-  pages: ['anywhere.html', 'viewer/any.js', ...Object.keys(MORE).map(code => `viewer/any-words-${code}.js`),
-    'motion.html', 'motion-sample.rgm', 'viewer/motion-view.js', 'viewer/motion-embed.js', 'viewer/engine.js', 'viewer/engine-worker.js', 'viewer/offline.js'],
+  pages: ['anywhere.html', 'viewer/any-early.js', 'viewer/any.js', ...LOADED.map(code => `viewer/any-words-${code}.js`),
+    'motion.html', 'motion-sample.rgm', 'viewer/motion-view.js', 'viewer/engine-worker.js'],
   // Stored when a page asks for it.
   engine: ['viewer/engine/engine.wasm', 'viewer/engine/wasm_exec.js'],
   pose: ['viewer/capture-worker.js', 'viewer/pose/vision_bundle.js', 'viewer/pose/vision_wasm_module_internal.js', 'viewer/pose/vision_wasm_module_internal.wasm',
-    'viewer/pose/pose_landmarker_heavy.task', 'viewer/pose/pose_landmarker_full.task'],
+    ...MODELS.map(model => `viewer/pose/${fileOf(model)}`)],
 };
 
 export const entry = (group, data) => [group, data.length, createHash('sha256').update(data).digest('hex')];

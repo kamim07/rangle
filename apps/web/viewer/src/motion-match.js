@@ -128,7 +128,7 @@ export class Match {
     const lay = p => { const q = turned([p[0] - from[0], p[1] - from[1], p[2]], turn); return [q[0] + to[0], q[1] + to[1], q[2]]; };
     // Behind the joints are directions, which only turn.
     const laid = teacher.joints.map((p, j) => j < JOINTS ? lay(p) : turned(p, turn));
-    return { ...learner, frame: step, seconds: here, total: this.times[1].at(-1), turn, lay, laid, teacher: { ...teacher, seconds: there },
+    return { ...learner, frame: step, seconds: here, total: this.times[1].at(-1), turn, laid, teacher: { ...teacher, seconds: there },
       detail: { step, teacher: this.matched[step][0], learner: this.matched[step][1], seconds: here } };
   }
 

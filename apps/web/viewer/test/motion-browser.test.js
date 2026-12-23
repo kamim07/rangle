@@ -1,56 +1,26 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
-import { join } from 'node:path';
-import test, { after, before } from 'node:test';
+import test from 'node:test';
 import { usableUntil } from '../src/motion-link.js';
+import { sourceOf, stage } from './browser.js';
 
 // What only a browser can answer: where things are on the screen, what a click does and
 // what remains when a link ends. The page and the element run from their sources, against
 // a server that is played here. Without Playwright and Chromium these tests are skipped.
 
-function findChromium() {
-  for (const place of [() => import.meta.url, () => join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'x.js')]) {
-    try {
-      const { chromium } = createRequire(place())('playwright');
-      if (existsSync(chromium.executablePath())) return chromium;
-    } catch { /* the next place */ }
-  }
-}
-const chromium = findChromium(), options = { skip: chromium ? false : 'needs Playwright with Chromium', timeout: 60_000 };
 const DAY = 86_400_000, ELBOW = 5, WEB = new URL('../../web/', import.meta.url), DATA = new URL('../../../../testdata/motion/', import.meta.url);
 
-let browser, server, base, takes, pages, sent, answer;
-before(async () => {
-  if (!chromium) return;
-  server = createServer(async (request, response) => {
-    const { pathname } = new URL(request.url, 'http://x'), name = pathname.split('/').at(-1);
-    const reply = (status, type, body) => response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(body);
-    try {
-      if (pathname.startsWith('/api/')) {
-        const parts = [];
-        for await (const part of request) parts.push(part);
-        const token = (request.headers.authorization ?? '').slice(7), body = Buffer.concat(parts).toString();
-        const [status, value] = await answer(request.method, pathname.slice('/api/v1/motion/view'.length), token, body && JSON.parse(body));
-        return Buffer.isBuffer(value) ? reply(status, 'application/octet-stream', value) : reply(status, 'application/json', JSON.stringify(value));
-      }
-      if (pages[pathname]) return reply(200, 'text/html; charset=utf-8', pages[pathname]);
-      if (name.endsWith('.html')) return reply(200, 'text/html; charset=utf-8', await readFile(new URL(name, WEB)));
-      if (name.endsWith('.js')) return reply(200, 'text/javascript', await readFile(new URL(`../src/${name}`, import.meta.url)));
-      reply(200, 'application/octet-stream', await readFile(new URL(name, DATA)));
-    } catch { if (!response.headersSent) reply(404, 'text/plain', 'not found'); }
-  });
-  await new Promise(done => server.listen(0, '127.0.0.1', done));
-  base = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
-});
-after(async () => {
-  await browser?.close();
-  server?.closeAllConnections();
-  server?.close();
+let takes, pages, sent, answer;
+const replay = stage(async (name, path, request) => {
+  if (path.startsWith('/api/')) {
+    const parts = [];
+    for await (const part of request) parts.push(part);
+    const token = (request.headers.authorization ?? '').slice(7), written = Buffer.concat(parts).toString();
+    const [status, value] = await answer(request.method, path.slice('/api/v1/motion/view'.length), token, written && JSON.parse(written));
+    return Buffer.isBuffer(value) ? { status, body: value } : { status, body: JSON.stringify(value), type: 'application/json' };
+  }
+  if (pages[path]) return { body: pages[path] };
+  return name.endsWith('.html') ? new URL(name, WEB) : name.endsWith('.js') ? sourceOf(name) : new URL(name, DATA);
 });
 
 const file = await readFile(new URL('throw-standard.rgm', DATA));
@@ -79,11 +49,11 @@ const noteAt = (frame, text, joint = ELBOW) => ({ id: `n${++count}`, author: '�
 const some = n => Array.from({ length: n }, (_, i) => noteAt(5 + i * 4, `助言その${i + 1}。肘が下がっています。もう少し高く保ってください。`));
 
 async function visit(path, { width = 1280, height = 720, prepare } = {}) {
-  const page = await browser.newPage({ viewport: { width, height }, hasTouch: width < 900, isMobile: width < 900, reducedMotion: 'reduce', locale: 'ja-JP' });
+  const page = await replay.browser.newPage({ viewport: { width, height }, hasTouch: width < 900, isMobile: width < 900, reducedMotion: 'reduce', locale: 'ja-JP' });
   page.setDefaultTimeout(20_000);
   page.on('pageerror', error => { page.broken = error; });
   if (prepare) await page.addInitScript(prepare);
-  await page.goto(base + path);
+  await page.goto(replay.home + path);
   return page;
 }
 async function openLink(name, look) {
@@ -110,7 +80,7 @@ const placeOf = (page, selector) => page.evaluate(selector => {
 }, selector);
 const write = async (page, text) => { await page.fill('#text', text); await page.click('#send'); await page.waitForFunction(() => document.getElementById('sent').textContent); };
 
-test('another link in the same tab shows its own take, and notes go there', options, async () => {
+test('another link in the same tab shows its own take, and notes go there', replay.options, async () => {
   start([noteAt(30, 'Aさんへの助言')]);
   const page = await openLink('A', { prepare: flat });
   assert.equal(await textOf(page, 'title'), '記録A');
@@ -125,7 +95,7 @@ test('another link in the same tab shows its own take, and notes go there', opti
   await leave(page);
 });
 
-test('the page names the end of the link and not of the take', options, async () => {
+test('the page names the end of the link and not of the take', replay.options, async () => {
   const { view } = start(), page = await openLink('A', { prepare: flat });
   assert.ok((await textOf(page, 'about')).includes(usableUntil(view.viewer.expires_at)));
   view.viewer.expires_at = new Date(Date.now() + 5 * DAY).toISOString();
@@ -134,7 +104,7 @@ test('the page names the end of the link and not of the take', options, async ()
   await leave(page);
 });
 
-test('a link that has ended takes everything with it, and no late answer brings anything back', options, async () => {
+test('a link that has ended takes everything with it, and no late answer brings anything back', replay.options, async () => {
   const take = start(some(3)), page = await openLink('A', { prepare: flat }), normal = answer;
   let release;
   const refused = async () => {
@@ -164,7 +134,7 @@ test('a link that has ended takes everything with it, and no late answer brings 
   await leave(page);
 });
 
-test('an answer that never comes does not end the watch over the link', options, async () => {
+test('an answer that never comes does not end the watch over the link', replay.options, async () => {
   const take = start(), normal = answer;
   // The limit of 15 seconds and the minute between two questions, made short. Safari before 16 has no AbortSignal.timeout.
   const page = await openLink('A', { prepare: () => { const wait = setTimeout; window.setTimeout = (run, time, ...rest) => wait(run, time >= 15000 ? time / 100 : time, ...rest); delete AbortSignal.timeout; } });
@@ -176,7 +146,7 @@ test('an answer that never comes does not end the watch over the link', options,
   await leave(page);
 });
 
-for (const [name, look] of [['a phone', { width: 390, height: 664 }], ['a phone held sideways', { width: 667, height: 331 }], ['a wide window', {}]]) test(`arriving notes move nothing that is written or read on ${name}`, options, async () => {
+for (const [name, look] of [['a phone', { width: 390, height: 664 }], ['a phone held sideways', { width: 667, height: 331 }], ['a wide window', {}]]) test(`arriving notes move nothing that is written or read on ${name}`, replay.options, async () => {
   const { view } = start(some(12)), page = await openLink('A', look);
   const scrolled = () => page.evaluate(() => [scrollY, document.getElementById('side').scrollTop, document.getElementById('player').clientHeight]);
   const arrive = async (frame, text) => { view.notes.push(noteAt(frame, `${text}。少し長い文章なので、行が増えます。もう少し書きます。`)); await lookAgain(page, text); };
@@ -213,7 +183,7 @@ for (const [name, look] of [['a phone', { width: 390, height: 664 }], ['a phone 
   await leave(page);
 });
 
-for (const [name, look] of [['a phone held sideways', { width: 667, height: 331 }], ['a window that the form just fits into', { width: 1280, height: 720 }]]) test(`what became of a note that was sent can be seen and is true on ${name}`, options, async () => {
+for (const [name, look] of [['a phone held sideways', { width: 667, height: 331 }], ['a window that the form just fits into', { width: 1280, height: 720 }]]) test(`what became of a note that was sent can be seen and is true on ${name}`, replay.options, async () => {
   const { view } = start(some(5)), page = await openLink('A', { ...look, prepare: flat }), normal = answer;
   await page.click('#list li:nth-child(3) button');
   await write(page, '踏み込みがよいです');
@@ -233,7 +203,7 @@ for (const [name, look] of [['a phone held sideways', { width: 667, height: 331 
   await leave(page);
 });
 
-test('without 3D the notes can be read and written', options, async () => {
+test('without 3D the notes can be read and written', replay.options, async () => {
   start(some(2));
   const page = await openLink('A', { prepare: flat });
   await write(page, '図は見えません');
@@ -243,7 +213,7 @@ test('without 3D the notes can be read and written', options, async () => {
   await leave(page);
 });
 
-test('figure, controls and what is written fit on a phone', options, async () => {
+test('figure, controls and what is written fit on a phone', replay.options, async () => {
   const take = start(some(8));
   take.view.take.label = '全国大会にむけた投てき練習の記録（右投げ・助走つき・三回目）'.repeat(3).slice(0, 80);
   take.view.audience.push({ name: 'W'.repeat(40), role: 'coach' });
@@ -268,7 +238,7 @@ test('figure, controls and what is written fit on a phone', options, async () =>
   }
 });
 
-test('a note shows the joint it is about', options, async () => {
+test('a note shows the joint it is about', replay.options, async () => {
   start([noteAt(30, '右ひじをみて')]);
   const page = await openLink('A');
   await page.click('#list button');
@@ -292,7 +262,7 @@ async function emptyHost() {
 }
 const loaded = page => page.waitForFunction(() => [...document.querySelectorAll('rangle-motion')].every(e => e.player?.motion));
 
-test('the documented line can be seen in every ordinary container and is never wider than it', options, async () => {
+test('the documented line can be seen in every ordinary container and is never wider than it', replay.options, async () => {
   start();
   const boxes = {
     block: `<main>${LINE}</main>`, 'flex row': `<main style="display:flex;justify-content:center">${LINE}</main>`, 'flex column': `<main style="display:flex;flex-direction:column;align-items:center">${LINE}</main>`,
@@ -314,7 +284,7 @@ test('the documented line can be seen in every ordinary container and is never w
   await leave(page);
 });
 
-test('a size given by the host page counts', options, async () => {
+test('a size given by the host page counts', replay.options, async () => {
   start();
   const page = await emptyHost();
   await page.setViewportSize({ width: 1016, height: 800 });
@@ -324,7 +294,7 @@ test('a size given by the host page counts', options, async () => {
   await leave(page);
 });
 
-test('the picture of the movement before is gone as soon as another one is shown, also outside the screen', options, async () => {
+test('the picture of the movement before is gone as soon as another one is shown, also outside the screen', replay.options, async () => {
   start();
   pages['/host.html'] = host(`<style>body{margin:0}rangle-motion{width:500px;height:400px}</style>${LINE}${LINE.replace('standard', 'gaps')}<div style="height:3000px"></div>`);
   const page = await visit('/host.html', { width: 1000, height: 900 });
@@ -353,7 +323,7 @@ test('the picture of the movement before is gone as soon as another one is shown
   await leave(page);
 });
 
-test('an element outside the screen costs nothing', options, async () => {
+test('an element outside the screen costs nothing', replay.options, async () => {
   start();
   pages['/host.html'] = host(`<style>rangle-motion{height:400px}</style>${LINE.replace('paused ', '')}<div style="height:3000px"></div>`);
   const page = await visit('/host.html', { prepare: () => { window.steps = 0; const next = window.requestAnimationFrame; window.requestAnimationFrame = run => { window.steps++; return next(run); }; } });
