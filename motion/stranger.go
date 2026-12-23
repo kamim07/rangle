@@ -36,7 +36,7 @@ const (
 func passes(normal vec3, focal float64, person, reflection [2]float64) float64 {
 	p, q := vec3{person[0] / focal, person[1] / focal, 1}, vec3{-reflection[0] / focal, reflection[1] / focal, 1}
 	u, v := normal.cross(q), normal.cross(p)
-	return focal * p.dot(u) / math.Sqrt(u[0]*u[0]+u[1]*u[1]+v[0]*v[0]+v[1]*v[1]+1e-12)
+	return focal * p.dot(u) / math.Sqrt(u.x*u.x+u.y*u.y+v.x*v.x+v.y*v.y+1e-12)
 }
 
 // strange tells whether the reflection is that of somebody else.
@@ -182,11 +182,9 @@ func (a *adjustment) whyStrange() *Problem {
 
 // tall is the usual height of the body in the pictures of a view, in image units.
 func (a *adjustment) tall(view int) float64 {
-	cam := &a.cameras[view]
-	heights := make([]float64, len(a.points))
-	for i := range a.points {
-		_, _, depth := cam.project(a.points[i][LeftHip].mid(a.points[i][RightHip]))
-		heights[i] = a.stature * cam.focal / depth
+	heights := a.depths(view)
+	for i, depth := range heights {
+		heights[i] = a.stature * a.cameras[view].focal / depth
 	}
 	return median(heights)
 }

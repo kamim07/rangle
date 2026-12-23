@@ -64,30 +64,25 @@ func (in *track3) settle(dt float64) track3 {
 func smoothTrack(in track3, jerk []float64, dt float64) (track3, []vec3) {
 	n := len(in.at)
 	type state struct {
-		m [3][3]float64 // [axis][position, velocity, acceleration]
+		m [3]vec3 // position, velocity, acceleration
 		p mat3
 	}
 	d2, d3, d4, d5 := dt*dt, dt*dt*dt, dt*dt*dt*dt, dt*dt*dt*dt*dt
 	noise := mat3{d5 / 20, d4 / 8, d3 / 6, d4 / 8, d3 / 3, d2 / 2, d3 / 6, d2 / 2, dt}
 	step := mat3{1, dt, d2 / 2, 0, 1, dt, 0, 0, 1}
 	predicted, filtered := make([]state, n), make([]state, n)
-	var start vec3
+	now := state{p: mat3{25, 0, 0, 0, 400, 0, 0, 0, 1e4}}
 	for i := range n {
 		if !math.IsInf(in.variance[i], 1) {
-			start = in.at[i]
+			now.m[0] = in.at[i]
 			break
 		}
 	}
-	now := state{p: mat3{25, 0, 0, 0, 400, 0, 0, 0, 1e4}}
-	for axis := range 3 {
-		now.m[axis][0] = start[axis]
-	}
 	for i := range n {
 		if i > 0 {
-			for axis := range 3 {
-				m := now.m[axis]
-				now.m[axis] = [3]float64{m[0] + dt*m[1] + d2/2*m[2], m[1] + dt*m[2], m[2]}
-			}
+			m := now.m
+			now.m[0] = m[0].add(m[1].mul(dt)).add(m[2].mul(d2 / 2))
+			now.m[1] = m[1].add(m[2].mul(dt))
 			now.p = step.times(now.p).times(step.transpose())
 			for k := range now.p {
 				now.p[k] += noise[k] * 0.5 * (jerk[i-1] + jerk[i])
@@ -96,12 +91,10 @@ func smoothTrack(in track3, jerk []float64, dt float64) (track3, []vec3) {
 		predicted[i] = now
 		if v := in.variance[i]; !math.IsInf(v, 1) {
 			s := now.p[0] + v
-			gain := vec3{now.p[0] / s, now.p[3] / s, now.p[6] / s}
-			for axis := range 3 {
-				e := in.at[i][axis] - now.m[axis][0]
-				for k := range 3 {
-					now.m[axis][k] += gain[k] * e
-				}
+			gain := [3]float64{now.p[0] / s, now.p[3] / s, now.p[6] / s}
+			e := in.at[i].sub(now.m[0])
+			for k := range now.m {
+				now.m[k] = now.m[k].add(e.mul(gain[k]))
 			}
 			p := now.p
 			for r := range 3 {
@@ -121,15 +114,9 @@ func smoothTrack(in track3, jerk []float64, dt float64) (track3, []vec3) {
 			gain, ok := rightDivide(f.p.times(step.transpose()), ahead.p)
 			if ok {
 				smoothed := f
-				for axis := range 3 {
-					var e vec3
-					for k := range 3 {
-						e[k] = next.m[axis][k] - ahead.m[axis][k]
-					}
-					g := gain.apply(e)
-					for k := range 3 {
-						smoothed.m[axis][k] += g[k]
-					}
+				p, v, a := next.m[0].sub(ahead.m[0]), next.m[1].sub(ahead.m[1]), next.m[2].sub(ahead.m[2])
+				for k := range smoothed.m {
+					smoothed.m[k] = smoothed.m[k].add(p.mul(gain[3*k]).add(v.mul(gain[3*k+1])).add(a.mul(gain[3*k+2])))
 				}
 				var diff mat3
 				for k := range diff {
@@ -144,9 +131,7 @@ func smoothTrack(in track3, jerk []float64, dt float64) (track3, []vec3) {
 				next = f
 			}
 		}
-		for axis := range 3 {
-			out.at[i][axis], acceleration[i][axis] = next.m[axis][0], next.m[axis][2]
-		}
+		out.at[i], acceleration[i] = next.m[0], next.m[2]
 		out.variance[i] = max(next.p[0], 0)
 	}
 	return out, acceleration
@@ -160,7 +145,7 @@ func rightDivide(a, b mat3) (mat3, bool) {
 		if !ok {
 			return out, false
 		}
-		out[3*r], out[3*r+1], out[3*r+2] = x[0], x[1], x[2]
+		out[3*r], out[3*r+1], out[3*r+2] = x.x, x.y, x.z
 	}
 	return out, true
 }

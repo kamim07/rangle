@@ -566,7 +566,7 @@ func (p *placer) withoutOne(suspect int) (*adjustment, []*view) {
 	var place camera
 	for c := range 4 {
 		turn(c)
-		if placed, spread, ok := attach(v, levelled(v.up), base, best.times); ok && spread < closest {
+		if placed, spread := attach(v, levelled(v.up), base, best.times); spread < closest {
 			choice, closest, place = c, spread, placed
 		}
 		turn(c)
@@ -704,8 +704,8 @@ func figureGap(p, q [][Joints]vec3) float64 {
 	for i := range p {
 		for j := range Joints {
 			a, b := p[i][j].sub(pm), q[i][j].sub(qm)
-			cos += a[0]*b[0] + a[1]*b[1]
-			sin += a[0]*b[1] - a[1]*b[0]
+			cos += a.x*b.x + a.y*b.y
+			sin += a.x*b.y - a.y*b.x
 		}
 	}
 	turn := yaw(math.Atan2(sin, cos))
@@ -723,13 +723,7 @@ func (a *adjustment) sharedJoints() [][Joints]bool {
 	out := make([][Joints]bool, len(a.times))
 	for i := range out {
 		for j := range Joints {
-			n := 0
-			for c := range a.sights {
-				if a.sights[c][i].conf[j] > 0 {
-					n++
-				}
-			}
-			out[i][j] = n >= 2
+			out[i][j] = a.support(i, j) >= 2
 		}
 	}
 	return out
@@ -775,7 +769,7 @@ func setScale(r *rig, stature float64) {
 	var logs []float64
 	for i := range r.points {
 		for _, l := range links {
-			if sizeShare[l.segment] == 0 || !r.seen[i][l.from[0]] || !r.seen[i][l.from[1]] || !r.seen[i][l.to[0]] || !r.seen[i][l.to[1]] {
+			if sizeShare[l.segment] == 0 || !l.all(func(j int) bool { return r.seen[i][j] }) {
 				continue
 			}
 			p, q := l.ends(func(j int) vec3 { return r.points[i][j] })
@@ -979,8 +973,7 @@ func reported(views []*view) [Joints]bool {
 func (a *adjustment) pixelSize() float64 {
 	var sizes []float64
 	for c := range a.cameras {
-		for i := range a.points {
-			_, _, depth := a.cameras[c].project(a.points[i][LeftHip].mid(a.points[i][RightHip]))
+		for _, depth := range a.depths(c) {
 			sizes = append(sizes, depth/a.cameras[c].focal*1000)
 		}
 	}
@@ -1017,9 +1010,9 @@ func (a *adjustment) spread(i, j int) float64 {
 	b := &a.blocks[i]
 	sum := 0.0
 	for k := range 3 {
-		var e [block]float64
+		var e coordinates
 		e[3*slot[j]+k] = 1
-		forward(b.factor, block, profile, e[:])
+		poseShape.forward(b.factor, e[:])
 		for _, v := range e {
 			sum += v * v
 		}
@@ -1082,8 +1075,8 @@ func build(poses [][Joints]vec3, states [][Joints]State, own lengths, options Op
 		if s[LeftHip] == Missing || s[RightHip] == Missing {
 			continue
 		}
-		middle := p[LeftHip].mid(p[RightHip])
-		middleX, middleY = append(middleX, middle[0]), append(middleY, middle[1])
+		middle := hipsOf(p)
+		middleX, middleY = append(middleX, middle.x), append(middleY, middle.y)
 		if heading == (vec3{}) {
 			heading = p[LeftHip].sub(p[RightHip]).cross(vec3{0, 0, 1}).unit(vec3{})
 		}
@@ -1093,7 +1086,7 @@ func build(poses [][Joints]vec3, states [][Joints]State, own lengths, options Op
 	}
 	sort.Float64s(ground)
 	origin := vec3{median(middleX), median(middleY), quantile(ground, 0.03)}
-	turn := yaw(-math.Atan2(heading[1], heading[0]))
+	turn := yaw(-math.Atan2(heading.y, heading.x))
 	place := func(p vec3) vec3 { return turn.apply(p.sub(origin)) }
 
 	m := &Motion{FrameRate: rate, Standard: options.Standard, Cameras: len(cameras),
@@ -1123,8 +1116,8 @@ func build(poses [][Joints]vec3, states [][Joints]State, own lengths, options Op
 	}
 	for c := range cameras {
 		back := cameras[c].r.transpose()
-		report.Cameras[c].Position = place(cameras[c].centre())
-		report.Cameras[c].Forward = turn.apply(back.apply(vec3{0, 0, 1}))
+		report.Cameras[c].Position = place(cameras[c].centre()).array()
+		report.Cameras[c].Forward = turn.apply(back.apply(vec3{0, 0, 1})).array()
 	}
 	return m
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"sort"
 )
 
 // Whoever follows two bodies in one picture may mix them up where they meet, or
@@ -285,15 +286,8 @@ func (m *mixedUp) giveBack(person, reflection *Track) (Track, Track) {
 		}
 	}
 	for k := range out {
-		slices.SortStableFunc(out[k].Frames, func(a, b TrackFrame) int {
-			switch {
-			case a.Time < b.Time:
-				return -1
-			case a.Time > b.Time:
-				return 1
-			}
-			return 0
-		})
+		rows := out[k].Frames
+		sort.SliceStable(rows, func(i, j int) bool { return rows[i].Time < rows[j].Time })
 	}
 	return out[0], out[1]
 }

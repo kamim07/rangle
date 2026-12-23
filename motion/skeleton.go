@@ -44,8 +44,7 @@ type link struct {
 	segment  int
 }
 
-func one(joint int) [2]int          { return [2]int{joint, joint} }
-func middle(left, right int) [2]int { return [2]int{left, right} }
+func one(joint int) [2]int { return [2]int{joint, joint} }
 
 // A segment keeps its length while a person moves. Mirrored links share one
 // segment, so left and right are forced to agree.
@@ -58,22 +57,21 @@ type segment struct {
 	// see a longer trunk and shorter legs. These are medians of 30 dancers and
 	// agree with other footage and another detector (docs/motion-accuracy.md).
 	usual float64
-	links [][2][2]int
 }
 
 var segments = [...]segment{
-	{"upper_arm", 0.172, 0.168, [][2][2]int{{one(LeftShoulder), one(LeftElbow)}, {one(RightShoulder), one(RightElbow)}}},
-	{"forearm", 0.150, 0.147, [][2][2]int{{one(LeftElbow), one(LeftWrist)}, {one(RightElbow), one(RightWrist)}}},
-	{"hand", 0.050, 0.050, [][2][2]int{{one(LeftWrist), one(LeftHand)}, {one(RightWrist), one(RightHand)}}},
-	{"thigh", 0.245, 0.232, [][2][2]int{{one(LeftHip), one(LeftKnee)}, {one(RightHip), one(RightKnee)}}},
-	{"shank", 0.243, 0.232, [][2][2]int{{one(LeftKnee), one(LeftAnkle)}, {one(RightKnee), one(RightAnkle)}}},
-	{"heel", 0.040, 0.040, [][2][2]int{{one(LeftAnkle), one(LeftHeel)}, {one(RightAnkle), one(RightHeel)}}},
-	{"foot", 0.095, 0.095, [][2][2]int{{one(LeftAnkle), one(LeftToe)}, {one(RightAnkle), one(RightToe)}}},
-	{"shoulders", 0.200, 0.209, [][2][2]int{{one(LeftShoulder), one(RightShoulder)}}},
-	{"hips", 0.115, 0.122, [][2][2]int{{one(LeftHip), one(RightHip)}}},
-	{"trunk", 0.288, 0.320, [][2][2]int{{middle(LeftHip, RightHip), middle(LeftShoulder, RightShoulder)}}},
-	{"neck", 0.130, 0.121, [][2][2]int{{middle(LeftShoulder, RightShoulder), one(Head)}}},
-	{"face", 0.060, 0.064, [][2][2]int{{one(Head), one(Nose)}}},
+	{"upper_arm", 0.172, 0.168},
+	{"forearm", 0.150, 0.147},
+	{"hand", 0.050, 0.050},
+	{"thigh", 0.245, 0.232},
+	{"shank", 0.243, 0.232},
+	{"heel", 0.040, 0.040},
+	{"foot", 0.095, 0.095},
+	{"shoulders", 0.200, 0.209},
+	{"hips", 0.115, 0.122},
+	{"trunk", 0.288, 0.320},
+	{"neck", 0.130, 0.121},
+	{"face", 0.060, 0.064},
 }
 
 const (
@@ -91,11 +89,58 @@ const (
 	face
 )
 
+// channels list the parts of the body once for all, those that others hang from
+// first. The compact form visits them in this order.
+type channel struct {
+	segment int
+	from    [2]int // points whose midpoint is the start
+	to      [2]int // points whose midpoint is the end
+	across  bool   // lies between the two points of to instead, with its middle at the start
+	group   int    // of contexts in the compact form
+}
+
+const (
+	groupRoot = iota
+	groupTrunk
+	groupUpper
+	groupLower
+	groupTip
+	groups
+)
+
+var channels = [...]channel{
+	{hips, [2]int{LeftHip, RightHip}, [2]int{LeftHip, RightHip}, true, groupTrunk},
+	{trunk, [2]int{LeftHip, RightHip}, [2]int{LeftShoulder, RightShoulder}, false, groupTrunk},
+	{shoulders, [2]int{LeftShoulder, RightShoulder}, [2]int{LeftShoulder, RightShoulder}, true, groupTrunk},
+	{neck, [2]int{LeftShoulder, RightShoulder}, one(Head), false, groupTrunk},
+	{face, one(Head), one(Nose), false, groupTip},
+	{upperArm, one(LeftShoulder), one(LeftElbow), false, groupUpper},
+	{upperArm, one(RightShoulder), one(RightElbow), false, groupUpper},
+	{forearm, one(LeftElbow), one(LeftWrist), false, groupLower},
+	{forearm, one(RightElbow), one(RightWrist), false, groupLower},
+	{hand, one(LeftWrist), one(LeftHand), false, groupTip},
+	{hand, one(RightWrist), one(RightHand), false, groupTip},
+	{thigh, one(LeftHip), one(LeftKnee), false, groupUpper},
+	{thigh, one(RightHip), one(RightKnee), false, groupUpper},
+	{shank, one(LeftKnee), one(LeftAnkle), false, groupLower},
+	{shank, one(RightKnee), one(RightAnkle), false, groupLower},
+	{heel, one(LeftAnkle), one(LeftHeel), false, groupTip},
+	{heel, one(RightAnkle), one(RightHeel), false, groupTip},
+	{foot, one(LeftAnkle), one(LeftToe), false, groupTip},
+	{foot, one(RightAnkle), one(RightToe), false, groupTip},
+}
+
+// links are the same parts in the order of the segments. The order decides how
+// sums over them are rounded.
 var links = func() []link {
 	var rows []link
-	for index, s := range segments {
-		for _, ends := range s.links {
-			rows = append(rows, link{ends[0], ends[1], index})
+	for index := range segments {
+		for _, c := range channels {
+			if c.segment == index && c.across {
+				rows = append(rows, link{one(c.to[0]), one(c.to[1]), index})
+			} else if c.segment == index {
+				rows = append(rows, link{c.from, c.to, index})
+			}
 		}
 	}
 	return rows
@@ -128,3 +173,14 @@ func usualBody(stature float64) lengths {
 func (l link) ends(at func(int) vec3) (vec3, vec3) {
 	return at(l.from[0]).mid(at(l.from[1])), at(l.to[0]).mid(at(l.to[1]))
 }
+
+// all tells that something holds for every joint of a link.
+func (l link) all(holds func(int) bool) bool {
+	return holds(l.from[0]) && holds(l.from[1]) && holds(l.to[0]) && holds(l.to[1])
+}
+
+// hipsOf is the middle between the hips.
+func hipsOf(p *[Joints]vec3) vec3 { return p[LeftHip].mid(p[RightHip]) }
+
+// legs are the joints of a leg from the hip down.
+var legs = [2][5]int{{LeftHip, LeftKnee, LeftAnkle, LeftHeel, LeftToe}, {RightHip, RightKnee, RightAnkle, RightHeel, RightToe}}

@@ -64,4 +64,9 @@ func TestLookingCloselyHasAnEnd(t *testing.T) {
 	if _, reason := m.judge(everyone(6)); reason != "not_together" || m.left != 0 || len(m.fits) > 50 {
 		t.Errorf("%q after %d close looks, %d left", reason, len(m.fits), m.left)
 	}
+	// Judging once more by the movement alone takes from the same number of looks.
+	m.left = 50
+	if m.withoutClocks(everyone(6)); m.left != 0 {
+		t.Errorf("%d looks left, as if nobody had looked", m.left)
+	}
 }

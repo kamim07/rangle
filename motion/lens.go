@@ -113,10 +113,7 @@ func farther(last lensTrial, way float64, try func(at float64) (lensTrial, bool)
 // does harm: it stretches the way there and back.
 func (a *adjustment) comesCloser() bool {
 	for c := range a.cameras {
-		depths := make([]float64, len(a.points))
-		for i := range a.points {
-			_, _, depths[i] = a.cameras[c].project(a.points[i][LeftHip].mid(a.points[i][RightHip]))
-		}
+		depths := a.depths(c)
 		sort.Float64s(depths)
 		if quantile(depths, 0.9) > lensNearer*quantile(depths, 0.1) {
 			return true
@@ -125,12 +122,21 @@ func (a *adjustment) comesCloser() bool {
 	return false
 }
 
+// depths is how far the hips are from a phone at all times.
+func (a *adjustment) depths(c int) []float64 {
+	out := make([]float64, len(a.points))
+	for i := range a.points {
+		_, _, out[i] = a.cameras[c].project(hipsOf(&a.points[i]))
+	}
+	return out
+}
+
 // refocused gives two cameras a focal length that is longer by a factor. A
 // direction that was seen at a point of the picture is then nearer to the middle
 // of the view, so every camera is turned until the other one is where it was, or
 // the mirror until its normal is.
 func refocused(cameras []camera, by float64, mirror bool) []camera {
-	moved := func(v vec3) vec3 { return vec3{v[0] / by, v[1] / by, v[2]}.unit(v) }
+	moved := func(v vec3) vec3 { return vec3{v.x / by, v.y / by, v.z}.unit(v) }
 	out := append([]camera(nil), cameras...)
 	if mirror {
 		normal, distance := mirrorOf(cameras)

@@ -2,21 +2,28 @@ package motion
 
 import "math"
 
-type vec3 [3]float64
+// vec3 is a struct because the compiler keeps one in registers, but an array in
+// memory: solving four phones takes nearly twice as long with [3]float64.
+//
+// The float64 conversions stop Go from fusing a product into a sum on machines
+// that could: the compact form needs the same bits everywhere.
+type vec3 struct{ x, y, z float64 }
 type mat3 [9]float64 // row major
 
-func (a vec3) add(b vec3) vec3         { return vec3{a[0] + b[0], a[1] + b[1], a[2] + b[2]} }
-func (a vec3) sub(b vec3) vec3         { return vec3{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
-func (a vec3) mul(s float64) vec3      { return vec3{a[0] * s, a[1] * s, a[2] * s} }
-func (a vec3) dot(b vec3) float64      { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
+func vecOf(a [3]float64) vec3          { return vec3{a[0], a[1], a[2]} }
+func (a vec3) array() [3]float64       { return [3]float64{a.x, a.y, a.z} }
+func (a vec3) add(b vec3) vec3         { return vec3{a.x + b.x, a.y + b.y, a.z + b.z} }
+func (a vec3) sub(b vec3) vec3         { return vec3{a.x - b.x, a.y - b.y, a.z - b.z} }
+func (a vec3) mul(s float64) vec3      { return vec3{float64(a.x * s), float64(a.y * s), float64(a.z * s)} }
+func (a vec3) dot(b vec3) float64      { return float64(a.x*b.x) + float64(a.y*b.y) + float64(a.z*b.z) }
 func (a vec3) norm() float64           { return math.Sqrt(a.dot(a)) }
 func (a vec3) mid(b vec3) vec3         { return a.add(b).mul(0.5) }
 func (a vec3) distance(b vec3) float64 { return a.sub(b).norm() }
 func (a vec3) cross(b vec3) vec3 {
-	return vec3{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]}
+	return vec3{float64(a.y*b.z) - float64(a.z*b.y), float64(a.z*b.x) - float64(a.x*b.z), float64(a.x*b.y) - float64(a.y*b.x)}
 }
 func (a vec3) finite() bool {
-	for _, v := range a {
+	for _, v := range a.array() {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return false
 		}
@@ -35,10 +42,10 @@ func (a vec3) unit(fallback vec3) vec3 {
 
 func identity3() mat3 { return mat3{1, 0, 0, 0, 1, 0, 0, 0, 1} }
 func rows3(a, b, c vec3) mat3 {
-	return mat3{a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]}
+	return mat3{a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z}
 }
 func (m mat3) apply(v vec3) vec3 {
-	return vec3{m[0]*v[0] + m[1]*v[1] + m[2]*v[2], m[3]*v[0] + m[4]*v[1] + m[5]*v[2], m[6]*v[0] + m[7]*v[1] + m[8]*v[2]}
+	return vec3{m[0]*v.x + m[1]*v.y + m[2]*v.z, m[3]*v.x + m[4]*v.y + m[5]*v.z, m[6]*v.x + m[7]*v.y + m[8]*v.z}
 }
 func (m mat3) transpose() mat3 {
 	return mat3{m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]}
@@ -57,13 +64,13 @@ func (m mat3) times(n mat3) mat3 {
 func rotation(w vec3) mat3 {
 	a := w.norm()
 	if a < 1e-12 {
-		return mat3{1, -w[2], w[1], w[2], 1, -w[0], -w[1], w[0], 1}
+		return mat3{1, -w.z, w.y, w.z, 1, -w.x, -w.y, w.x, 1}
 	}
 	k, s, c := w.mul(1/a), math.Sin(a), 1-math.Cos(a)
 	return mat3{
-		1 - c*(k[1]*k[1]+k[2]*k[2]), -s*k[2] + c*k[0]*k[1], s*k[1] + c*k[0]*k[2],
-		s*k[2] + c*k[0]*k[1], 1 - c*(k[0]*k[0]+k[2]*k[2]), -s*k[0] + c*k[1]*k[2],
-		-s*k[1] + c*k[0]*k[2], s*k[0] + c*k[1]*k[2], 1 - c*(k[0]*k[0]+k[1]*k[1]),
+		1 - c*(k.y*k.y+k.z*k.z), -s*k.z + c*k.x*k.y, s*k.y + c*k.x*k.z,
+		s*k.z + c*k.x*k.y, 1 - c*(k.x*k.x+k.z*k.z), -s*k.x + c*k.y*k.z,
+		-s*k.y + c*k.x*k.z, s*k.x + c*k.y*k.z, 1 - c*(k.x*k.x+k.y*k.y),
 	}
 }
 
@@ -144,24 +151,38 @@ func solve3(m mat3, b vec3) (vec3, bool) {
 	return inv.apply(b).mul(1 / det), true
 }
 
-// cholesky factors the lower triangle of a symmetric matrix in place. first[i]
-// is the first column of row i that can be nonzero; nil means a full matrix.
-func cholesky(a []float64, n int, first []int) bool {
-	for i := range n {
-		row := a[i*n : i*n+i+1]
-		from := 0
-		if first != nil {
-			from = first[i]
-		}
+// triangle is how the lower half of a symmetric matrix is stored: of every row
+// the columns from first on, where something can be, up to the diagonal. Column k
+// of row i is number start[i]+k. A factor has zeros where its matrix has them.
+type triangle struct {
+	first, start []int
+	size         int
+}
+
+func newTriangle(first []int) *triangle {
+	t := &triangle{first: first, start: make([]int, len(first))}
+	for i, k := range first {
+		t.start[i] = t.size - k
+		t.size += i + 1 - k
+	}
+	return t
+}
+
+// full is a triangle without zeros.
+func full(n int) *triangle { return newTriangle(make([]int, n)) }
+
+// at is the place of an entry or of its mirror image.
+func (t *triangle) at(i, k int) int { return t.start[max(i, k)] + min(i, k) }
+
+// cholesky factors a matrix in place.
+func (t *triangle) cholesky(a []float64) bool {
+	for i, from := range t.first {
+		row := a[t.start[i]:][:i+1]
 		d := row[i]
 		for j := from; j < i; j++ {
-			other := a[j*n : j*n+j+1]
-			start := from
-			if first != nil && first[j] > start {
-				start = first[j]
-			}
+			other := a[t.start[j]:][:j+1]
 			s := row[j]
-			for k := start; k < j; k++ {
+			for k := max(from, t.first[j]); k < j; k++ {
 				s -= row[k] * other[k]
 			}
 			s /= other[j]
@@ -177,29 +198,22 @@ func cholesky(a []float64, n int, first []int) bool {
 }
 
 // forward solves L y = b in place; backward solves L' x = y in place.
-func forward(l []float64, n int, first []int, b []float64) {
-	for i := range n {
-		from := 0
-		if first != nil {
-			from = first[i]
+func (t *triangle) forward(l, b []float64) {
+	for i, from := range t.first {
+		row, s := l[t.start[i]:][:i+1], b[i]
+		for k := from; k < i; k++ {
+			s -= row[k] * b[k]
 		}
-		s := b[i]
-		for k, v := range l[i*n+from : i*n+i] {
-			s -= v * b[from+k]
-		}
-		b[i] = s / l[i*n+i]
+		b[i] = s / row[i]
 	}
 }
-func backward(l []float64, n int, first []int, b []float64) {
-	for i := n - 1; i >= 0; i-- {
-		from := 0
-		if first != nil {
-			from = first[i]
-		}
-		b[i] /= l[i*n+i]
-		x := b[i]
-		for k, v := range l[i*n+from : i*n+i] {
-			b[from+k] -= v * x
+
+func (t *triangle) backward(l, b []float64) {
+	for i := len(t.first) - 1; i >= 0; i-- {
+		row := l[t.start[i]:][:i+1]
+		b[i] /= row[i]
+		for k := t.first[i]; k < i; k++ {
+			b[k] -= row[k] * b[i]
 		}
 	}
 }

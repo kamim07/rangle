@@ -89,7 +89,7 @@ func (t *Track) validate() error {
 	if !(t.ClockSigma >= 0 && t.ClockSigma <= maxOwnClock) {
 		return trackError("clock uncertainty is outside 0..%g s", maxOwnClock)
 	}
-	if n := vec3(t.Up).norm(); n != 0 && !(math.Abs(n-1) < 1e-3) {
+	if n := vecOf(t.Up).norm(); n != 0 && !(math.Abs(n-1) < 1e-3) {
 		return trackError("up direction is not a unit vector")
 	}
 	first := t.Frames[0].Time
@@ -131,11 +131,7 @@ func (t *Track) AppendBinary(out []byte) ([]byte, error) {
 	out = binary.LittleEndian.AppendUint16(out, uint16(t.Width))
 	out = binary.LittleEndian.AppendUint16(out, uint16(t.Height))
 	out = binary.LittleEndian.AppendUint16(out, uint16(len(t.Frames)))
-	flags := byte(0)
-	if t.Up != [3]float64{} {
-		flags = 1
-	}
-	out = append(out, Joints, flags)
+	out = append(out, Joints, byte(flag(t.Up != [3]float64{})))
 	for _, v := range t.Up {
 		out = binary.LittleEndian.AppendUint32(out, math.Float32bits(float32(v)))
 	}

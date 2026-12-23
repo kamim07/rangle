@@ -35,78 +35,31 @@ const (
 	DefaultTolerance = 0.002
 )
 
-// channels are visited in this order; parents always come first.
-type channel struct {
-	segment int
-	from    [2]int // decoded points whose midpoint is the start
-	to      [2]int // target points whose midpoint is the end
-	across  bool   // direction from right to left, start is the middle
-	group   int    // context group
-}
-
-const (
-	groupRoot = iota
-	groupTrunk
-	groupUpper
-	groupLower
-	groupTip
-	groups
-)
-
-var channels = [...]channel{
-	{hips, [2]int{LeftHip, RightHip}, [2]int{LeftHip, RightHip}, true, groupTrunk},
-	{trunk, [2]int{LeftHip, RightHip}, [2]int{LeftShoulder, RightShoulder}, false, groupTrunk},
-	{shoulders, [2]int{LeftShoulder, RightShoulder}, [2]int{LeftShoulder, RightShoulder}, true, groupTrunk},
-	{neck, [2]int{LeftShoulder, RightShoulder}, one(Head), false, groupTrunk},
-	{face, one(Head), one(Nose), false, groupTip},
-	{upperArm, one(LeftShoulder), one(LeftElbow), false, groupUpper},
-	{upperArm, one(RightShoulder), one(RightElbow), false, groupUpper},
-	{forearm, one(LeftElbow), one(LeftWrist), false, groupLower},
-	{forearm, one(RightElbow), one(RightWrist), false, groupLower},
-	{hand, one(LeftWrist), one(LeftHand), false, groupTip},
-	{hand, one(RightWrist), one(RightHand), false, groupTip},
-	{thigh, one(LeftHip), one(LeftKnee), false, groupUpper},
-	{thigh, one(RightHip), one(RightKnee), false, groupUpper},
-	{shank, one(LeftKnee), one(LeftAnkle), false, groupLower},
-	{shank, one(RightKnee), one(RightAnkle), false, groupLower},
-	{heel, one(LeftAnkle), one(LeftHeel), false, groupTip},
-	{heel, one(RightAnkle), one(RightHeel), false, groupTip},
-	{foot, one(LeftAnkle), one(LeftToe), false, groupTip},
-	{foot, one(RightAnkle), one(RightToe), false, groupTip},
-}
-
 // Floating point below is limited to + - * / and square root on doubles, which
-// every platform rounds identically. The float64 conversions stop Go from
-// fusing a product into a sum on machines that could.
-func dot3(a, b vec3) float64 {
-	return float64(float64(float64(a[0]*b[0])+float64(a[1]*b[1])) + float64(a[2]*b[2]))
-}
-func scale3(a vec3, s float64) vec3 {
-	return vec3{float64(a[0] * s), float64(a[1] * s), float64(a[2] * s)}
-}
-func unit3(a vec3) vec3 {
-	n := math.Sqrt(dot3(a, a))
+// every platform rounds identically. See vec3 for products.
+
+// direction is written as the decoders of other languages do it: unit would
+// round differently.
+func direction(a vec3) vec3 {
+	n := a.norm()
 	if !(n > 1e-9) {
 		return vec3{0, 0, 1}
 	}
-	return vec3{a[0] / n, a[1] / n, a[2] / n}
+	return vec3{a.x / n, a.y / n, a.z / n}
 }
 
 // tangent returns two axes perpendicular to a unit vector.
 func tangent(d vec3) (vec3, vec3) {
-	k := 0
+	k, along := 0, d.array()
 	for i := 1; i < 3; i++ {
-		if math.Abs(d[i]) < math.Abs(d[k]) {
+		if math.Abs(along[i]) < math.Abs(along[k]) {
 			k = i
 		}
 	}
-	var axis vec3
+	var axis [3]float64
 	axis[k] = 1
-	e1 := unit3(cross3(d, axis))
-	return e1, cross3(d, e1)
-}
-func cross3(a, b vec3) vec3 {
-	return vec3{float64(a[1]*b[2]) - float64(a[2]*b[1]), float64(a[2]*b[0]) - float64(a[0]*b[2]), float64(a[0]*b[1]) - float64(a[1]*b[0])}
+	e1 := direction(d.cross(vecOf(axis)))
+	return e1, d.cross(e1)
 }
 
 // symbols is either side of the coder: get returns the value that was decoded,
@@ -137,29 +90,6 @@ type model struct {
 	far    chance
 	state  [2][3]chance
 	recent [len(channels) + 1][3]int // running length of each number, in eighths of a bit
-}
-
-func newModel() *model {
-	m := new(model)
-	for i := range m.size {
-		for j := range m.size[i] {
-			for k := range m.size[i][j] {
-				for l := range m.size[i][j][k] {
-					m.size[i][j][k][l].init()
-				}
-			}
-		}
-	}
-	for i := range m.top {
-		m.top[i].init()
-	}
-	m.far.init()
-	for i := range m.state {
-		for j := range m.state[i] {
-			m.state[i][j].init()
-		}
-	}
-	return m
 }
 
 func flag(b bool) int {
@@ -218,10 +148,7 @@ func predict(at func(int) vec3, i, stride, frames int) vec3 {
 	blend := func(rows ...[2]float64) vec3 {
 		var out vec3
 		for _, r := range rows {
-			v := at(i + int(r[0])*stride)
-			for k := range 3 {
-				out[k] = out[k] + float64(v[k]*r[1])
-			}
+			out = out.add(at(i + int(r[0])*stride).mul(r[1]))
 		}
 		return out
 	}
@@ -257,19 +184,14 @@ func predict(at func(int) vec3, i, stride, frames int) vec3 {
 // transcode walks the motion once. When source is nil it decodes; otherwise it
 // encodes source and returns exactly what a decoder would obtain.
 func transcode(s symbols, frames int, body *lengths, step float64, source []Pose) []Pose {
-	m := newModel()
+	m := new(model)
 	out := make([]Pose, frames)
 	var before [Joints]State
 	for i := range out {
 		for j := range Joints {
 			missing, estimated := 0, 0
 			if source != nil {
-				if source[i][j].State == Missing {
-					missing = 1
-				}
-				if source[i][j].State == Estimated {
-					estimated = 1
-				}
+				missing, estimated = flag(source[i][j].State == Missing), flag(source[i][j].State == Estimated)
 			}
 			state := Measured
 			if s.bit(&m.state[0][before[j]], missing) == 1 {
@@ -286,31 +208,28 @@ func transcode(s symbols, frames int, body *lengths, step float64, source []Pose
 		pose := &out[i]
 		seen := func(pair [2]int) bool { return pose[pair[0]].State != Missing && pose[pair[1]].State != Missing }
 		here := func(p *Pose, pair [2]int) vec3 {
-			a, b := p[pair[0]].Position, p[pair[1]].Position
-			return vec3{float64((a[0] + b[0]) * 0.5), float64((a[1] + b[1]) * 0.5), float64((a[2] + b[2]) * 0.5)}
+			return vecOf(p[pair[0]].Position).mid(vecOf(p[pair[1]].Position))
 		}
 		pelvis := [2]int{LeftHip, RightHip}
 		root := predict(func(k int) vec3 { return roots[k] }, i, stride, frames)
 		if seen(pelvis) {
-			var want vec3
+			at := root.array()
+			var want [3]float64
 			if source != nil {
-				want = here(&source[i], pelvis)
+				want = here(&source[i], pelvis).array()
 			}
-			for k := range 3 {
+			for k := range at {
 				v := 0
 				if source != nil {
-					v = int(math.Floor((want[k]-root[k])/step + 0.5))
+					v = int(math.Floor((want[k]-at[k])/step + 0.5))
 				}
 				v = m.number(s, level, groupRoot, &m.recent[len(channels)][k], v)
-				root[k] = root[k] + float64(float64(v)*step)
+				at[k] += float64(float64(v) * step)
 			}
+			root = vecOf(at)
 		}
 		roots[i] = root
 		var points [Joints]vec3
-		middle := func(pair [2]int) vec3 {
-			a, b := points[pair[0]], points[pair[1]]
-			return vec3{float64((a[0] + b[0]) * 0.5), float64((a[1] + b[1]) * 0.5), float64((a[2] + b[2]) * 0.5)}
-		}
 		chest := vec3{}
 		for c := range channels {
 			ch := &channels[c]
@@ -322,38 +241,37 @@ func transcode(s symbols, frames int, body *lengths, step float64, source []Pose
 			case ch.segment == neck:
 				start = chest
 			case ch.segment != hips && ch.segment != trunk:
-				start = middle(ch.from)
+				start = points[ch.from[0]].mid(points[ch.from[1]])
 			}
 			d := predict(func(k int) vec3 { return directions[k][c] }, i, stride, frames)
 			if i == 0 {
 				d = vec3{0, 0, 1}
 			}
-			d = unit3(d)
+			d = direction(d)
 			if seen(ch.from) && seen(ch.to) {
 				var want vec3
 				if source != nil {
 					if ch.across {
-						a, b := source[i][ch.to[0]].Position, source[i][ch.to[1]].Position
-						want = unit3(vec3{a[0] - b[0], a[1] - b[1], a[2] - b[2]})
+						want = direction(vecOf(source[i][ch.to[0]].Position).sub(vecOf(source[i][ch.to[1]].Position)))
 					} else {
-						t := here(&source[i], ch.to)
-						want = unit3(vec3{t[0] - start[0], t[1] - start[1], t[2] - start[2]})
+						want = direction(here(&source[i], ch.to).sub(start))
 					}
 				}
 				far := 0
-				if source != nil && dot3(want, d) < 0.3 {
+				if source != nil && want.dot(d) < 0.3 {
 					far = 1
 				}
 				if s.bit(&m.far, far) == 1 {
 					// Too far from the prediction: restart from the nearest axis.
 					axis := 0
 					if source != nil {
-						for k := range 3 {
-							if math.Abs(want[k]) > math.Abs(want[axis>>1]) {
+						to := want.array()
+						for k := range to {
+							if math.Abs(to[k]) > math.Abs(to[axis>>1]) {
 								axis = 2 * k
 							}
 						}
-						if want[axis>>1] < 0 {
+						if to[axis>>1] < 0 {
 							axis++
 						}
 					}
@@ -362,8 +280,9 @@ func transcode(s symbols, frames int, body *lengths, step float64, source []Pose
 						v = v<<1 | s.even(axis>>k&1)
 					}
 					v = min(v, 5)
-					d = vec3{}
-					d[v>>1] = 1 - 2*float64(v&1)
+					var to [3]float64
+					to[v>>1] = 1 - 2*float64(v&1)
+					d = vecOf(to)
 				}
 				grain := step / length
 				if ch.across {
@@ -374,23 +293,20 @@ func transcode(s symbols, frames int, body *lengths, step float64, source []Pose
 				for k, e := range [2]vec3{e1, e2} {
 					v := 0
 					if source != nil {
-						v = int(math.Floor(dot3(want, e)/dot3(want, d)/grain + 0.5))
+						v = int(math.Floor(want.dot(e)/want.dot(d)/grain + 0.5))
 						v = min(max(v, -maxValue), maxValue)
 					}
 					move[k] = m.number(s, level, ch.group, &m.recent[c][k], v)
 				}
-				a, b := scale3(e1, float64(float64(move[0])*grain)), scale3(e2, float64(float64(move[1])*grain))
-				d = unit3(vec3{d[0] + a[0] + b[0], d[1] + a[1] + b[1], d[2] + a[2] + b[2]})
+				d = direction(d.add(e1.mul(float64(move[0]) * grain)).add(e2.mul(float64(move[1]) * grain)))
 			}
 			directions[i][c] = d
 			if ch.across {
-				h := scale3(d, float64(length*0.5))
-				points[ch.to[0]] = vec3{start[0] + h[0], start[1] + h[1], start[2] + h[2]}
-				points[ch.to[1]] = vec3{start[0] - h[0], start[1] - h[1], start[2] - h[2]}
+				h := d.mul(length * 0.5)
+				points[ch.to[0]], points[ch.to[1]] = start.add(h), start.sub(h)
 				continue
 			}
-			h := scale3(d, length)
-			end := vec3{start[0] + h[0], start[1] + h[1], start[2] + h[2]}
+			end := start.add(d.mul(length))
 			if ch.segment == trunk {
 				chest = end
 			} else {
@@ -399,7 +315,7 @@ func transcode(s symbols, frames int, body *lengths, step float64, source []Pose
 		}
 		for j := range Joints {
 			if pose[j].State != Missing {
-				pose[j].Position = points[j]
+				pose[j].Position = points[j].array()
 			}
 		}
 	})
@@ -421,10 +337,7 @@ func (m *Motion) Compact(tolerance float64) ([]byte, error) {
 	if !m.Standard {
 		body = m.measureLengths()
 	}
-	head := []byte{compactMagic, 0, byte(m.FrameRate), 0}
-	if m.Standard {
-		head[1] = 1
-	}
+	head := []byte{compactMagic, byte(flag(m.Standard)), byte(m.FrameRate), 0}
 	head = binary.AppendUvarint(head, uint64(len(m.Frames)))
 	head = binary.AppendUvarint(head, uint64(m.ErrorMM))
 	head = append(head, byte(m.Cameras), byte(m.MeasuredPercent))
@@ -476,7 +389,7 @@ func (m *Motion) deviation(other []Pose) float64 {
 				return math.Inf(1)
 			}
 			if a.State != Missing {
-				worst = max(worst, vec3(a.Position).distance(b.Position))
+				worst = max(worst, vecOf(a.Position).distance(vecOf(b.Position)))
 			}
 		}
 	}
@@ -490,8 +403,8 @@ func (m *Motion) measureLengths() lengths {
 	for i := range m.Frames {
 		p := &m.Frames[i]
 		for _, l := range links {
-			if p[l.from[0]].State != Missing && p[l.from[1]].State != Missing && p[l.to[0]].State != Missing && p[l.to[1]].State != Missing {
-				a, b := l.ends(func(j int) vec3 { return p[j].Position })
+			if l.all(func(j int) bool { return p[j].State != Missing }) {
+				a, b := l.ends(func(j int) vec3 { return vecOf(p[j].Position) })
 				rows[l.segment] = append(rows[l.segment], a.distance(b))
 			}
 		}
@@ -549,7 +462,7 @@ func ParseCompact(data []byte) (*Motion, error) {
 	}
 	for i := range m.Frames {
 		for j := range Joints {
-			if !vec3(m.Frames[i][j].Position).finite() {
+			if !vecOf(m.Frames[i][j].Position).finite() {
 				return nil, motionError("position is not a number")
 			}
 		}

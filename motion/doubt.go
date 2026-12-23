@@ -11,36 +11,23 @@ import (
 // shift or turn of the whole scene is ignored because nobody can see it.
 // The result is a root mean square distance in metres for unit noise.
 func (a *adjustment) placementDoubt() float64 {
-	n := len(a.cameras) * cameraParams
-	hc := make([][cameraParams * cameraParams]float64, len(a.cameras))
-	gc := make([][cameraParams]float64, len(a.cameras))
-	a.linearise(hc, gc)
-	system, right := make([]float64, n*n), make([]float64, n)
-	for c := range hc {
-		for p := range cameraParams {
-			for q := range cameraParams {
-				system[(c*cameraParams+p)*n+c*cameraParams+q] = hc[c][p*cameraParams+q]
-			}
-			system[(c*cameraParams+p)*(n+1)] += 1e-9
-		}
+	shape := a.cameraShape
+	system, right := make([]float64, shape.size), make([]float64, len(shape.first))
+	a.linearise(system, right)
+	for k := range right {
+		system[shape.at(k, k)] += 1e-9
 	}
 	if !a.eliminate(1e-6, system, right) {
 		return math.Inf(1)
 	}
-	unknowns := n
 	var rows [cameraPair][mirrorParams]float64
 	if mirrored(a.views) {
 		rows, system, _ = a.inMirror(system, right)
-		unknowns = mirrorParams
+		shape = mirrorShape
 	} else {
-		for p := 3; p < 6; p++ {
-			for k := range n {
-				system[p*n+k], system[k*n+p] = 0, 0
-			}
-			system[p*n+p] = 1e12
-		}
+		a.pinOrigin(system, right)
 	}
-	if !cholesky(system, unknowns, nil) {
+	if !shape.cholesky(system) {
 		return math.Inf(1)
 	}
 	random := rand.New(rand.NewPCG(20, 26))
@@ -48,29 +35,18 @@ func (a *adjustment) placementDoubt() float64 {
 	total := 0.0
 	moves := make([][Joints]vec3, len(a.points))
 	for range draws {
-		draw := make([]float64, unknowns)
+		draw := make([]float64, len(shape.first))
 		for k := range draw {
 			draw[k] = random.NormFloat64()
 		}
-		backward(system, unknowns, nil, draw)
+		shape.backward(system, draw)
 		if mirrored(a.views) {
 			draw = fromMirror(&rows, draw)
 		}
 		for i := range a.points {
-			b := &a.blocks[i]
-			var step [block]float64
-			for c := range a.cameras {
-				for r := range block {
-					for p := range cameraParams {
-						step[r] -= b.coupling[c][r*cameraParams+p] * draw[c*cameraParams+p]
-					}
-				}
-			}
-			forward(b.factor, block, profile, step[:])
-			backward(b.factor, block, profile, step[:])
+			step := a.blocks[i].follow(coordinates{}, draw)
 			for j := range Joints {
-				at := 3 * slot[j]
-				moves[i][j] = vec3{step[at], step[at+1], step[at+2]}
+				moves[i][j] = step.of(j)
 			}
 		}
 		total += a.shapeChange(moves)
@@ -94,8 +70,8 @@ func (a *adjustment) shapeChange(moves [][Joints]vec3) float64 {
 	for i := range moves {
 		for j := range Joints {
 			p, d := a.points[i][j].sub(middle), moves[i][j].sub(shift)
-			turn += p[0]*d[1] - p[1]*d[0]
-			size += p[0]*p[0] + p[1]*p[1]
+			turn += p.x*d.y - p.y*d.x
+			size += p.x*p.x + p.y*p.y
 		}
 	}
 	turn /= max(size, 1e-9)
@@ -103,7 +79,7 @@ func (a *adjustment) shapeChange(moves [][Joints]vec3) float64 {
 	for i := range moves {
 		for j := range Joints {
 			p, d := a.points[i][j].sub(middle), moves[i][j].sub(shift)
-			d = d.sub(vec3{-p[1] * turn, p[0] * turn, 0})
+			d = d.sub(vec3{-p.y * turn, p.x * turn, 0})
 			sum += d.dot(d)
 		}
 	}

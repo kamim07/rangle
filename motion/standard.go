@@ -33,8 +33,8 @@ func (m *Motion) OnStandardBody() *Motion {
 		var p [Joints]vec3
 		var states [Joints]State
 		for j, s := range m.Frames[i] {
-			p[j], states[j] = s.Position, s.State
-			p[j][2] -= soleHeight
+			p[j], states[j] = vecOf(s.Position), s.State
+			p[j].z -= soleHeight
 		}
 		out.Frames[i] = rebuilt(&p, &states, body, travel)
 	}
@@ -48,10 +48,10 @@ func rebuilt(p *[Joints]vec3, states *[Joints]State, body lengths, travel float6
 	if known[LeftHip] == Missing {
 		return Pose{}
 	}
-	shift := p[LeftHip].mid(p[RightHip]).mul(travel)
+	shift := hipsOf(p).mul(travel)
 	if z, ok := lowest(p, &known); ok {
 		low, _ := lowest(&q, &known)
-		shift[2] = z*travel - low
+		shift.z = z*travel - low
 	}
 	return placed(&q, &known, shift)
 }
@@ -59,10 +59,10 @@ func rebuilt(p *[Joints]vec3, states *[Joints]State, body lengths, travel float6
 // placed puts a figure with its pelvis at the origin where it stood.
 func placed(q *[Joints]vec3, known *[Joints]State, shift vec3) Pose {
 	var out Pose
-	shift[2] += soleHeight
+	shift.z += soleHeight
 	for j := range Joints {
 		if known[j] != Missing {
-			out[j] = Sample{Position: q[j].add(shift), State: known[j]}
+			out[j] = Sample{Position: q[j].add(shift).array(), State: known[j]}
 		}
 	}
 	return out

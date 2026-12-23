@@ -3,6 +3,7 @@ package motion
 import (
 	"context"
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -48,6 +49,17 @@ func thin[T any](rows []T, limit int) []T {
 	return out
 }
 
+// typicalMiss is the median of how far rows are off, as a standard deviation. It
+// never falls when a row is farther off, so a candidate has lost as soon as half
+// of its rows miss by too much for it to win.
+func typicalMiss(median float64) float64 { return 1.48*median + 1e-6 }
+
+// trust is the weight of a row that was off by so much, against what is typical.
+func trust(miss, typical float64) float64 {
+	r := miss / (2 * typical)
+	return 1 / (1 + r*r)
+}
+
 // pairSearch evaluates headings and clocks for two phones. Matches for one
 // clock value are gathered once and reused for every heading.
 type pairSearch struct {
@@ -79,9 +91,9 @@ func (s *pairSearch) gather(clock float64, limit int) bool {
 	return len(rows) >= 80
 }
 
-// score solves the baseline direction for one heading and returns its robust
-// epipolar error.
-func (s *pairSearch) score(heading float64, passes int) (spread float64, move vec3) {
+// try solves the baseline direction for one heading and keeps it in best if its
+// robust epipolar error is smaller.
+func (s *pairSearch) try(best *guess, heading, clock float64, passes int) {
 	turn := yaw(heading)
 	s.normals = s.normals[:0]
 	for _, row := range s.rows {
@@ -91,61 +103,59 @@ func (s *pairSearch) score(heading float64, passes int) (spread float64, move ve
 		s.errs = make([]float64, len(s.normals))
 	}
 	s.errs = s.errs[:len(s.normals)]
+	var move vec3
+	spread, worse := 0.0, 0
 	for pass := range passes {
 		var m mat3
 		for i, n := range s.normals {
 			w := 1.0
 			if pass > 0 {
-				r := s.errs[i] / (2 * spread)
-				w = 1 / (1 + r*r)
+				w = trust(s.errs[i], spread)
 			}
-			m[0] += w * n[0] * n[0]
-			m[1] += w * n[0] * n[1]
-			m[2] += w * n[0] * n[2]
-			m[4] += w * n[1] * n[1]
-			m[5] += w * n[1] * n[2]
-			m[8] += w * n[2] * n[2]
+			m[0] += w * n.x * n.x
+			m[1] += w * n.x * n.y
+			m[2] += w * n.x * n.z
+			m[4] += w * n.y * n.y
+			m[5] += w * n.y * n.z
+			m[8] += w * n.z * n.z
 		}
 		m[3], m[6], m[7] = m[1], m[2], m[5]
 		move = smallestAxis(m)
-		s.sorted = s.sorted[:0]
 		for i, n := range s.normals {
 			s.errs[i] = math.Abs(n.dot(move))
-			s.sorted = append(s.sorted, s.errs[i])
+			if pass == passes-1 && !(typicalMiss(s.errs[i]) < best.spread) {
+				if worse++; worse == len(s.errs)-len(s.errs)/2 {
+					return
+				}
+			}
 		}
-		spread = 1.48*median(s.sorted) + 1e-6
+		s.sorted = append(s.sorted[:0], s.errs...)
+		spread = typicalMiss(median(s.sorted))
 	}
-	return spread, move
+	best.spread, best.heading, best.clock, best.move = spread, heading, clock, move
 }
 
 func searchPair(views []*view, level []mat3, a, b int, times []float64) []guess {
 	s := &pairSearch{views: views, level: level, a: a, b: b, times: times}
-	var best []guess
 	span := clockSpan(math.Hypot(views[a].clockSigma, views[b].clockSigma))
+	// The best clock for every heading, then the headings around the best of these.
+	unknown := guess{a: a, b: b, spread: math.Inf(1)}
+	coarse := slices.Repeat([]guess{unknown}, headings)
 	for _, clock := range spaced(span, coarseClock) {
-		if !s.gather(clock, coarseSamples) {
-			continue
-		}
-		for h := range headings {
-			heading := float64(h) * 2 * math.Pi / headings
-			spread, move := s.score(heading, 3)
-			best = append(best, guess{a: a, b: b, spread: spread, heading: heading, clock: clock, move: move})
+		if s.gather(clock, coarseSamples) {
+			for h := range coarse {
+				s.try(&coarse[h], float64(h)*2*math.Pi/headings, clock, 3)
+			}
 		}
 	}
-	kept := basins(best, basinsPerRow+2)
-	fine := make([]guess, len(kept))
-	for i := range fine {
-		fine[i].spread = math.Inf(1)
-	}
+	kept := basins(coarse, basinsPerRow+2)
+	fine := slices.Repeat([]guess{unknown}, len(kept))
 	for i, g := range kept {
 		for _, dc := range spaced(coarseClock, fineClock) {
 			clock := min(max(g.clock+dc, -span), span)
-			if !s.gather(clock, pairSamples) {
-				continue
-			}
-			for _, dh := range spaced(math.Pi/headings, math.Pi/headings/2) {
-				if spread, move := s.score(g.heading+dh, 4); spread < fine[i].spread {
-					fine[i] = guess{a: a, b: b, spread: spread, heading: g.heading + dh, clock: clock, move: move}
+			if s.gather(clock, pairSamples) {
+				for _, dh := range spaced(math.Pi/headings, math.Pi/headings/2) {
+					s.try(&fine[i], g.heading+dh, clock, 4)
 				}
 			}
 		}
@@ -161,7 +171,7 @@ func searchPair(views []*view, level []mat3, a, b int, times []float64) []guess 
 func alike(a, b *view, levelA, levelB mat3, times []float64) float64 {
 	angles := func(level mat3, xy [2]float64) [2]float64 {
 		d := level.apply(vec3{xy[0] / focalPrior, xy[1] / focalPrior, 1}).unit(vec3{})
-		return [2]float64{math.Atan2(d[1], d[0]), math.Asin(d[2])}
+		return [2]float64{math.Atan2(d.y, d.x), math.Asin(d.z)}
 	}
 	best := math.Inf(1)
 	var first, second sighting
@@ -218,7 +228,7 @@ func alike(a, b *view, levelA, levelB mat3, times []float64) float64 {
 func (a *adjustment) tooAlike() bool {
 	var middle vec3
 	for i := range a.points {
-		middle = middle.add(a.points[i][LeftHip].mid(a.points[i][RightHip]).mul(1 / float64(len(a.points))))
+		middle = middle.add(hipsOf(&a.points[i]).mul(1 / float64(len(a.points))))
 	}
 	level := make([]mat3, len(a.views))
 	for c, v := range a.views {
@@ -226,8 +236,7 @@ func (a *adjustment) tooAlike() bool {
 	}
 	for c := range a.cameras {
 		for d := range c {
-			p, q := a.cameras[c].centre().sub(middle).unit(vec3{}), a.cameras[d].centre().sub(middle).unit(vec3{})
-			if angle := math.Acos(min(max(p.dot(q), -1), 1)) * 180 / math.Pi; angle < 40 || angle > 120 {
+			if angle := between(a.cameras[c].centre().sub(middle), a.cameras[d].centre().sub(middle)); angle < 40 || angle > 120 {
 				continue
 			}
 			if alike(a.views[c], a.views[d], level[c], level[d], thin(a.times, searchFrames)) < otherView {
@@ -281,6 +290,9 @@ type rig struct {
 	parallax float64
 	fit      float64 // median reprojection error, image units
 }
+
+// score is lower for a rig that fits better. A narrow angle always fits well.
+func (r *rig) score() float64 { return r.fit / math.Sqrt(min(r.parallax, 90)/90) }
 
 // pair is what the pictures of two phones say about how they stand to each other.
 type pair struct {
@@ -340,26 +352,22 @@ func firstRigs(ctx context.Context, views []*view, times []float64, search func(
 						mirrored = true
 						continue
 					}
-					queue = append(queue, candidate{s, r.fit / math.Sqrt(min(r.parallax, 90)/90)})
+					queue = append(queue, candidate{s, r.score()})
 				}
 			}
 		}
 	}
 	sort.Slice(queue, func(i, j int) bool { return queue[i].score < queue[j].score })
-	type graded struct {
-		*rig
-		score float64
-	}
-	var found []graded
+	var found []*rig
 	for i, c := range queue {
 		if i == 5 || ctx.Err() != nil {
 			break
 		}
 		if r := grow(views, level, c.guess, times); r != nil && handedness(r) >= 0 {
-			found = append(found, graded{r, r.fit / math.Sqrt(min(r.parallax, 90)/90)})
+			found = append(found, r)
 		}
 	}
-	sort.SliceStable(found, func(i, j int) bool { return found[i].score < found[j].score })
+	sort.SliceStable(found, func(i, j int) bool { return found[i].score() < found[j].score() })
 	var out []*rig
 	for _, f := range found {
 		distinct := true
@@ -367,7 +375,7 @@ func firstRigs(ctx context.Context, views []*view, times []float64, search func(
 			distinct = distinct && differentHeadings(f.cameras, o.cameras)
 		}
 		if distinct && len(out) < maxRigs {
-			out = append(out, f.rig)
+			out = append(out, f)
 		}
 	}
 	if len(out) > 0 {
@@ -402,20 +410,12 @@ func place(c *camera, toWorld mat3, centre vec3, clock float64) {
 	c.focal, c.offset = focalPrior, clock
 }
 
-// assemble triangulates with the listed cameras and measures the fit. It
-// returns nil when too little was seen for a judgement.
+// assemble triangulates with the listed cameras and measures the fit. It returns
+// nil when too little was seen for a judgement, and otherwise also the share of
+// the points that lie in front of all phones that saw them.
 func assemble(views []*view, cameras []camera, use []int, times []float64) (*rig, float64) {
-	r, front, total := triangulate(views, cameras, use, times)
-	if total < 60 || front == 0 {
-		return nil, 0
-	}
-	return r, float64(front) / float64(total)
-}
-
-// triangulate also counts the points and those that lie in front of all phones
-// that saw them.
-func triangulate(views []*view, cameras []camera, use []int, times []float64) (r *rig, front, total int) {
-	r = &rig{cameras: cameras, points: make([][Joints]vec3, len(times)), seen: make([][Joints]bool, len(times))}
+	r := &rig{cameras: cameras, points: make([][Joints]vec3, len(times)), seen: make([][Joints]bool, len(times))}
+	front, total := 0, 0
 	sights := make([]sighting, len(use))
 	centres := make([]vec3, len(use))
 	for k, c := range use {
@@ -470,8 +470,11 @@ func triangulate(views []*view, cameras []camera, use []int, times []float64) (r
 			}
 		}
 	}
+	if total < 60 || front == 0 {
+		return nil, 0
+	}
 	r.fit, r.parallax = median(fits), median(angles)
-	return r, front, total
+	return r, float64(front) / float64(total)
 }
 
 // grow adds the remaining phones to a solved pair, one exhaustive search each.
@@ -488,11 +491,10 @@ func grow(views []*view, level []mat3, g guess, times []float64) *rig {
 		bestCamera, bestSpread := -1, math.Inf(1)
 		var bestPlace camera
 		for c := range views {
-			if contains(use, c) {
+			if slices.Contains(use, c) {
 				continue
 			}
-			placed, spread, ok := attach(views[c], level[c], base, times)
-			if ok && spread < bestSpread {
+			if placed, spread := attach(views[c], level[c], base, times); spread < bestSpread {
 				bestCamera, bestSpread, bestPlace = c, spread, placed
 			}
 		}
@@ -509,30 +511,21 @@ func grow(views []*view, level []mat3, g guess, times []float64) *rig {
 	return r
 }
 
-func contains(rows []int, v int) bool {
-	for _, x := range rows {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
-func attach(v *view, level mat3, base *rig, times []float64) (camera, float64, bool) {
-	best := camera{}
-	bestSpread, bestHeading, bestClock := math.Inf(1), 0.0, 0.0
+// attach searches the heading and the clock of one more phone, given what others
+// have solved. Its place follows from them. The error is infinite if there is none.
+func attach(v *view, level mat3, base *rig, times []float64) (best camera, bestSpread float64) {
+	bestSpread = math.Inf(1)
+	bestHeading, bestClock := 0.0, 0.0
+	type match struct{ point, ray vec3 } // solved, levelled
+	var rows []match
 	var s sighting
-	errs := make([]float64, growSamples)
-	sorted := make([]float64, 0, growSamples)
-	rays := make([]vec3, growSamples)
-	var rows [][2]vec3 // solved point, levelled ray
 	gather := func(clock float64) bool {
 		rows = rows[:0]
 		for i, time := range times {
 			v.at(time+clock, &s)
 			for j := range Joints {
 				if base.seen[i][j] && s.conf[j] > 0.4 {
-					rows = append(rows, [2]vec3{base.points[i][j], level.apply(vec3{s.xy[j][0] / focalPrior, s.xy[j][1] / focalPrior, 1}).unit(vec3{})})
+					rows = append(rows, match{base.points[i][j], level.apply(vec3{s.xy[j][0] / focalPrior, s.xy[j][1] / focalPrior, 1}).unit(vec3{})})
 				}
 			}
 		}
@@ -540,49 +533,49 @@ func attach(v *view, level mat3, base *rig, times []float64) (camera, float64, b
 		rows = thin(rows, growSamples)
 		return enough
 	}
+	errs, sorted, rays := make([]float64, growSamples), make([]float64, 0, growSamples), make([]vec3, growSamples)
 	try := func(heading, clock float64) {
 		turn := yaw(heading)
-		spread := math.Inf(1)
-		var centre vec3
-		front := 0
 		for i, row := range rows {
-			rays[i] = turn.apply(row[1])
+			rays[i] = turn.apply(row.ray)
 		}
-		for pass := range 3 {
-			var m mat3
-			var b vec3
+		var centre vec3
+		spread, front, worse := 0.0, 0, 0
+		const passes = 3
+		for pass := range passes {
+			// The matrix takes the part along its ray from the way to every point.
+			var mx, my, mz, b vec3
 			for i, row := range rows {
 				w := 1.0
 				if pass > 0 {
-					r := errs[i] / (2 * spread)
-					w = 1 / (1 + r*r)
+					w = trust(errs[i], spread)
 				}
-				d, point := rays[i], row[0]
-				along := d.dot(point)
-				for p := range 3 {
-					for q := range 3 {
-						m[3*p+q] -= w * d[p] * d[q]
-					}
-					m[4*p] += w
-					b[p] += w * (point[p] - d[p]*along)
-				}
+				d := rays[i]
+				mx, my, mz = mx.sub(d.mul(w*d.x)), my.sub(d.mul(w*d.y)), mz.sub(d.mul(w*d.z))
+				mx.x, my.y, mz.z = mx.x+w, my.y+w, mz.z+w
+				b = b.add(row.point.sub(d.mul(d.dot(row.point))).mul(w))
 			}
 			var ok bool
-			if centre, ok = solve3(m, b); !ok {
+			if centre, ok = solve3(rows3(mx, my, mz), b); !ok {
 				return
 			}
-			sorted, front = sorted[:0], 0
+			front = 0
 			for i, row := range rows {
-				to := row[0].sub(centre)
+				to := row.point.sub(centre)
 				errs[i] = rays[i].cross(to).norm() / (to.norm() + 1e-9)
 				if rays[i].dot(to) > 0 {
 					front++
 				}
-				sorted = append(sorted, errs[i])
+				if pass == passes-1 && !(typicalMiss(errs[i]) < bestSpread) {
+					if worse++; worse == len(rows)-len(rows)/2 {
+						return
+					}
+				}
 			}
-			spread = 1.48*median(sorted) + 1e-6
+			sorted = append(sorted[:0], errs[:len(rows)]...)
+			spread = typicalMiss(median(sorted))
 		}
-		if float64(front) > 0.9*float64(len(rows)) && spread < bestSpread {
+		if float64(front) > 0.9*float64(len(rows)) {
 			bestSpread, bestHeading, bestClock = spread, heading, clock
 			place(&best, turn.times(level), centre, clock)
 		}
@@ -596,17 +589,17 @@ func attach(v *view, level mat3, base *rig, times []float64) (camera, float64, b
 		}
 	}
 	if math.IsInf(bestSpread, 1) {
-		return best, bestSpread, false
+		return best, bestSpread
 	}
-	heading, clock := bestHeading, bestClock
+	aroundHeading, aroundClock := bestHeading, bestClock
 	for _, dc := range spaced(coarseClock, fineClock) {
-		if gather(min(max(clock+dc, -span), span)) {
+		if clock := min(max(aroundClock+dc, -span), span); gather(clock) {
 			for _, dh := range spaced(math.Pi/headings, math.Pi/headings/2) {
-				try(heading+dh, min(max(clock+dc, -span), span))
+				try(aroundHeading+dh, clock)
 			}
 		}
 	}
-	return best, bestSpread, true
+	return best, bestSpread
 }
 
 // handedness is positive for a real body and negative for its mirror image.
@@ -620,7 +613,7 @@ func handedness(r *rig) float64 {
 		if !s[LeftShoulder] || !s[RightShoulder] || !s[LeftHip] || !s[RightHip] {
 			continue
 		}
-		chest, pelvis := p[LeftShoulder].mid(p[RightShoulder]), p[LeftHip].mid(p[RightHip])
+		chest, pelvis := p[LeftShoulder].mid(p[RightShoulder]), hipsOf(p)
 		up := chest.sub(pelvis)
 		size := up.norm()
 		left := p[LeftShoulder].add(p[LeftHip]).sub(p[RightShoulder]).sub(p[RightHip])
@@ -636,7 +629,7 @@ func handedness(r *rig) float64 {
 			// the chest.
 			nose = append(nose, p[Nose].sub(chest).dot(facing)/size)
 		}
-		for _, leg := range [2][5]int{{LeftHip, LeftKnee, LeftAnkle, LeftHeel, LeftToe}, {RightHip, RightKnee, RightAnkle, RightHeel, RightToe}} {
+		for _, leg := range legs {
 			if s[leg[0]] && s[leg[1]] && s[leg[2]] {
 				knees = append(knees, p[leg[1]].sub(p[leg[0]].mid(p[leg[2]])).dot(facing)/size)
 			}

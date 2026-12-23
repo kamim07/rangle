@@ -271,6 +271,29 @@ func TestOneClockFarOff(t *testing.T) {
 	}
 }
 
+// Clocks that would have to be this wrong prove nothing, so the movement has to be
+// as clear as without any: a run is, squats are not.
+func TestClocksSecondsApartProveNothing(t *testing.T) {
+	const stature = 1.7
+	for _, c := range []struct {
+		move motiontest.Move
+		seed uint64
+		off  float64
+		want string
+	}{
+		{motiontest.Squats, 6, 0, "<nil>"}, {motiontest.Squats, 6, 5, "same_again"}, {motiontest.Run, 16, 5, "<nil>"},
+	} {
+		tracks := motiontest.Film(motiontest.NewAthlete(c.move, stature, c.seed), motiontest.Place([]float64{20, 105}, 4.6, c.seed), 6, motiontest.Typical, c.seed)
+		for i, k := range tracks {
+			restart(k, k.Frames[0].Time+100+float64(i)*c.off)
+			k.ClockSigma = ownClock
+		}
+		if _, _, err := motion.Solve(tracks, motion.Options{Stature: stature, FreeClocks: true}); reason(err) != c.want {
+			t.Errorf("%s, clocks %g s apart: %v, want %s", c.move, c.off, err, c.want)
+		}
+	}
+}
+
 func TestTheOrderOfTheFilesDoesNotMatter(t *testing.T) {
 	const stature = 1.7
 	a := motiontest.NewAthlete(motiontest.Jump, stature, 4)

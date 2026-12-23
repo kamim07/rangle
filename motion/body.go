@@ -2,20 +2,6 @@ package motion
 
 import "math"
 
-// parents is the order in which a figure is rebuilt outwards from the pelvis.
-// Hips and shoulders hang from the midpoints, so their parent is the pelvis or
-// the chest rather than a joint.
-var parents = [...]struct{ joint, parent, segment int }{
-	{LeftElbow, LeftShoulder, upperArm}, {RightElbow, RightShoulder, upperArm},
-	{LeftWrist, LeftElbow, forearm}, {RightWrist, RightElbow, forearm},
-	{LeftHand, LeftWrist, hand}, {RightHand, RightWrist, hand},
-	{LeftKnee, LeftHip, thigh}, {RightKnee, RightHip, thigh},
-	{LeftAnkle, LeftKnee, shank}, {RightAnkle, RightKnee, shank},
-	{LeftHeel, LeftAnkle, heel}, {RightHeel, RightAnkle, heel},
-	{LeftToe, LeftAnkle, foot}, {RightToe, RightAnkle, foot},
-	{Nose, Head, face},
-}
-
 // figure rebuilds one pose with exact segment lengths, keeping the direction of
 // every segment. With the subject's own lengths this removes limb length
 // jitter; with the standard body it also removes the subject's proportions. The
@@ -27,7 +13,7 @@ func figure(p *[Joints]vec3, states *[Joints]State, body lengths) ([Joints]vec3,
 	if states[LeftHip] == Missing || states[RightHip] == Missing {
 		return q, known
 	}
-	hipsAt := p[LeftHip].mid(p[RightHip])
+	hipsAt := hipsOf(p)
 	across := p[LeftHip].sub(p[RightHip]).unit(vec3{0, 1, 0})
 	q[LeftHip], q[RightHip] = across.mul(body[hips]/2), across.mul(-body[hips]/2)
 	known[LeftHip], known[RightHip] = states[LeftHip], states[RightHip]
@@ -42,12 +28,13 @@ func figure(p *[Joints]vec3, states *[Joints]State, body lengths) ([Joints]vec3,
 			known[Head] = states[Head]
 		}
 	}
-	for _, s := range parents {
-		if states[s.joint] == Missing || known[s.parent] == Missing {
-			continue
+	for _, c := range channels {
+		parent, joint := c.from[0], c.to[0]
+		if parent != c.from[1] || states[joint] == Missing || known[parent] == Missing {
+			continue // hips, shoulders and head hang from midpoints and are done
 		}
-		q[s.joint] = q[s.parent].add(p[s.joint].sub(p[s.parent]).unit(vec3{0, 0, -1}).mul(body[s.segment]))
-		known[s.joint] = states[s.joint]
+		q[joint] = q[parent].add(p[joint].sub(p[parent]).unit(vec3{0, 0, -1}).mul(body[c.segment]))
+		known[joint] = states[joint]
 	}
 	return q, known
 }
@@ -56,8 +43,6 @@ func figure(p *[Joints]vec3, states *[Joints]State, body lengths) ([Joints]vec3,
 // body, so that steps still land where shorter or longer legs reach.
 func (l lengths) legLength() float64 { return l[thigh] + l[shank] }
 
-var feet = [2][3]int{{LeftAnkle, LeftHeel, LeftToe}, {RightAnkle, RightHeel, RightToe}}
-
 // ankleHeight is how far an ankle lies above heel and toe when a foot is flat.
 const ankleHeight = 0.045
 
@@ -65,18 +50,18 @@ const ankleHeight = 0.045
 // toe would be when only an ankle was seen.
 func lowest(p *[Joints]vec3, states *[Joints]State) (float64, bool) {
 	z := math.Inf(1)
-	for _, foot := range feet {
-		ankle, heel, toe := foot[0], foot[1], foot[2]
+	for _, leg := range legs {
+		ankle, heel, toe := leg[2], leg[3], leg[4]
 		if states[ankle] != Missing {
 			drop := 0.0
 			if states[heel] == Missing && states[toe] == Missing {
 				drop = ankleHeight
 			}
-			z = min(z, p[ankle][2]-drop)
+			z = min(z, p[ankle].z-drop)
 		}
-		for _, j := range foot[1:] {
+		for _, j := range leg[3:] {
 			if states[j] != Missing {
-				z = min(z, p[j][2])
+				z = min(z, p[j].z)
 			}
 		}
 	}

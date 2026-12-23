@@ -6,22 +6,22 @@ package motion
 // JavaScript decoder reproduces it exactly.
 
 type chance struct {
-	p uint32 // probability of a zero, 1..65535
-	n uint8
+	lean int32 // probability of a zero, less a half: a new one is even
+	n    uint8
 }
 
-func (c *chance) init() { c.p, c.n = 1<<15, 0 }
+func (c *chance) zero() uint32 { return uint32(1<<15 + c.lean) }
 
 var learning = [...]uint32{26000, 18000, 13500, 10800, 9000, 7700, 6700, 5900, 5200, 4600, 4100, 3700, 3300, 3000, 2800, 2600, 2400}
 
 func (c *chance) update(bit int) {
-	rate := learning[c.n]
+	p, rate := c.zero(), learning[c.n]
 	if bit == 0 {
-		c.p += (65535 - c.p) * rate >> 16
+		p += (65535 - p) * rate >> 16
 	} else {
-		c.p -= c.p * rate >> 16
+		p -= p * rate >> 16
 	}
-	c.p = min(max(c.p, 200), 65335)
+	c.lean = int32(min(max(p, 200), 65335)) - 1<<15
 	if int(c.n) < len(learning)-1 {
 		c.n++
 	}
@@ -39,7 +39,7 @@ type encoder struct {
 func newEncoder() *encoder { return &encoder{size: 0xffffffff, pending: 1} }
 
 func (e *encoder) bit(c *chance, bit int) {
-	bound := uint32(uint64(e.size) * uint64(c.p) >> 16)
+	bound := uint32(uint64(e.size) * uint64(c.zero()) >> 16)
 	if bit == 0 {
 		e.size = bound
 	} else {
@@ -124,7 +124,7 @@ func (d *decoder) next() byte {
 }
 
 func (d *decoder) bit(c *chance) int {
-	bound := uint32(uint64(d.size) * uint64(c.p) >> 16)
+	bound := uint32(uint64(d.size) * uint64(c.zero()) >> 16)
 	bit := 0
 	if d.code < bound {
 		d.size = bound
