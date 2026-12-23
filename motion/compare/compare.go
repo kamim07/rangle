@@ -152,7 +152,7 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 	if pace == 1 {
 		rests = rough.tempo
 	}
-	everything := r.gaps(found, a, b, rough, rests)
+	everything := r.gaps(found, a, b, rests)
 	all := differences(found)
 	scale := strictness(a, b, found, rough.tempo)
 	var events []event

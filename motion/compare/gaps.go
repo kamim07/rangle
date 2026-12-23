@@ -107,7 +107,7 @@ func (s scene) shows(asked places) bool {
 
 // deeds are what the teacher and the learner do in a gap. That one of them alone
 // does something is only said if the other one cannot have done the same.
-func (a alignment) deeds(teacher, learner scene) (mine, theirs deed) {
+func deeds(teacher, learner scene) (mine, theirs deed) {
 	mine, what := teacher.does()
 	theirs, that := learner.does()
 	if mine == something && !learner.shows(what) {
@@ -117,38 +117,18 @@ func (a alignment) deeds(teacher, learner scene) (mine, theirs deed) {
 		theirs = unclear
 	}
 	// Whoever moved for about as long, but too little or too briefly to tell what it
-	// was, may have done it, and so may whoever did something alike.
-	if mine == unclear && 2*teacher.lasts() >= learner.lasts() || theirs == unclear && 2*learner.lasts() >= teacher.lasts() ||
-		(mine == something || theirs == something) && a.repeated(teacher, learner) {
+	// was, may have done it.
+	if mine == unclear && 2*teacher.lasts() >= learner.lasts() || theirs == unclear && 2*learner.lasts() >= teacher.lasts() {
 		return unclear, unclear
 	}
 	return mine, theirs
-}
-
-const (
-	similar = 0.4 // seconds that have to be alike to doubt that only one of them does something
-	share   = 0.5 // and which part of what the one does who has less time for it
-)
-
-// repeated tells whether a good part of what one of them does in a gap is also
-// found in what the other one does, though not long or alike enough to be matched.
-func (a alignment) repeated(teacher, learner scene) bool {
-	from := [2]int{int(math.Ceil(teacher.from / a.steps[0])), int(math.Ceil(learner.from / a.steps[1]))}
-	to := [2]int{min(int(teacher.to/a.steps[0])+1, a.near.n), min(int(learner.to/a.steps[1])+1, a.near.m)}
-	p := a.near.best(from, to)
-	if len(p.pairs) < 2 || p.mean > sameKind {
-		return false
-	}
-	first, last := p.first(), p.last()
-	long := float64(min(last[0]-first[0], last[1]-first[1]))
-	return long*step >= similar && long >= share*float64(min(to[0]-from[0], to[1]-from[1]))
 }
 
 // gaps fills Matches and Turns, and tells what happens where nothing was matched:
 // one of the two waits, or does something that the other one does not. pace is about
 // how many seconds the learner takes for one of the teacher. It returns false if
 // there is a gap that it cannot explain.
-func (r *Result) gaps(found []match, a, b *person, rough alignment, pace float64) bool {
+func (r *Result) gaps(found []match, a, b *person, pace float64) bool {
 	everything := true
 	// row adds one pair of frames, walk goes on to a pair without leaving out a frame.
 	row := func(teacher, learner int, turn float64) {
@@ -163,7 +143,7 @@ func (r *Result) gaps(found []match, a, b *person, rough alignment, pace float64
 	}
 	first, last, ends := &found[0], &found[len(found)-1], [2]int{len(a.poses) - 1, len(b.poses) - 1}
 
-	mine, theirs := rough.deeds(scene{a, 0, first.at, first.at}, scene{b, 0, first.time, first.time})
+	mine, theirs := deeds(scene{a, 0, first.at, first.at}, scene{b, 0, first.time, first.time})
 	everything = everything && explained(mine, theirs, first.at, first.time)
 	at, to := [2]int{first.frame, first.learner(b.rate)}, [2]int{first.frame, first.learner(b.rate)}
 	if mine == something {
@@ -181,7 +161,7 @@ func (r *Result) gaps(found []match, a, b *person, rough alignment, pace float64
 			row(q.frame, q.learner(b.rate), q.turn)
 			continue
 		}
-		mine, theirs = rough.deeds(scene{a, p.at, q.at, p.at}, scene{b, p.time, q.time, p.time})
+		mine, theirs = deeds(scene{a, p.at, q.at, p.at}, scene{b, p.time, q.time, p.time})
 		everything = everything && explained(mine, theirs, q.at-p.at, q.time-p.time)
 		at, to = [2]int{p.frame, p.learner(b.rate)}, [2]int{q.frame, q.learner(b.rate)}
 		if mine == nothing && theirs == nothing && !r.wait(found, i, a, b, pace) {
@@ -191,7 +171,7 @@ func (r *Result) gaps(found []match, a, b *person, rough alignment, pace float64
 		walk(to[0], to[1], q.turn)
 	}
 
-	mine, theirs = rough.deeds(scene{a, last.at, a.seconds(), last.at}, scene{b, last.time, b.seconds(), last.time})
+	mine, theirs = deeds(scene{a, last.at, a.seconds(), last.at}, scene{b, last.time, b.seconds(), last.time})
 	everything = everything && explained(mine, theirs, a.seconds()-last.at, b.seconds()-last.time)
 	at = [2]int{last.frame, last.learner(b.rate)}
 	to = at

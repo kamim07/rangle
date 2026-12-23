@@ -106,8 +106,9 @@ func (m *match) timing(b *person, noise, slow float64) (time, sure float64) {
 		}
 		speed := after.at[j].sub(before.at[j]).turned(sin, cos).mul(1 / (2 * h))
 		gap := m.a.at[j].sub(m.b.at[j])
-		// Joints that really differ say little about the instant.
-		w := 1 / (noise*noise + gap.dot(gap)/3)
+		// Joints that really differ say next to nothing about the instant.
+		off := 1 + gap.dot(gap)/(3*noise*noise)
+		w := 1 / (noise * noise * off * off)
 		push += w * gap.dot(speed)
 		sure += w * speed.dot(speed)
 	}
