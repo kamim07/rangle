@@ -128,3 +128,14 @@ func usualBody(stature float64) lengths {
 func (l link) ends(at func(int) vec3) (vec3, vec3) {
 	return at(l.from[0]).mid(at(l.from[1])), at(l.to[0]).mid(at(l.to[1]))
 }
+
+// all tells that something holds for every joint of a link.
+func (l link) all(holds func(int) bool) bool {
+	return holds(l.from[0]) && holds(l.from[1]) && holds(l.to[0]) && holds(l.to[1])
+}
+
+// hipsOf is the middle between the hips.
+func hipsOf(p *[Joints]vec3) vec3 { return p[LeftHip].mid(p[RightHip]) }
+
+// legs are the joints of a leg from the hip down.
+var legs = [2][5]int{{LeftHip, LeftKnee, LeftAnkle, LeftHeel, LeftToe}, {RightHip, RightKnee, RightAnkle, RightHeel, RightToe}}

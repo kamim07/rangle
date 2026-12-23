@@ -370,7 +370,7 @@ func disagreement(first, second []sighting, a, b *camera, body lengths, half int
 				}
 			}
 			for _, l := range links {
-				if known[l.from[0]] && known[l.from[1]] && known[l.to[0]] && known[l.to[1]] {
+				if l.all(func(j int) bool { return known[j] }) {
 					p, q := l.ends(func(j int) vec3 { return points[j] })
 					add(turn, math.Abs(p.distance(q)-body[l.segment])*scale)
 				}
@@ -417,7 +417,7 @@ func stand(sights [][]sighting, cameras []camera) posture {
 			continue
 		}
 		neck := p[LeftShoulder].mid(p[RightShoulder])
-		up := neck.sub(p[LeftHip].mid(p[RightHip]))
+		up := neck.sub(hipsOf(&p))
 		chest, pelvis := p[LeftShoulder].sub(p[RightShoulder]).cross(up).unit(vec3{}), p[LeftHip].sub(p[RightHip]).cross(up).unit(vec3{})
 		twists = append(twists, chest.dot(pelvis))
 		switch {
@@ -427,7 +427,7 @@ func stand(sights [][]sighting, cameras []camera) posture {
 			// It lies a third of the trunk's length in front of the neck.
 			noses = append(noses, min(max(3*p[Nose].sub(neck).dot(chest)/up.norm(), -1), 1))
 		}
-		for _, leg := range [2][5]int{{LeftHip, LeftKnee, LeftAnkle, LeftHeel, LeftToe}, {RightHip, RightKnee, RightAnkle, RightHeel, RightToe}} {
+		for _, leg := range legs {
 			if s[leg[3]] && s[leg[4]] {
 				feet = append(feet, p[leg[4]].sub(p[leg[3]]).unit(vec3{}).dot(pelvis))
 			}

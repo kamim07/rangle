@@ -228,7 +228,7 @@ func alike(a, b *view, levelA, levelB mat3, times []float64) float64 {
 func (a *adjustment) tooAlike() bool {
 	var middle vec3
 	for i := range a.points {
-		middle = middle.add(a.points[i][LeftHip].mid(a.points[i][RightHip]).mul(1 / float64(len(a.points))))
+		middle = middle.add(hipsOf(&a.points[i]).mul(1 / float64(len(a.points))))
 	}
 	level := make([]mat3, len(a.views))
 	for c, v := range a.views {
@@ -236,8 +236,7 @@ func (a *adjustment) tooAlike() bool {
 	}
 	for c := range a.cameras {
 		for d := range c {
-			p, q := a.cameras[c].centre().sub(middle).unit(vec3{}), a.cameras[d].centre().sub(middle).unit(vec3{})
-			if angle := math.Acos(min(max(p.dot(q), -1), 1)) * 180 / math.Pi; angle < 40 || angle > 120 {
+			if angle := between(a.cameras[c].centre().sub(middle), a.cameras[d].centre().sub(middle)); angle < 40 || angle > 120 {
 				continue
 			}
 			if alike(a.views[c], a.views[d], level[c], level[d], thin(a.times, searchFrames)) < otherView {
@@ -291,6 +290,9 @@ type rig struct {
 	parallax float64
 	fit      float64 // median reprojection error, image units
 }
+
+// score is lower for a rig that fits better. A narrow angle always fits well.
+func (r *rig) score() float64 { return r.fit / math.Sqrt(min(r.parallax, 90)/90) }
 
 // pair is what the pictures of two phones say about how they stand to each other.
 type pair struct {
@@ -350,26 +352,22 @@ func firstRigs(ctx context.Context, views []*view, times []float64, search func(
 						mirrored = true
 						continue
 					}
-					queue = append(queue, candidate{s, r.fit / math.Sqrt(min(r.parallax, 90)/90)})
+					queue = append(queue, candidate{s, r.score()})
 				}
 			}
 		}
 	}
 	sort.Slice(queue, func(i, j int) bool { return queue[i].score < queue[j].score })
-	type graded struct {
-		*rig
-		score float64
-	}
-	var found []graded
+	var found []*rig
 	for i, c := range queue {
 		if i == 5 || ctx.Err() != nil {
 			break
 		}
 		if r := grow(views, level, c.guess, times); r != nil && handedness(r) >= 0 {
-			found = append(found, graded{r, r.fit / math.Sqrt(min(r.parallax, 90)/90)})
+			found = append(found, r)
 		}
 	}
-	sort.SliceStable(found, func(i, j int) bool { return found[i].score < found[j].score })
+	sort.SliceStable(found, func(i, j int) bool { return found[i].score() < found[j].score() })
 	var out []*rig
 	for _, f := range found {
 		distinct := true
@@ -377,7 +375,7 @@ func firstRigs(ctx context.Context, views []*view, times []float64, search func(
 			distinct = distinct && differentHeadings(f.cameras, o.cameras)
 		}
 		if distinct && len(out) < maxRigs {
-			out = append(out, f.rig)
+			out = append(out, f)
 		}
 	}
 	if len(out) > 0 {
@@ -412,20 +410,12 @@ func place(c *camera, toWorld mat3, centre vec3, clock float64) {
 	c.focal, c.offset = focalPrior, clock
 }
 
-// assemble triangulates with the listed cameras and measures the fit. It
-// returns nil when too little was seen for a judgement.
+// assemble triangulates with the listed cameras and measures the fit. It returns
+// nil when too little was seen for a judgement, and otherwise also the share of
+// the points that lie in front of all phones that saw them.
 func assemble(views []*view, cameras []camera, use []int, times []float64) (*rig, float64) {
-	r, front, total := triangulate(views, cameras, use, times)
-	if total < 60 || front == 0 {
-		return nil, 0
-	}
-	return r, float64(front) / float64(total)
-}
-
-// triangulate also counts the points and those that lie in front of all phones
-// that saw them.
-func triangulate(views []*view, cameras []camera, use []int, times []float64) (r *rig, front, total int) {
-	r = &rig{cameras: cameras, points: make([][Joints]vec3, len(times)), seen: make([][Joints]bool, len(times))}
+	r := &rig{cameras: cameras, points: make([][Joints]vec3, len(times)), seen: make([][Joints]bool, len(times))}
+	front, total := 0, 0
 	sights := make([]sighting, len(use))
 	centres := make([]vec3, len(use))
 	for k, c := range use {
@@ -480,8 +470,11 @@ func triangulate(views []*view, cameras []camera, use []int, times []float64) (r
 			}
 		}
 	}
+	if total < 60 || front == 0 {
+		return nil, 0
+	}
 	r.fit, r.parallax = median(fits), median(angles)
-	return r, front, total
+	return r, float64(front) / float64(total)
 }
 
 // grow adds the remaining phones to a solved pair, one exhaustive search each.
@@ -620,7 +613,7 @@ func handedness(r *rig) float64 {
 		if !s[LeftShoulder] || !s[RightShoulder] || !s[LeftHip] || !s[RightHip] {
 			continue
 		}
-		chest, pelvis := p[LeftShoulder].mid(p[RightShoulder]), p[LeftHip].mid(p[RightHip])
+		chest, pelvis := p[LeftShoulder].mid(p[RightShoulder]), hipsOf(p)
 		up := chest.sub(pelvis)
 		size := up.norm()
 		left := p[LeftShoulder].add(p[LeftHip]).sub(p[RightShoulder]).sub(p[RightHip])
@@ -636,7 +629,7 @@ func handedness(r *rig) float64 {
 			// the chest.
 			nose = append(nose, p[Nose].sub(chest).dot(facing)/size)
 		}
-		for _, leg := range [2][5]int{{LeftHip, LeftKnee, LeftAnkle, LeftHeel, LeftToe}, {RightHip, RightKnee, RightAnkle, RightHeel, RightToe}} {
+		for _, leg := range legs {
 			if s[leg[0]] && s[leg[1]] && s[leg[2]] {
 				knees = append(knees, p[leg[1]].sub(p[leg[0]].mid(p[leg[2]])).dot(facing)/size)
 			}

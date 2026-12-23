@@ -634,16 +634,21 @@ func (m *matcher) judge(phones []int) (*alignment, string) {
 	}
 	// The movement has to say the same against all shifts, not only those that the
 	// clocks allow: the right one may lie outside.
-	pairs, fits := m.pairs, m.fits
-	m.pairs, m.fits, m.unclocked = map[[2]int]*shifts{}, map[[3]int]fitted{}, true
-	alone := m.align(phones)
-	reason = alone.doubt(demandAlone)
-	m.pairs, m.fits, m.unclocked = pairs, fits, false
+	alone, reason := m.withoutClocks(phones)
 	for _, c := range phones {
 		if reason == "" && far(alone.offsets[c]-alone.offsets[phones[0]]-found.offsets[c]+found.offsets[phones[0]]) {
 			reason = "clock_off"
 		}
 	}
+	return found, reason
+}
+
+// withoutClocks judges by the movement alone.
+func (m *matcher) withoutClocks(phones []int) (*alignment, string) {
+	other := *m
+	other.pairs, other.fits, other.unclocked = map[[2]int]*shifts{}, map[[3]int]fitted{}, true
+	found, reason := other.judge(phones)
+	m.left = other.left
 	return found, reason
 }
 
@@ -704,10 +709,7 @@ func shareClock(ctx context.Context, views []*view, unclocked bool) (shared []*v
 	if reason == "not_together" && !unclocked && slices.ContainsFunc(views, func(v *view) bool { return v.own }) {
 		// Perhaps the clock of a phone is far off. The movement alone is not enough to
 		// go on with, but people have to know where to look.
-		m.unclocked = true
-		clear(m.pairs)
-		clear(m.fits)
-		if _, doubt := m.judge(phones); doubt == "" {
+		if _, doubt := m.withoutClocks(phones); doubt == "" {
 			reason = "clock_off"
 		}
 	}
@@ -723,10 +725,7 @@ func shareClock(ctx context.Context, views []*view, unclocked bool) (shared []*v
 		if !unclocked && slices.ContainsFunc(views, func(v *view) bool { return v.own }) {
 			// Perhaps it recorded with the others and only its clock is far off. Whoever
 			// is told to look for a file of another take would not find one.
-			m.unclocked = true
-			clear(m.pairs)
-			clear(m.fits)
-			if _, doubt := m.judge(everyone(len(views))); doubt == "" {
+			if _, doubt := m.withoutClocks(everyone(len(views))); doubt == "" {
 				missing = "one_clock_off"
 			}
 		}
@@ -788,7 +787,7 @@ func inOrder(a, b *view) int {
 // byTrack puts the phones back in the order of the tracks and compares their
 // clocks with that of the first one.
 func (r *Report) byTrack() {
-	slices.SortFunc(r.Cameras, func(a, b CameraReport) int { return a.Track - b.Track })
+	sort.Slice(r.Cameras, func(i, j int) bool { return r.Cameras[i].Track < r.Cameras[j].Track })
 	for i := len(r.Cameras) - 1; i >= 0; i-- { // the first one last
 		r.Cameras[i].ClockShiftMS = round1(r.Cameras[i].ClockShiftMS - r.Cameras[0].ClockShiftMS)
 	}

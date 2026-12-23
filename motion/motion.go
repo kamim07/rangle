@@ -85,11 +85,7 @@ func (m *Motion) AppendBinary(out []byte) ([]byte, error) {
 	start := len(out)
 	out = append(out, motionMagic...)
 	out = binary.LittleEndian.AppendUint16(out, uint16(len(m.Frames)))
-	flags := byte(0)
-	if m.Standard {
-		flags = 1
-	}
-	out = append(out, Joints, flags)
+	out = append(out, Joints, byte(flag(m.Standard)))
 	out = binary.LittleEndian.AppendUint32(out, math.Float32bits(float32(m.FrameRate)))
 	out = binary.LittleEndian.AppendUint16(out, uint16(m.ErrorMM))
 	out = append(out, byte(m.Cameras), byte(m.MeasuredPercent))
@@ -195,8 +191,7 @@ func (m *Motion) unlikelyLink() string {
 	for i := range m.Frames {
 		pose := &m.Frames[i]
 		for _, l := range links {
-			if pose[l.from[0]].State == Missing || pose[l.from[1]].State == Missing ||
-				pose[l.to[0]].State == Missing || pose[l.to[1]].State == Missing {
+			if !l.all(func(j int) bool { return pose[j].State != Missing }) {
 				continue
 			}
 			a, b := l.ends(func(j int) vec3 { return vecOf(pose[j].Position) })

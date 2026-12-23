@@ -109,16 +109,22 @@ func lens(ctx context.Context, views []*view, best *adjustment, cost float64, ti
 // does harm: it stretches the way there and back.
 func (a *adjustment) comesCloser() bool {
 	for c := range a.cameras {
-		depths := make([]float64, len(a.points))
-		for i := range a.points {
-			_, _, depths[i] = a.cameras[c].project(a.points[i][LeftHip].mid(a.points[i][RightHip]))
-		}
+		depths := a.depths(c)
 		sort.Float64s(depths)
 		if quantile(depths, 0.9) > lensNearer*quantile(depths, 0.1) {
 			return true
 		}
 	}
 	return false
+}
+
+// depths is how far the hips are from a phone at all times.
+func (a *adjustment) depths(c int) []float64 {
+	out := make([]float64, len(a.points))
+	for i := range a.points {
+		_, _, out[i] = a.cameras[c].project(hipsOf(&a.points[i]))
+	}
+	return out
 }
 
 // refocused gives two cameras a focal length that is longer by a factor. A

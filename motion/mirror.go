@@ -226,17 +226,19 @@ func lean(cameras []camera) (value float64, change [mirrorParams]float64) {
 	return normal.dot(up), change
 }
 
-// inMirror expresses the equations of two phones, of which system holds the
-// lower half, in the unknowns of a phone and a mirror.
+var mirrorShape = full(mirrorParams)
+
+// inMirror expresses the equations of two phones in the unknowns of a phone and a
+// mirror.
 func (a *adjustment) inMirror(system, right []float64) (rows [cameraPair][mirrorParams]float64, small, smallRight []float64) {
 	rows = moves(a.cameras)
-	small, smallRight = make([]float64, mirrorParams*mirrorParams), make([]float64, mirrorParams)
+	small, smallRight = make([]float64, mirrorShape.size), make([]float64, mirrorParams)
 	for p := range cameraPair {
 		for x := range mirrorParams {
 			smallRight[x] += rows[p][x] * right[p]
 			for q := range cameraPair {
-				for y := range mirrorParams {
-					small[x*mirrorParams+y] += rows[p][x] * system[max(p, q)*cameraPair+min(p, q)] * rows[q][y]
+				for y := range x + 1 {
+					small[mirrorShape.at(x, y)] += rows[p][x] * system[a.cameraShape.at(p, q)] * rows[q][y]
 				}
 			}
 		}
@@ -245,10 +247,10 @@ func (a *adjustment) inMirror(system, right []float64) (rows [cameraPair][mirror
 	const weight = 1 / (mirrorSigma * mirrorSigma)
 	for x := range mirrorParams {
 		smallRight[x] -= weight * change[x] * value
-		for y := range mirrorParams {
-			small[x*mirrorParams+y] += weight * change[x] * change[y]
+		for y := range x + 1 {
+			small[mirrorShape.at(x, y)] += weight * change[x] * change[y]
 		}
-		small[x*(mirrorParams+1)] += 1e-9
+		small[mirrorShape.at(x, x)] += 1e-9
 	}
 	return rows, small, smallRight
 }
@@ -293,7 +295,7 @@ func (a *adjustment) mirror() *MirrorReport {
 	value, _ := lean(a.cameras)
 	near, angles := make([]float64, len(a.points)), make([]float64, len(a.points))
 	for i := range a.points {
-		hips := a.points[i][LeftHip].mid(a.points[i][RightHip])
+		hips := hipsOf(&a.points[i])
 		near[i] = distance - normal.dot(a.cameras[0].r.apply(hips))
 		angles[i] = between(a.cameras[0].centre().sub(hips), a.cameras[1].centre().sub(hips))
 	}

@@ -151,62 +151,71 @@ func solve3(m mat3, b vec3) (vec3, bool) {
 	return inv.apply(b).mul(1 / det), true
 }
 
-// cholesky factors the lower triangle of a symmetric matrix in place. first[i]
-// is the first column of row i that can be nonzero; nil means a full matrix.
-func cholesky(a []float64, n int, first []int) bool {
-	for i := range n {
-		row := a[i*n : i*n+i+1]
-		from := 0
-		if first != nil {
-			from = first[i]
-		}
-		d := row[i]
+// triangle is how the lower half of a symmetric matrix is stored: of every row
+// the columns from first on, where something can be, up to the diagonal. Column k
+// of row i is number start[i]+k. A factor has zeros where its matrix has them.
+type triangle struct {
+	first, start []int
+	size         int
+}
+
+func newTriangle(first []int) *triangle {
+	t := &triangle{first: first, start: make([]int, len(first))}
+	for i, k := range first {
+		t.start[i] = t.size - k
+		t.size += i + 1 - k
+	}
+	return t
+}
+
+// full is a triangle without zeros.
+func full(n int) *triangle { return newTriangle(make([]int, n)) }
+
+// at is the place of an entry or of its mirror image.
+func (t *triangle) at(i, k int) int { return t.start[max(i, k)] + min(i, k) }
+
+// cholesky factors a matrix in place.
+func (t *triangle) cholesky(a []float64) bool {
+	for i, from := range t.first {
+		row := a[t.start[i]+from:][:i+1-from]
+		d := row[i-from]
 		for j := from; j < i; j++ {
-			other := a[j*n : j*n+j+1]
-			start := from
-			if first != nil && first[j] > start {
-				start = first[j]
+			both := max(from, t.first[j])
+			mine, other, s := row[both-from:j-from], a[t.start[j]+both:], row[j-from]
+			for k, v := range other[:len(mine)] {
+				s -= mine[k] * v
 			}
-			s := row[j]
-			for k := start; k < j; k++ {
-				s -= row[k] * other[k]
-			}
-			s /= other[j]
-			row[j] = s
+			s /= other[len(mine)]
+			row[j-from] = s
 			d -= s * s
 		}
 		if !(d > 0) {
 			return false
 		}
-		row[i] = math.Sqrt(d)
+		row[i-from] = math.Sqrt(d)
 	}
 	return true
 }
 
 // forward solves L y = b in place; backward solves L' x = y in place.
-func forward(l []float64, n int, first []int, b []float64) {
-	for i := range n {
-		from := 0
-		if first != nil {
-			from = first[i]
+func (t *triangle) forward(l, b []float64) {
+	for i, from := range t.first {
+		row, known, s := l[t.start[i]+from:], b[from:i], b[i]
+		for k, v := range row[:len(known)] {
+			s -= v * known[k]
 		}
-		s := b[i]
-		for k, v := range l[i*n+from : i*n+i] {
-			s -= v * b[from+k]
-		}
-		b[i] = s / l[i*n+i]
+		b[i] = s / row[len(known)]
 	}
 }
-func backward(l []float64, n int, first []int, b []float64) {
-	for i := n - 1; i >= 0; i-- {
-		from := 0
-		if first != nil {
-			from = first[i]
+
+func (t *triangle) backward(l, b []float64) {
+	for i := len(t.first) - 1; i >= 0; i-- {
+		from := t.first[i]
+		row, rest := l[t.start[i]+from:], b[from:i]
+		x := b[i] / row[len(rest)]
+		for k, v := range row[:len(rest)] {
+			rest[k] -= v * x
 		}
-		b[i] /= l[i*n+i]
-		x := b[i]
-		for k, v := range l[i*n+from : i*n+i] {
-			b[from+k] -= v * x
-		}
+		b[i] = x
 	}
 }

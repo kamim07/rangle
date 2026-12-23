@@ -27,7 +27,7 @@ func figure(p *[Joints]vec3, states *[Joints]State, body lengths) ([Joints]vec3,
 	if states[LeftHip] == Missing || states[RightHip] == Missing {
 		return q, known
 	}
-	hipsAt := p[LeftHip].mid(p[RightHip])
+	hipsAt := hipsOf(p)
 	across := p[LeftHip].sub(p[RightHip]).unit(vec3{0, 1, 0})
 	q[LeftHip], q[RightHip] = across.mul(body[hips]/2), across.mul(-body[hips]/2)
 	known[LeftHip], known[RightHip] = states[LeftHip], states[RightHip]
@@ -56,8 +56,6 @@ func figure(p *[Joints]vec3, states *[Joints]State, body lengths) ([Joints]vec3,
 // body, so that steps still land where shorter or longer legs reach.
 func (l lengths) legLength() float64 { return l[thigh] + l[shank] }
 
-var feet = [2][3]int{{LeftAnkle, LeftHeel, LeftToe}, {RightAnkle, RightHeel, RightToe}}
-
 // ankleHeight is how far an ankle lies above heel and toe when a foot is flat.
 const ankleHeight = 0.045
 
@@ -65,8 +63,8 @@ const ankleHeight = 0.045
 // toe would be when only an ankle was seen.
 func lowest(p *[Joints]vec3, states *[Joints]State) (float64, bool) {
 	z := math.Inf(1)
-	for _, foot := range feet {
-		ankle, heel, toe := foot[0], foot[1], foot[2]
+	for _, leg := range legs {
+		ankle, heel, toe := leg[2], leg[3], leg[4]
 		if states[ankle] != Missing {
 			drop := 0.0
 			if states[heel] == Missing && states[toe] == Missing {
@@ -74,7 +72,7 @@ func lowest(p *[Joints]vec3, states *[Joints]State) (float64, bool) {
 			}
 			z = min(z, p[ankle].z-drop)
 		}
-		for _, j := range foot[1:] {
+		for _, j := range leg[3:] {
 			if states[j] != Missing {
 				z = min(z, p[j].z)
 			}

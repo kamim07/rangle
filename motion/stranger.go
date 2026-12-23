@@ -182,11 +182,9 @@ func (a *adjustment) whyStrange() *Problem {
 
 // tall is the usual height of the body in the pictures of a view, in image units.
 func (a *adjustment) tall(view int) float64 {
-	cam := &a.cameras[view]
-	heights := make([]float64, len(a.points))
-	for i := range a.points {
-		_, _, depth := cam.project(a.points[i][LeftHip].mid(a.points[i][RightHip]))
-		heights[i] = a.stature * cam.focal / depth
+	heights := a.depths(view)
+	for i, depth := range heights {
+		heights[i] = a.stature * a.cameras[view].focal / depth
 	}
 	return median(heights)
 }

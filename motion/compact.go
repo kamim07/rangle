@@ -132,29 +132,6 @@ type model struct {
 	recent [len(channels) + 1][3]int // running length of each number, in eighths of a bit
 }
 
-func newModel() *model {
-	m := new(model)
-	for i := range m.size {
-		for j := range m.size[i] {
-			for k := range m.size[i][j] {
-				for l := range m.size[i][j][k] {
-					m.size[i][j][k][l].init()
-				}
-			}
-		}
-	}
-	for i := range m.top {
-		m.top[i].init()
-	}
-	m.far.init()
-	for i := range m.state {
-		for j := range m.state[i] {
-			m.state[i][j].init()
-		}
-	}
-	return m
-}
-
 func flag(b bool) int {
 	if b {
 		return 1
@@ -247,19 +224,14 @@ func predict(at func(int) vec3, i, stride, frames int) vec3 {
 // transcode walks the motion once. When source is nil it decodes; otherwise it
 // encodes source and returns exactly what a decoder would obtain.
 func transcode(s symbols, frames int, body *lengths, step float64, source []Pose) []Pose {
-	m := newModel()
+	m := new(model)
 	out := make([]Pose, frames)
 	var before [Joints]State
 	for i := range out {
 		for j := range Joints {
 			missing, estimated := 0, 0
 			if source != nil {
-				if source[i][j].State == Missing {
-					missing = 1
-				}
-				if source[i][j].State == Estimated {
-					estimated = 1
-				}
+				missing, estimated = flag(source[i][j].State == Missing), flag(source[i][j].State == Estimated)
 			}
 			state := Measured
 			if s.bit(&m.state[0][before[j]], missing) == 1 {
@@ -405,10 +377,7 @@ func (m *Motion) Compact(tolerance float64) ([]byte, error) {
 	if !m.Standard {
 		body = m.measureLengths()
 	}
-	head := []byte{compactMagic, 0, byte(m.FrameRate), 0}
-	if m.Standard {
-		head[1] = 1
-	}
+	head := []byte{compactMagic, byte(flag(m.Standard)), byte(m.FrameRate), 0}
 	head = binary.AppendUvarint(head, uint64(len(m.Frames)))
 	head = binary.AppendUvarint(head, uint64(m.ErrorMM))
 	head = append(head, byte(m.Cameras), byte(m.MeasuredPercent))
@@ -474,7 +443,7 @@ func (m *Motion) measureLengths() lengths {
 	for i := range m.Frames {
 		p := &m.Frames[i]
 		for _, l := range links {
-			if p[l.from[0]].State != Missing && p[l.from[1]].State != Missing && p[l.to[0]].State != Missing && p[l.to[1]].State != Missing {
+			if l.all(func(j int) bool { return p[j].State != Missing }) {
 				a, b := l.ends(func(j int) vec3 { return vecOf(p[j].Position) })
 				rows[l.segment] = append(rows[l.segment], a.distance(b))
 			}

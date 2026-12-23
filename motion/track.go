@@ -131,11 +131,7 @@ func (t *Track) AppendBinary(out []byte) ([]byte, error) {
 	out = binary.LittleEndian.AppendUint16(out, uint16(t.Width))
 	out = binary.LittleEndian.AppendUint16(out, uint16(t.Height))
 	out = binary.LittleEndian.AppendUint16(out, uint16(len(t.Frames)))
-	flags := byte(0)
-	if t.Up != [3]float64{} {
-		flags = 1
-	}
-	out = append(out, Joints, flags)
+	out = append(out, Joints, byte(flag(t.Up != [3]float64{})))
 	for _, v := range t.Up {
 		out = binary.LittleEndian.AppendUint32(out, math.Float32bits(float32(v)))
 	}

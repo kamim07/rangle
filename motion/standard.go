@@ -48,7 +48,7 @@ func rebuilt(p *[Joints]vec3, states *[Joints]State, body lengths, travel float6
 	if known[LeftHip] == Missing {
 		return Pose{}
 	}
-	shift := p[LeftHip].mid(p[RightHip]).mul(travel)
+	shift := hipsOf(p).mul(travel)
 	if z, ok := lowest(p, &known); ok {
 		low, _ := lowest(&q, &known)
 		shift.z = z*travel - low
