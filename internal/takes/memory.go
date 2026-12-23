@@ -184,21 +184,17 @@ func (s *MemoryStore) Link(_ context.Context, key string, now time.Time) (*Take,
 	return t.clone(), v, nil
 }
 
-func (s *MemoryStore) CountOpen(_ context.Context, account publisher.ID, id, viewer string, now time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t, err := s.live(account, id, now)
-	if err != nil {
-		return err
-	}
-	v, ok := t.Viewers[viewer]
-	if !ok {
-		return ErrNotFound
-	}
-	v.Opens++
-	v.OpenedAt = stamp(now)
-	t.Viewers[viewer] = v
-	return nil
+func (s *MemoryStore) CountOpen(ctx context.Context, account publisher.ID, id, viewer string, now time.Time) error {
+	return s.Change(ctx, account, id, now, func(t *Take) error {
+		v, ok := t.Viewers[viewer]
+		if !ok {
+			return ErrNotFound
+		}
+		v.Opens++
+		v.OpenedAt = stamp(now)
+		t.Viewers[viewer] = v
+		return nil
+	})
 }
 
 func (s *MemoryStore) CloseAccount(_ context.Context, account publisher.ID, actor string, now time.Time, limit int) (bool, error) {
