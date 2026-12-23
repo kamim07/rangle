@@ -13,7 +13,7 @@ import { LOADED } from './src/any-languages.js';
  */
 export const GROUPS = {
   // Stored on the first visit. The first one is also what visitors of the folder see.
-  pages: ['anywhere.html', 'viewer/any.js', ...LOADED.map(code => `viewer/any-words-${code}.js`),
+  pages: ['anywhere.html', 'viewer/any-early.js', 'viewer/any.js', ...LOADED.map(code => `viewer/any-words-${code}.js`),
     'motion.html', 'motion-sample.rgm', 'viewer/motion-view.js', 'viewer/engine-worker.js'],
   // Stored when a page asks for it.
   engine: ['viewer/engine/engine.wasm', 'viewer/engine/wasm_exec.js'],

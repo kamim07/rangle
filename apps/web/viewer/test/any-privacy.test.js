@@ -36,7 +36,7 @@ test('the page forbids every other origin by itself, with the same policy as the
 
 test('the pages work without a network after the first visit', async () => {
   const scripts = [page, await read('motion.html')].flatMap(text => [...text.matchAll(/ src="\.\/([^"]+)"/g)].map(([, name]) => name));
-  assert.equal(scripts.length, 2);
+  assert.equal(scripts.length, 3);
   for (const name of ['anywhere.html', 'motion.html', ...scripts, ...LOADED.map(code => `viewer/any-words-${code}.js`), 'motion-sample.rgm', 'viewer/engine-worker.js']) assert.ok(GROUPS.pages.includes(name), name);
 });
 

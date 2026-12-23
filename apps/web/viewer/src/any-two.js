@@ -29,7 +29,7 @@ const clear = v => Math.min(v * v, WORST);
  * Where a body is and how large, or null. A single joint that was found in the
  * wrong place would move a box around all of them, so the outer ones do not count.
  */
-export function bodyOf(person) {
+function bodyOf(person) {
   const joints = person.filter((_, j) => seen(person, j));
   if (!joints.length) return null;
   const part = (axis, share) => { const row = joints.map(joint => joint[axis]).sort((a, b) => a - b); return row[Math.round((row.length - 1) * share)]; };

@@ -49,7 +49,7 @@ const serve = files => Object.fromEntries(Object.entries(files).map(([name, [, t
 test('stores the pages, answers for them without a server, and adds the policy to workers', async () => {
   const caches = storage(), server = { files: serve(version(1)), asked: [] }, it = await worker(version(1), caches, server);
   await it.install();
-  assert.deepEqual(server.asked, ['page.html?store', 'viewer/a-worker.js?store', 'viewer/same.js?store'], 'the model is not loaded for somebody who may never need it');
+  assert.deepEqual(server.asked, ['page.html', 'viewer/a-worker.js', 'viewer/same.js'], 'the model is not loaded for somebody who may never need it');
   await it.activate();
   assert.equal(it.claimed.length, 1);
   server.asked.length = 0;
@@ -97,7 +97,7 @@ test('takes a new version only when it is complete, and fetches only what change
   server.cut = null;
   server.asked.length = 0;
   await second.install();
-  assert.deepEqual(server.asked, ['big.task?store'], 'goes on where it stopped');
+  assert.deepEqual(server.asked, ['big.task'], 'goes on where it stopped');
   await second.activate();
   server.files = {};
   assert.equal(await (await second.get('big.task')).text(), 'another model', 'what was wanted on this device is there in the new version');

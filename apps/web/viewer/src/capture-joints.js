@@ -9,7 +9,7 @@ import { JOINT as J } from './motion-codec.js';
  */
 
 /** Only above this confidence the solver gives a joint a place in space. */
-export const SEEN = 0.4;
+const SEEN = 0.4;
 /** A frame is useful when this many joints and both feet were seen. */
 export const ENOUGH = 14;
 

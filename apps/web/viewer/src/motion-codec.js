@@ -14,7 +14,7 @@ export const JOINT = Object.freeze({
   leftHeel: 16, rightHeel: 17, leftToe: 18, rightToe: 19,
 });
 export const MISSING = 0, ESTIMATED = 1, MEASURED = 2;
-export const MAX_FRAMES = 1800;
+const MAX_FRAMES = 1800;
 export const MAX_COMPACT_BYTES = 256 << 10;
 
 const ABSENT = -32768;

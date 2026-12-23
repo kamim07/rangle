@@ -107,7 +107,8 @@ async function visit(locale, prepare = () => {}) {
 const loaded = () => site.asked.filter(url => /any-words-/.test(url)).map(url => url.split('/').at(-1)).filter(name => name !== 'any-words-en.js');
 
 test('a page loads the language of its reader and no other one', options, async () => {
-  const page = await visit('pt-BR');
+  // The words are asked for before the page itself has arrived.
+  const page = await visit('pt-BR', page => { const words = page.waitForRequest(/any-words-pt/); return page.route('**/any-page.js', async route => { await words; await route.continue(); }); });
   assert.equal(await page.textContent('#start h1'), learned.pt['app.title']);
   assert.equal(await page.getAttribute('html', 'lang'), 'pt-BR');
   assert.deepEqual(loaded(), ['any-words-pt.js']);

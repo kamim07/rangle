@@ -19,7 +19,7 @@ export const PAIR_WORDS = Object.freeze({
 });
 
 /** The teacher's colour: apart from the learner's blue, orange and white, also for people who see fewer colours. */
-export const TEACHER = '#b79cff';
+const TEACHER = '#b79cff';
 const SOLID = { base: TEACHER, left: TEACHER, right: TEACHER };
 /** Speed of a stretch that is looked at, seconds that it rests at its clearest moment, and seconds shown before and after it. */
 const SLOW = 0.25, REST = 0.9, AROUND = 0.12;

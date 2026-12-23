@@ -1,12 +1,12 @@
 import { BODIES, drawMirror, drawPhones, remover, sign, thumbnail } from './any-draw.js';
 import { AnyEngine, stopped, unanswered } from './any-engine.js';
 import { differenceWords, onlyWords, paceWords, tempoWords, timeWords, unseenJoints } from './any-findings.js';
-import { LANGUAGES, learn } from './any-languages.js';
+import { LANGUAGES, languageFor, learn } from './any-languages.js';
 import { Marks } from './any-marks.js';
 import { parseMovement, readFile, readText } from './any-pack.js';
 import { nextMinute, Recorder } from './any-record.js';
 import { copyLink, giveTrack, keepTracks, Sender } from './any-send.js';
-import { languageFor, Speech } from './any-speech.js';
+import { Speech } from './any-speech.js';
 import { forgetAll, onForgotten, recall, remember, Shelf } from './any-store.js';
 import { Trouble, troubleWith } from './any-trouble.js';
 import { MIRROR } from './any-two.js';
@@ -50,7 +50,7 @@ const MOST_PHONES = 4;
 const PROGRAMS = 60e6; // bytes that a device stores for recording, as long as the exact number is not known
 
 const known = recall(), tags = [...navigator.languages ?? [navigator.language ?? 'en']];
-let speech = new Speech(LANGUAGES[known.language] ? known.language : languageFor(tags), tags);
+let speech = new Speech(languageFor([known.language, ...tags]), tags);
 const t = (key, values) => speech.say(key, values);
 
 const shelf = new Shelf(), engine = new AnyEngine();

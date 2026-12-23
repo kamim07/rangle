@@ -24,6 +24,18 @@ export const LANGUAGES = Object.freeze({
 /** Those in a file of their own. English is a part of the page: it takes the place of what is missing. */
 export const LOADED = Object.freeze(Object.keys(LANGUAGES).filter(code => code !== 'en'));
 
+/** The first language that somebody reads and this page speaks; English if there is none. */
+export function languageFor(wanted, known = Object.keys(LANGUAGES)) {
+  for (const tag of wanted) {
+    const parts = String(tag).split('-');
+    for (let n = parts.length; n; n--) {
+      const found = known.find(code => code.toLowerCase() === parts.slice(0, n).join('-').toLowerCase());
+      if (found) return found;
+    }
+  }
+  return 'en';
+}
+
 /** The words that were loaded, by language. */
 export const learned = {};
 

@@ -1,22 +1,10 @@
-import { LANGUAGES, learned } from './any-languages.js';
+import { learned } from './any-languages.js';
 import { words as english } from './any-words-en.js';
 import { JOINT } from './motion-codec.js';
 import { fill } from './motion-words.js';
 
 /** How the words of anywhere.html are said: in which language, with which numbers and units. The words themselves are in any-words.js. */
 const RIGHT_TO_LEFT = new Set(['ar', 'ckb', 'dv', 'fa', 'he', 'ps', 'sd', 'ug', 'ur', 'yi']);
-
-/** The first language that somebody reads and this page speaks; English if there is none. */
-export function languageFor(wanted, known = Object.keys(LANGUAGES)) {
-  for (const tag of wanted) {
-    const parts = tag.split('-');
-    for (let n = parts.length; n; n--) {
-      const found = known.find(code => code.toLowerCase() === parts.slice(0, n).join('-').toLowerCase());
-      if (found) return found;
-    }
-  }
-  return 'en';
-}
 
 /** All words in one language, with numbers and units as they are written there. */
 export class Speech {

@@ -25,7 +25,7 @@ export function download(file) {
  * when somebody changed their mind. Some browsers hand on only kinds of files
  * that they know. text is the same content in letters, and a text file may go.
  */
-export async function giveFile(bytes, name, text) {
+async function giveFile(bytes, name, text) {
   const file = fileOf([bytes], name), written = fileOf([text], `${name}.txt`, 'text/plain'), shared = [file, written].find(possible);
   if (shared) try {
     await navigator.share({ files: [shared] });

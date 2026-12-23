@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { LANGUAGES, learn, LOADED } from '../src/any-languages.js';
-import { languageFor, Speech } from '../src/any-speech.js';
+import { LANGUAGES, languageFor, learn, LOADED } from '../src/any-languages.js';
+import { Speech } from '../src/any-speech.js';
 import { table, WORDS } from '../src/any-words.js';
 import { REFUSALS } from '../src/capture-take.js';
 import { PAIR_WORDS } from '../src/motion-pair.js';
@@ -52,6 +52,7 @@ test('the language is one that somebody reads', () => {
   assert.equal(languageFor(['tlh', 'ja']), 'ja');
   assert.equal(languageFor(['tlh']), 'en');
   assert.equal(languageFor([]), 'en');
+  assert.equal(languageFor([undefined, 5, 'fr']), 'fr', 'nothing was chosen before, or something strange is stored');
   assert.equal(languageFor(['zh-hant-TW'], ['en', 'zh', 'zh-Hant']), 'zh-Hant');
   // As phones name them. Without its own words a region gets those of the language.
   for (const [tag, code] of Object.entries({ 'zh-CN': 'zh', 'zh-Hans-CN': 'zh', 'zh-SG': 'zh', 'hi-IN': 'hi', 'ar-EG': 'ar', 'ar-MA': 'ar', ar: 'ar', 'id-ID': 'id', 'pt-BR': 'pt' })) assert.equal(languageFor([tag, 'en']), code, tag);

@@ -13,9 +13,13 @@ const PIECE = 4e6; // bytes
 const QUIET = 20000; // milliseconds without a byte; a weak signal keeps connections open that deliver nothing
 
 export class Store {
-  /** folder is the address of the pages. Other folders of the same origin have a store of their own. */
-  constructor(folder) {
-    this.folder = folder;
+  /**
+   * folder is the address of the pages. Other folders of the same origin have a
+   * store of their own. query keeps the requests of a page out of the worker,
+   * which browsers stop after some minutes.
+   */
+  constructor(folder, query = '?store') {
+    Object.assign(this, { folder, query });
     this.name = `rangle-motion ${folder.pathname}`;
   }
   key(hash) { return new URL(`motion-offline/${hash}`, this.folder).href; }
@@ -26,12 +30,11 @@ export class Store {
    * Fetches a file and stores it if it is complete and the right one. told gets
    * the number of bytes of each piece. After an interruption it goes on where it
    * stopped, also when the page was closed meanwhile, because the model of 30 MB
-   * may never arrive in one piece. The query keeps the request out of the worker,
-   * which browsers stop after some minutes.
+   * may never arrive in one piece.
    */
   async fetch(name, [, size, hash], { signal, told = () => {}, quiet = QUIET } = {}) {
     const url = new URL(name, this.folder), data = new Uint8Array(size), pieces = this.pieces(hash);
-    url.search = '?store';
+    url.search = this.query;
     let at = 0, idle = 0;
     for (let next; (next = await pieces.get(at))?.length && at + next.length <= size; at += next.length) data.set(next, at);
     let saved = at;

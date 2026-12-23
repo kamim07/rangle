@@ -14,7 +14,7 @@ npm run build:static   # dist-motion に全部をまとめる
 node check-static.mjs  # Chromiumで一通り確かめる
 ```
 
-`dist-motion`の中身を、HTTPSでファイルを配れるサーバーに置く。下の階層でもよく、特別なヘッダーや設定は要らない。`.wasm`を圧縮して送るサーバーなら、初めて開く人の受信量が約3MB減る。ほかのサイトの枠（iframe）の中には表示できない。ページを増やすときは、`build-offline.mjs`の`GROUPS.pages`にページとスクリプトの名前を足す。
+`dist-motion`の中身を、HTTPSでファイルを配れるサーバーに置く。下の階層でもよく、特別なヘッダーや設定は要らない。`.wasm`を圧縮して送るサーバーなら、初めて開く人の受信量が約3MB減る。ほかのサイトの枠（iframe）の中には表示できない。ページを増やすときは、`build-offline.mjs`の`GROUPS.pages`にページと、そこから読み込むスクリプト（`viewer/engine.js`など）の名前を足す。
 
 Dockerでは、`RANGLE_MOTION=true`のときだけ計算プログラムを作り、gzip版と一緒に入れる。
 
@@ -45,7 +45,7 @@ engine.stop();                                   // メモリを返す
 
 | まとまり | 大きさ | 保存する時 |
 | --- | --- | --- |
-| `pages` 画面 | 0.15MB | 最初に開いたとき |
+| `pages` 画面 | 0.56MB（gzipで0.19MB） | 最初に開いたとき |
 | `engine` 計算プログラム | 4.5MB | ページが`keep`を呼んだとき |
 | `pose` 姿勢モデル | 54MB | ページが`keep`を呼んだとき |
 
