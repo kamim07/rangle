@@ -3,7 +3,7 @@ package motion
 import "math"
 
 // vec3 is a struct because the compiler keeps one in registers, but an array in
-// memory: the searches take three times as long with [3]float64.
+// memory: solving four phones takes nearly twice as long with [3]float64.
 //
 // The float64 conversions stop Go from fusing a product into a sum on machines
 // that could: the compact form needs the same bits everywhere.
