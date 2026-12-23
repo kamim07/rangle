@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { LOADED } from './src/any-languages.js';
 import { patchTextureSizing } from './texture-sizing.mjs';
 
@@ -46,7 +47,7 @@ for (const [charset, entryPoints] of Object.entries({
     // The lists of words are run here, so that a phone gets words and neither notes for translators nor a second language.
     name: 'words-of-one-language',
     setup(bundler) {
-      bundler.onLoad({ filter: /any-words-\w+\.js$/ }, async ({ path }) => ({ contents: `export const words = ${JSON.stringify((await import(path)).words)};` }));
+      bundler.onLoad({ filter: /any-words-\w+\.js$/ }, async ({ path }) => ({ contents: `export const words = ${JSON.stringify((await import(pathToFileURL(path))).words)};` }));
     },
   }],
   banner: { js: '/*! three.js MIT notice: ./THIRD_PARTY_LICENSES.txt; MediaPipe Apache-2.0: ./pose/LICENSE and ./pose/NOTICE */' },

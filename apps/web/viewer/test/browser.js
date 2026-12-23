@@ -9,11 +9,12 @@ import { after, before } from 'node:test';
 
 /** What the tests and the check-*.mjs need to work with a real browser. */
 
-/** Playwright, from here or from where npm installs for all projects, or undefined. */
+/** Playwright, from here or from where npm installs for all projects. */
 export function playwright() {
   for (const place of [() => import.meta.url, () => join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'x.js')]) {
     try { return createRequire(place())('playwright'); } catch { /* the next place */ }
   }
+  throw new Error('Playwright was not found. Install it, or run this where it is installed globally.');
 }
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json' };
@@ -25,7 +26,9 @@ export const sourceOf = name => new URL(`../src/${name}`, import.meta.url);
  * nothing. Tests with these options are skipped where there is no browser.
  */
 export function stage(find, timeout = 60_000) {
-  const chromium = playwright()?.chromium, there = !!chromium && existsSync(chromium.executablePath());
+  let chromium;
+  try { ({ chromium } = playwright()); } catch { /* the tests are skipped */ }
+  const there = !!chromium && existsSync(chromium.executablePath());
   const it = { asked: [], options: { skip: there ? false : 'needs Playwright with Chromium', timeout } };
   before(async () => {
     if (!there) return;

@@ -61,9 +61,7 @@ const probe = async address => { try { await fetch(address, { mode: 'no-cors' })
 
 async function check(witness) {
   const video = options.video ? [`--use-file-for-fake-video-capture=${resolve(options.video)}`] : [];
-  const found = playwright();
-  if (!found) throw new Unchecked('Playwright was not found. Install it, or run this where it is installed globally.');
-  const browser = await found.chromium.launch({ proxy: { server: witness.address, bypass: home },
+  const browser = await playwright().chromium.launch({ proxy: { server: witness.address, bypass: home },
     args: ['--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', ...video] });
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage();
