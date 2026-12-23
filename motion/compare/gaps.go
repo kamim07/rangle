@@ -59,12 +59,6 @@ func (p places) shares(q places) bool {
 // pose of the moment beside the scene. Whoever waits stays in one pose, the one two
 // steps inside: a path may be off by as much.
 func (s scene) does() (done deed, gone, seen places) {
-	if s.lasts() <= unsaid {
-		for place := range seen {
-			seen[place] = true // nothing can have been missed
-		}
-		return nothing, gone, seen
-	}
 	inside := min(2*step, s.lasts()/2)
 	start, stay := s.when(s.beside), s.when(min(max(s.beside, s.from+inside), s.to-inside))
 	samples := 0
@@ -91,11 +85,14 @@ func (s scene) does() (done deed, gone, seen places) {
 			}
 		}
 	}
+	short := s.lasts() <= unsaid // nothing can have been missed
 	for place := range seen {
-		seen[place], gone[place] = 2*looked[place] >= samples, float64(away[place])*step >= movingIn
+		seen[place], gone[place] = short || 2*looked[place] >= samples, float64(away[place])*step >= movingIn
 	}
 	stays := float64(slices.Max(aside[:]))*step < movingIn
 	switch {
+	case short:
+		return nothing, gone, seen
 	case !start.here() || !stay.here() || !seen[motion.Joints]:
 		return unclear, gone, seen
 	case stays && seen.shares(arms) && seen.shares(legs):
@@ -184,48 +181,43 @@ func (r *Result) gaps(found []match, a, b *person, pace float64) bool {
 			row(last[0]+k*(teacher-last[0])/rows, last[1]+k*(learner-last[1])/rows, turn)
 		}
 	}
-	first, last, ends := &found[0], &found[len(found)-1], [2]int{len(a.poses) - 1, len(b.poses) - 1}
-
-	// At an end nobody is told to wait, so going to stand at ease has to be noted.
-	mine, theirs := deeds(scene{a, 0, first.at, first.at}, scene{b, 0, first.time, first.time})
-	everything = everything && explained(mine, theirs, first.at, first.time) && max(mine, theirs) != eases
-	at, to := [2]int{first.frame, first.learner(b.rate)}, [2]int{first.frame, first.learner(b.rate)}
-	if mine == something {
-		at[0] = 0
-	}
-	if theirs == something {
-		at[1] = 0
-	}
-	row(at[0], at[1], first.turn)
-	r.tell(mine, theirs, at, to, walk, first.turn)
-
-	for i := 1; i < len(found); i++ {
-		p, q := &found[i-1], &found[i]
-		if !q.fresh {
+	for i := range len(found) + 1 {
+		// Before the first and after the last matched instant there is a gap as well,
+		// with the same instant on both sides.
+		p, q := &found[max(i-1, 0)], &found[min(i, len(found)-1)]
+		if p != q && !q.fresh {
 			row(q.frame, q.learner(b.rate), q.turn)
 			continue
 		}
-		mine, theirs = deeds(scene{a, p.at, q.at, p.at}, scene{b, p.time, q.time, p.time})
-		everything = everything && explained(mine, theirs, q.at-p.at, q.time-p.time)
-		at, to = [2]int{p.frame, p.learner(b.rate)}, [2]int{q.frame, q.learner(b.rate)}
-		if max(mine, theirs) <= eases && !r.wait(found, i, a, b, pace) {
+		teacher, learner := scene{a, p.at, q.at, p.at}, scene{b, p.time, q.time, p.time}
+		if i == 0 {
+			teacher.from, learner.from = 0, 0
+		} else if p == q {
+			teacher.to, learner.to = a.seconds(), b.seconds()
+		}
+		mine, theirs := deeds(teacher, learner)
+		at, to := [2]int{p.frame, p.learner(b.rate)}, [2]int{q.frame, q.learner(b.rate)}
+		if mine == something {
+			at[0], to[0] = int(math.Round(teacher.from*a.rate)), int(math.Round(teacher.to*a.rate))
+		}
+		if theirs == something {
+			at[1], to[1] = int(math.Round(learner.from*b.rate)), int(math.Round(learner.to*b.rate))
+		}
+		if i == 0 {
+			row(at[0], at[1], p.turn)
+		}
+		if mine == unclear || theirs == unclear {
 			everything = false
+		} else if done := max(mine, theirs); done != something {
+			// Nobody is told to wait at an end, so going to stand at ease has to be noted
+			// there. If both go on but not alike, perhaps they stand still in different ways.
+			if p != q && !r.wait(found, i, a, b, pace) || p == q && done == eases || min(teacher.lasts(), learner.lasts()) > unsaid {
+				everything = false
+			}
 		}
 		r.tell(mine, theirs, at, to, walk, p.turn)
 		walk(to[0], to[1], q.turn)
 	}
-
-	mine, theirs = deeds(scene{a, last.at, a.seconds(), last.at}, scene{b, last.time, b.seconds(), last.time})
-	everything = everything && explained(mine, theirs, a.seconds()-last.at, b.seconds()-last.time) && max(mine, theirs) != eases
-	at = [2]int{last.frame, last.learner(b.rate)}
-	to = at
-	if mine == something {
-		to[0] = ends[0]
-	}
-	if theirs == something {
-		to[1] = ends[1]
-	}
-	r.tell(mine, theirs, at, to, walk, last.turn)
 	return everything
 }
 
@@ -281,13 +273,4 @@ func (r *Result) wait(found []match, gap int, a, b *person, pace float64) bool {
 	}
 	r.Tempo = append(r.Tempo, Tempo{Teacher: [2]int{p.frame, q.frame}, Learner: [2]int{p.learner(b.rate), q.learner(b.rate)}, Wait: int(math.Round(longer * 1000))})
 	return true
-}
-
-// explained tells whether the deeds in a gap of some seconds of the teacher and
-// of the learner leave nothing open.
-func explained(mine, theirs deed, teacher, learner float64) bool {
-	if min(teacher, learner) > unsaid && mine != something && theirs != something {
-		return false // both go on, but not alike: perhaps they stand still in different ways
-	}
-	return mine != unclear && theirs != unclear
 }

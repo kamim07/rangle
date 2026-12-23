@@ -168,14 +168,7 @@ func poses(hold float64) (seconds float64, at func(t float64) figure) {
 		{ahead: [2]float64{170, 170}, hip: [2]float64{4, 4}, knee: [2]float64{8, 8}}, {ahead: [2]float64{90, 90}, hip: [2]float64{70, 70}, knee: [2]float64{80, 80}, lean: 25}, squat(0)}
 	return hold*6 + 5, func(t float64) figure {
 		k := min(int(t/(hold+1)), len(all)-1)
-		f, g, s := all[k], all[min(k+1, len(all)-1)], between(t-float64(k)*(hold+1), hold, hold+1)
-		for side := range 2 {
-			for _, pair := range [][2]*float64{{&f.aside[side], &g.aside[side]}, {&f.ahead[side], &g.ahead[side]}, {&f.elbow[side], &g.elbow[side]}, {&f.hip[side], &g.hip[side]}, {&f.knee[side], &g.knee[side]}} {
-				*pair[0] += (*pair[1] - *pair[0]) * s
-			}
-		}
-		f.lean += (g.lean - f.lean) * s
-		return f
+		return mixed(all[k], all[min(k+1, len(all)-1)], between(t-float64(k)*(hold+1), hold, hold+1))
 	}
 }
 
@@ -347,13 +340,7 @@ func TestTheTempoFitsWhatIsMoved(t *testing.T) {
 		for _, period := range []float64{1.5, 3} {
 			dance := func(t float64) figure {
 				k := math.Floor(t / period)
-				f, g := squat(0), groove(float64(seed)+k+min(t-period*k, 1))
-				for side := range 2 {
-					for _, pair := range [][2]*float64{{&f.aside[side], &g.aside[side]}, {&f.ahead[side], &g.ahead[side]}, {&f.elbow[side], &g.elbow[side]}, {&f.hip[side], &g.hip[side]}, {&f.knee[side], &g.knee[side]}} {
-						*pair[0] += (*pair[1] - *pair[0]) / 4
-					}
-				}
-				return f
+				return mixed(squat(0), groove(float64(seed)+k+min(t-period*k, 1)), 0.25)
 			}
 			for _, factor := range []float64{0.4, 0.67, 1.5, 2.5, 4} {
 				seconds, at := 11.0, dance

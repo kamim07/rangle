@@ -274,11 +274,6 @@ func align(a, b *person, tempo float64) alignment {
 	return out
 }
 
-// steps both movements have, at most.
-func (a alignment) shorter(p, q *person) float64 {
-	return min(p.seconds()/a.steps[0], q.seconds()/a.steps[1])
-}
-
 // common is how many steps all paths have in both movements, and how far the
 // bodies are apart on them.
 func (a alignment) common() (steps, mean float64) {
@@ -297,7 +292,7 @@ func (a alignment) likeness() float64 {
 // comparable tells whether enough of the movements is alike.
 func (a alignment) comparable(p, q *person) bool {
 	steps, _ := a.common()
-	return steps*step >= max(shortest*0.8, commonPart*a.shorter(p, q)*step)
+	return steps >= max(shortest*0.8/step, commonPart*min(p.seconds()/a.steps[0], q.seconds()/a.steps[1]))
 }
 
 const (
@@ -340,17 +335,20 @@ func atBestTempo(a, b *person) alignment {
 
 // pathOf lays the movements side by side if that can be done.
 func pathOf(a, b *person) (alignment, error) {
-	rough := atBestTempo(a, b)
-	if rough.comparable(a, b) {
-		if other := align(a, b.opposite(), rough.tempo); other.likeness() <= mirrorGain*rough.likeness() || !other.comparable(a, b) {
-			return rough, nil
-		}
-		return rough, problem("mirrored")
+	rough, other := atBestTempo(a, b), alignment{}
+	fits := rough.comparable(a, b)
+	if fits {
+		other = align(a, b.opposite(), rough.tempo)
+	} else {
+		other = atBestTempo(a, b.opposite())
 	}
-	if other := atBestTempo(a, b.opposite()); other.likeness() > mirrorGain*rough.likeness() && other.comparable(a, b) {
+	switch {
+	case other.likeness() > mirrorGain*rough.likeness() && other.comparable(a, b):
 		return rough, problem("mirrored")
+	case !fits:
+		return rough, problem("other_movement")
 	}
-	return rough, problem("other_movement")
+	return rough, nil
 }
 
 // stretches cuts the paths where one of the two waits. Between the cuts both move.
