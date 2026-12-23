@@ -370,6 +370,8 @@ test('everything can be reached and is named without seeing it', any.options, as
   await shown(page, 'pair');
   assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H1', 'a new screen begins at its heading');
   assert.equal(await page.getAttribute('html', 'lang'), 'ja-JP');
+  // A button that shows nothing but a cross says what it takes away.
+  assert.equal(await page.getAttribute('#pair-marks .bare', 'aria-label'), '印1を消す');
   // Whoever deletes something is asked, and is not lost afterwards.
   await page.click('#pair-marks .bare');
   await page.click('#ask-no');
