@@ -233,8 +233,12 @@ func (r *Result) wait(found []match, gap int, a, b *person, pace float64) bool {
 		to++
 	}
 	p, q := &found[from], &found[to]
-	if from == 0 && p.rest || to == len(found)-1 && q.rest {
+	last := &found[len(found)-1]
+	if p == &found[0] && p.rest || q == last && q.rest {
 		return true // how long that lasts depends on when they were recorded
+	}
+	if min(p.moving.mine, last.moving.mine-q.moving.mine) < resting*step {
+		return false // too little movement before or after it to tell when it was
 	}
 	teacher, learner := q.at-p.at, q.time-p.time
 	longer := learner - teacher

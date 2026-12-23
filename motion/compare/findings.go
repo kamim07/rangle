@@ -235,7 +235,10 @@ func commonest(found []match, dt float64, clockOf func(*match) elapsed) (pace, l
 		}
 	}
 	limit = max(100*median(limits)/pace, leastTempo)
-	if float64(share) < mostly*float64(len(each)) || 100*math.Abs(1/pace-1) < limit {
+	// A pace that is kept all along also gives the whole time. If it does not, then
+	// it is that of a part.
+	whole := total.theirs / max(total.mine*pace, dt)
+	if float64(share) < mostly*float64(len(each)) || math.Abs(whole-1) > even || 100*math.Abs(1/pace-1) < limit {
 		pace = 1
 	}
 	return pace, limit

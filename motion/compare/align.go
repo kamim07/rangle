@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"maps"
 	"math"
 	"slices"
 
@@ -319,26 +320,47 @@ const (
 	sameKind   = 0.14 // metres between matched poses on average
 	commonPart = 0.33 // of the shorter movement
 	mirrorGain = 1.25 // how much more alike the mirror image has to be
-	tempoGain  = 1.10 // and how much more alike the movements have to be at another tempo
+	tempoGain  = 1.10 // up to which two tempos make the movements about as alike
 	shortest   = 1.0  // seconds
 	longest    = 60.5 // seconds, more than any phone records
 	fewest     = 10   // poses per second
 )
 
 // atBestTempo tries other tempos unless the movements fit well as they are. It
-// takes one that makes them more alike, or as alike and closer to how fast the
-// path really goes. Poses that are held fit at every tempo, so only the movement
-// between them counts: whoever holds them for half as long is not twice as fast.
+// takes the one that makes them most alike, or one that makes them about as alike
+// and is closer to how fast that path really goes. Poses that are held fit at
+// every tempo, so only the movement between them counts: whoever holds them for
+// half as long is not twice as fast.
 func atBestTempo(a, b *person) alignment {
 	out := align(a, b, 1)
 	if out.mean < surely && out.common() >= whole*max(a.seconds(), b.seconds())/step {
 		return out
 	}
-	for _, tempo := range tempos {
-		off := func(tempo float64) float64 { return math.Abs(math.Log(out.slope / tempo)) }
-		if other := align(a, b, tempo); other.moving > tempoGain*out.moving || other.moving > out.moving/tempoGain && off(tempo) < off(out.tempo) {
+	tried := map[float64]float64{1: out.moving}
+	try := func(tempo float64) {
+		other := align(a, b, tempo)
+		if tried[tempo] = other.moving; other.moving > out.moving {
 			out = other
 		}
+	}
+	for _, tempo := range tempos {
+		try(tempo)
+	}
+	// Whoever does everything evenly slower, rests as well, is just as much slower
+	// from the beginning to the end.
+	first, last := out.first(), out.last()
+	if even := float64(last[1]-first[1]) * out.steps[1] / max(float64(last[0]-first[0])*out.steps[0], step); even > tempos[5] && even < tempos[4] {
+		try(even)
+	}
+	off := func(tempo float64) float64 { return math.Abs(math.Log(out.slope / tempo)) }
+	closest := out.tempo
+	for _, tempo := range slices.Sorted(maps.Keys(tried)) {
+		if tried[tempo] > out.moving/tempoGain && off(tempo) < off(closest) {
+			closest = tempo
+		}
+	}
+	if closest != out.tempo {
+		return align(a, b, closest)
 	}
 	return out
 }

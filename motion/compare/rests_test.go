@@ -217,9 +217,9 @@ func TestHoldingAPoseLongerIsNoPace(t *testing.T) {
 	} {
 		seconds := map[string]float64{"everything": 2 * long, "the movements": 22}[name]
 		r := compared(t, taken(30, long, 1, at), taken(30, seconds, 2, func(t float64) figure { return at(slow(t)) }))
-		half := func(percent int) bool { return percent < -40 && percent > -60 }
-		if name == "everything" && (r.Pace == nil || !half(r.Pace.Percent) || len(r.Tempo) > 0) || r.Pace == nil && len(r.Tempo) < 5 ||
-			slices.ContainsFunc(r.Tempo, func(p Tempo) bool { return !half(p.Percent) }) || len(r.Findings)+len(r.Only) > 0 {
+		half := func(percent, limit int) bool { return percent < 0 && math.Abs(float64(percent+50)) <= float64(limit) }
+		if name == "everything" && (r.Pace == nil || !half(r.Pace.Percent, r.Pace.Limit) || len(r.Tempo) > 0) || r.Pace == nil && len(r.Tempo) < 4 ||
+			slices.ContainsFunc(r.Tempo, func(p Tempo) bool { return p.Wait != 0 || !half(p.Percent, p.Limit) }) || len(r.Findings)+len(r.Only) > 0 {
 			t.Errorf("%s at half the speed: pace %+v, findings %+v, tempo %+v, only %v", name, r.Pace, r.Findings, r.Tempo, r.Only)
 		}
 	}
@@ -257,10 +257,11 @@ func TestAnErrorOfOneInstantIsNoTempo(t *testing.T) {
 
 func TestStandingBeforeTheBeginningIsNoWait(t *testing.T) {
 	// Both stand, and one recording was started a second later. In the middle of a
-	// recording the same second is a wait.
+	// recording the same second is a wait. Where they hardly moved before it, nobody
+	// can tell, and that has to be noted.
 	still := func(float64) figure { return squat(0) }
 	a, b := newPerson(taken(30, 5, 1, still)), newPerson(taken(30, 5, 2, still))
-	for _, moved := range []int{0, 5} {
+	for _, moved := range []int{0, 5, 20} {
 		found := make([]match, 60)
 		for i := range found {
 			at := float64(i) / 30
@@ -270,8 +271,53 @@ func TestStandingBeforeTheBeginningIsNoWait(t *testing.T) {
 			}
 		}
 		r := &Result{}
-		if !r.wait(found, 30, a, b, 1) || len(r.Tempo) != min(moved, 1) {
-			t.Errorf("with %d moments of movement on either side: %+v", moved, r.Tempo)
+		wind(found)
+		if clear := r.wait(found, 30, a, b, 1); clear != (moved != 5) || len(r.Tempo) != moved/20 {
+			t.Errorf("with %d moments of movement on either side: %+v, noted %v", moved, r.Tempo, !clear)
 		}
+	}
+}
+
+func TestTheTempoFitsWhatIsMoved(t *testing.T) {
+	// Small movements with a rest after each, done evenly slower or faster, rests as
+	// well, are one pace. A path that passes rests for nothing also finds a way at a
+	// wrong tempo.
+	for seed := range uint64(2) {
+		for _, period := range []float64{1.5, 3} {
+			dance := func(t float64) figure {
+				k := math.Floor(t / period)
+				f, g := squat(0), groove(float64(seed)+k+min(t-period*k, 1))
+				for side := range 2 {
+					for _, pair := range [][2]*float64{{&f.aside[side], &g.aside[side]}, {&f.ahead[side], &g.ahead[side]}, {&f.elbow[side], &g.elbow[side]}, {&f.hip[side], &g.hip[side]}, {&f.knee[side], &g.knee[side]}} {
+						*pair[0] += (*pair[1] - *pair[0]) / 4
+					}
+				}
+				return f
+			}
+			for _, factor := range []float64{0.4, 0.67, 1.5, 2.5, 4} {
+				seconds, at := 11.0, dance
+				if factor < 1 {
+					seconds, at = seconds/factor, func(t float64) figure { return dance(t * factor) }
+				}
+				r := compared(t, taken(30, seconds, 2*seed+1, at), taken(30, seconds*factor, 2*seed+2, func(t float64) figure { return at(t / factor) }))
+				if want := 100 * (1/factor - 1); r.Pace == nil || math.Abs(float64(r.Pace.Percent)-want) > float64(r.Pace.Limit) || len(r.Tempo)+len(r.Only)+len(r.Findings) > 0 {
+					t.Errorf("a rest every %.1f s, %.2f times as long: pace %+v, want %.0f %%; tempo %+v, only %v, findings %+v", period, factor, r.Pace, want, r.Tempo, r.Only, r.Findings)
+				}
+			}
+		}
+	}
+	// Two slow seconds that make up most of a short dance are not all of it.
+	const dt = 1.0 / 30
+	found := make([]match, 121)
+	for i := range found {
+		slow := max(i-45, 0)
+		found[i] = match{at: float64(i) * dt, time: float64(i)*dt + 0.4*float64(slow)*dt, doubt: 1e-6, fresh: i == 0}
+	}
+	wind(found)
+	if pace, _ := usualPace(found, dt); pace != 1 {
+		t.Errorf("the slower part was taken for the pace of all: %.2f", pace)
+	}
+	if parts := tempo(found, dt, 1); len(parts) != 1 || parts[0].from < 30 || math.Abs(parts[0].size[0]+29) > 4 {
+		t.Errorf("the slower part is %+v", parts)
 	}
 }
