@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { fill, JOINT_NAMES, PLAYER_WORDS } from '../src/motion-words.js';
-import { leave, options, settled, visit } from './browser-fixture.js';
+import { leave, parts, settled, visit } from './browser-fixture.js';
 
 const WRITTEN = /[\u3040-\u30ff\u4e00-\u9fff]/;
 
@@ -27,17 +27,20 @@ const SPOKEN = `const made = Object.fromEntries(Object.keys(PLAYER_WORDS).map(ke
 /** All that can be read or is read aloud. */
 const spoken = page => page.evaluate(() => { const { root } = window.player; return [...root.querySelectorAll('*')].filter(e => e.tagName !== 'STYLE').flatMap(e => [...[...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data), e.title, e.getAttribute('aria-label'), e.getAttribute('aria-valuetext')]).filter(Boolean); });
 
-test('another language while it runs leaves no word of the one before', options, async () => {
+test('another language while it runs leaves no word of the one before', parts.options, async () => {
   const page = await visit('<div id="p" style="height:480px"></div>', `${PLAYER} import { PLAYER_WORDS } from '/motion-player.js'; ${SPOKEN} window.made = made;
-    const player = window.player = new MotionPlayer(document.getElementById('p')); player.show(movement); player.select(5); player.seek(30)`);
+    const player = window.player = new MotionPlayer(document.getElementById('p')); player.show(movement); player.select(5); player.seek(26)`);
   await settled(page);
   assert.ok((await spoken(page)).some(text => /[\u3040-\u30ff]/.test(text)));
-  await page.evaluate(() => { player.setWords(made); player.play(); });
+  await page.evaluate(() => { player.setWords(made); });
+  await settled(page);
+  // While it plays, a slow computer may already be where this joint was not seen.
+  assert.ok((await spoken(page)).some(text => /^≈?«rightElbow»$/.test(text)), 'the joint in the ring');
+  await page.evaluate(() => { player.play(); });
   await settled(page);
   const now = await spoken(page);
   assert.deepEqual(now.filter(text => WRITTEN.test(text)), []);
   for (const text of ['«front»', '«seeFront»', '«legendEstimated»', '«pause»', '«speed10»', '«stepBack»', '«time»', '⟨', '⟩', 'FCtrl+']) assert.ok(now.includes(text), text);
-  assert.ok(now.some(text => /^≈?«rightElbow»$/.test(text)), 'the joint in the ring');
   assert.ok(now.some(text => /^\d,\d\d Sekunden$/.test(text)), 'numbers are written as in that language');
   // The sentence that explains an empty picture changes too.
   await page.evaluate(() => { player.giveUp(); player.explain(); });
@@ -49,7 +52,7 @@ test('another language while it runs leaves no word of the one before', options,
   await leave(page);
 });
 
-test('on a page from right to left the controls turn round, but time, room and body do not', options, async () => {
+test('on a page from right to left the controls turn round, but time, room and body do not', parts.options, async () => {
   const places = async html => {
     const page = await visit('<div id="p" style="height:480px"></div>', `${PLAYER} const player = window.player = new MotionPlayer(document.getElementById('p')); player.show(movement); player.seek(20); player.select(9)`, { html, width: 600 });
     await settled(page);
@@ -72,7 +75,7 @@ test('on a page from right to left the controls turn round, but time, room and b
   assert.equal(same, ring);
 });
 
-test('the element speaks the words it is given, also about a file it cannot read', options, async () => {
+test('the element speaks the words it is given, also about a file it cannot read', parts.options, async () => {
   const page = await visit('<rangle-motion id="e"></rangle-motion>', `import '/motion-embed.js'; const e = document.getElementById('e'); e.load(new Uint8Array(20)); window.player = e.player; e.words = { unreadable: 'No se puede leer.', lang: 'es' }`);
   assert.ok((await spoken(page)).includes('No se puede leer.'));
   await leave(page);

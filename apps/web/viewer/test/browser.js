@@ -1,8 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { createServer as createSocket } from 'node:net';
+import { extname, join } from 'node:path';
+import { after, before } from 'node:test';
 
 /** What the tests and the check-*.mjs need to work with a real browser. */
 
@@ -12,16 +15,44 @@ export function playwright() {
     try { return createRequire(place())('playwright'); } catch { /* the next place */ }
   }
 }
-/** Chromium, or undefined. Tests that need it are skipped then. */
-export function findChromium() {
-  const chromium = playwright()?.chromium;
-  return chromium && existsSync(chromium.executablePath()) ? chromium : undefined;
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json' };
+/** The source of a script. The browser runs the pages from there, not as they were built. */
+export const sourceOf = name => new URL(`../src/${name}`, import.meta.url);
+/**
+ * A browser and a server for all tests of one file. find(name, path, request) says
+ * what the server answers: the address of a file, or { body, type, status }, or
+ * nothing. Tests with these options are skipped where there is no browser.
+ */
+export function stage(find, timeout = 60_000) {
+  const chromium = playwright()?.chromium, there = !!chromium && existsSync(chromium.executablePath());
+  const it = { asked: [], options: { skip: there ? false : 'needs Playwright with Chromium', timeout } };
+  before(async () => {
+    if (!there) return;
+    it.server = createServer(async (request, response) => {
+      it.asked.push(request.url);
+      const { pathname } = new URL(request.url, 'http://x');
+      try {
+        const found = await find(pathname.split('/').at(-1), pathname, request), { body, status = 200, type = TYPES[extname(pathname)] ?? 'application/octet-stream' } = found instanceof URL ? { body: await readFile(found) } : found;
+        response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(body);
+      } catch { response.writeHead(404).end(); }
+    });
+    await new Promise(done => it.server.listen(0, '127.0.0.1', done));
+    it.home = `http://127.0.0.1:${it.server.address().port}`;
+    it.browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
+  });
+  after(async () => {
+    await it.browser?.close();
+    it.server?.closeAllConnections();
+    it.server?.close();
+  });
+  return it;
 }
 
 /** A proxy at the end of the road: it notes who was to be reached and refuses. */
 export async function openWitness() {
   const reached = [];
-  const server = createServer(socket => {
+  const server = createSocket(socket => {
     socket.on('error', () => {});
     socket.once('data', data => {
       reached.push(data.toString('latin1').split('\r\n')[0]);

@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import test, { after, before } from 'node:test';
+import test from 'node:test';
 import { LANGUAGES, learn, learned, LOADED } from '../src/any-languages.js';
 import { fragmentOf } from '../src/any-pack.js';
 import { Speech } from '../src/any-speech.js';
 import { table } from '../src/any-words.js';
-import { flat, serve } from './any-fixture.js';
-import { findChromium } from './browser.js';
+import { address, any, flat } from './any-fixture.js';
 
 // What any-words.test.js asks of the keys, this asks of the languages themselves: that
 // none lacks a word, that no sentence breaks when it is filled in or says more than the
@@ -83,30 +82,19 @@ test('Arabic keeps what is written from left to right in one piece, and has the 
   assert.match(new Speech('ar', ['ar-MA']).say('mark.full', { n: 20 }), /20/);
 });
 
-const chromium = findChromium(), options = { skip: chromium ? false : 'needs Playwright with Chromium', timeout: 240_000 };
 const read = async name => new Uint8Array(await readFile(new URL(`any/${name}`, import.meta.url)));
-let browser, site;
-before(async () => {
-  if (!chromium) return;
-  site = await serve();
-  browser = await chromium.launch();
-});
-after(async () => {
-  await browser?.close();
-  site?.close();
-});
 async function visit(locale, prepare = () => {}) {
-  const page = await (await browser.newContext({ locale, viewport: { width: 390, height: 844 } })).newPage();
+  const page = await (await any.browser.newContext({ locale, viewport: { width: 390, height: 844 } })).newPage();
   await page.addInitScript(flat);
   await prepare(page);
-  site.asked.length = 0;
-  await page.goto(site.home);
+  any.asked.length = 0;
+  await page.goto(address());
   await page.waitForSelector('#start:not([hidden])');
   return page;
 }
-const loaded = () => site.asked.filter(url => /any-words-/.test(url)).map(url => url.split('/').at(-1)).filter(name => name !== 'any-words-en.js');
+const loaded = () => any.asked.filter(url => /any-words-/.test(url)).map(url => url.split('/').at(-1)).filter(name => name !== 'any-words-en.js');
 
-test('a page loads the language of its reader and no other one', options, async () => {
+test('a page loads the language of its reader and no other one', any.options, async () => {
   // The words are asked for before the page itself has arrived.
   const page = await visit('pt-BR', page => { const words = page.waitForRequest(/any-words-pt/); return page.route('**/any-page.js', async route => { await words; await route.continue(); }); });
   assert.equal(await page.textContent('#start h1'), learned.pt['app.title']);
@@ -118,19 +106,19 @@ test('a page loads the language of its reader and no other one', options, async 
   await page.context().close();
 });
 
-test('without its words the page speaks English', options, async () => {
+test('without its words the page speaks English', any.options, async () => {
   const page = await visit('fr-CA', page => page.route('**/any-words-fr.js', route => route.abort()));
   assert.equal(await page.textContent('#start h1'), 'Movement, anywhere');
   await page.context().close();
 });
 
-test('the words of every language fit on small phones', options, async () => {
+test('the words of every language fit on small phones', { ...any.options, timeout: 240_000 }, async () => {
   const fragment = fragmentOf([await read('example.rgm'), await read('attempt.rgm')], [{ joint: 5, frame: 64, text: '' }]);
   for (const width of [320, 390]) {
-    const context = await browser.newContext({ viewport: { width, height: 700 }, isMobile: true, hasTouch: true, locale: 'en-GB', reducedMotion: 'reduce' }), page = await context.newPage();
+    const context = await any.browser.newContext({ viewport: { width, height: 700 }, isMobile: true, hasTouch: true, locale: 'en-GB', reducedMotion: 'reduce' }), page = await context.newPage();
     page.setDefaultTimeout(30_000);
     await page.addInitScript(flat);
-    await page.goto(`${site.home}#${fragment}`);
+    await page.goto(`${address()}#${fragment}`);
     await page.waitForSelector('#pair:not([hidden])');
     // Every screen and everything that is hidden most of the time, all at once.
     await page.evaluate(() => {

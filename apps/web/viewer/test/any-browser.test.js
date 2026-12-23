@@ -1,42 +1,29 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import test, { after, before } from 'node:test';
+import test from 'node:test';
 import { encodePack, fragmentOf, parsePack } from '../src/any-pack.js';
 import { bytesOf } from '../src/motion-link.js';
-import { flat, serve, upright } from './any-fixture.js';
-import { findChromium } from './browser.js';
+import { address, any, flat, upright } from './any-fixture.js';
 
 // The way of a movement between a teacher and a learner, in a browser, from the first
 // recording to the mark that comes back; and what the page does with strange input and on
 // small screens. Without Playwright and Chromium these tests are skipped.
 
-const chromium = findChromium(), options = { skip: chromium ? false : 'needs Playwright with Chromium', timeout: 120_000 };
 const read = async name => new Uint8Array(await readFile(new URL(`any/${name}`, import.meta.url)));
 const example = await read('example.rgm'), attempt = await read('attempt.rgm'), person = await read('person.rgk'), reflection = await read('reflection.rgk');
 const file = (name, bytes) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
 
-let browser, site;
-before(async () => {
-  if (!chromium) return;
-  site = await serve();
-  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
-});
-after(async () => {
-  await browser?.close();
-  site?.close();
-});
-
 /** The page on a device of its own. */
 async function visit(fragment = '', { width = 390, height = 844, drawn = false, prepare, locale = 'en-GB', ...more } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 900, hasTouch: true, locale, reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'], ...more });
+  const context = await any.browser.newContext({ viewport: { width, height }, isMobile: width < 900, hasTouch: true, locale, reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'], ...more });
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
   page.on('pageerror', error => { page.broken = error; });
   await page.addInitScript(upright);
   if (!drawn) await page.addInitScript(flat);
   if (prepare) await page.addInitScript(prepare);
-  await page.goto(`${site.home}${fragment && `#${fragment}`}`);
+  await page.goto(`${address()}${fragment && `#${fragment}`}`);
   await page.waitForSelector('#main:not([hidden])');
   return page;
 }
@@ -44,7 +31,7 @@ async function visit(fragment = '', { width = 390, height = 844, drawn = false, 
 async function second(page, fragment = '') {
   const other = await page.context().newPage();
   other.setDefaultTimeout(20_000);
-  await other.goto(`${site.home}${fragment && `#${fragment}`}`);
+  await other.goto(`${address()}${fragment && `#${fragment}`}`);
   await other.waitForSelector('#main:not([hidden])');
   return other;
 }
@@ -84,7 +71,7 @@ async function send(page, button) {
   return (await page.evaluate(() => navigator.clipboard.readText())).split('#')[1];
 }
 
-test('a movement goes from the teacher to the learner and comes back with a comparison and a mark', options, async () => {
+test('a movement goes from the teacher to the learner and comes back with a comparison and a mark', any.options, async () => {
   const teacher = await visit();
   await teacher.click('#to-how');
   await record(teacher);
@@ -135,11 +122,11 @@ test('a movement goes from the teacher to the learner and comes back with a comp
   await leave(last);
 
   // No server has seen a movement: neither in an address, nor in anything else that was asked for.
-  assert.ok(site.asked.length > 50);
-  assert.deepEqual(site.asked.filter(url => /[mp]=|\?/.test(url)), []);
+  assert.ok(any.asked.length > 50);
+  assert.deepEqual(any.asked.filter(url => /[mp]=|\?/.test(url)), []);
 });
 
-test('the height can be entered in feet where people think in them', options, async () => {
+test('the height can be entered in feet where people think in them', any.options, async () => {
   const page = await visit('', { locale: 'en-US' });
   await page.click('#to-how');
   await page.click('#film-mirror');
@@ -156,7 +143,7 @@ test('the height can be entered in feet where people think in them', options, as
   await leave(other);
 });
 
-test('recording says what it sees, and an error leaves the camera ready', options, async () => {
+test('recording says what it sees, and an error leaves the camera ready', any.options, async () => {
   const page = await visit('', { locale: 'ja-JP' });
   await page.click('#to-how');
   await page.click('#film-mirror');
@@ -198,7 +185,7 @@ test('recording says what it sees, and an error leaves the camera ready', option
   await leave(refused);
 });
 
-test('several phones: each gives a file, and one puts them together', options, async () => {
+test('several phones: each gives a file, and one puts them together', any.options, async () => {
   const page = await visit('', { prepare: () => { globalThis.noMirror = true; } });
   await page.click('#to-how');
   await page.click('#film-alone');
@@ -255,7 +242,7 @@ test('several phones: each gives a file, and one puts them together', options, a
   const [first] = await Promise.all([page.waitForEvent('download'), page.click('#one-tracks button')]);
   assert.match(first.suggestedFilename(), /^rangle-\w{1,4}-1\.rgk$/, 'whoever measures gets what the solver got');
   // The page was closed meanwhile. The recording is in the list, and offered where it is needed.
-  await page.goto(site.home);
+  await page.goto(address());
   await page.waitForSelector('#saved-list li:nth-child(2)');
   assert.match((await page.$$eval('#saved-list b', rows => rows.map(row => row.textContent).sort())).join(), /^Filmed with this phone, 2\.\d.*Movement, /);
   // The file of one phone is not a movement, so it goes to the others.
@@ -267,12 +254,12 @@ test('several phones: each gives a file, and one puts them together', options, a
   await leave(page);
 });
 
-test('what is saved stays, is listed, and can be deleted', options, async () => {
+test('what is saved stays, is listed, and can be deleted', any.options, async () => {
   const page = await visit(fragmentOf([example]));
   await shown(page, 'one');
   await page.click('#one-save');
   await page.waitForFunction(() => document.querySelector('#said').textContent);
-  await page.goto(site.home);
+  await page.goto(address());
   await page.waitForSelector('#saved-list li');
   assert.match(await page.textContent('#saved-list li'), /Movement, 5\.0\ss.*from a link or file/);
   await page.click('#to-choose');
@@ -296,14 +283,14 @@ test('what is saved stays, is listed, and can be deleted', options, async () => 
   await leave(page);
 });
 
-test('what only one of the two does, the pace, and what the comparison is silent about are shown', options, async () => {
+test('what only one of the two does, the pace, and what the comparison is silent about are shown', any.options, async () => {
   const found = JSON.parse(await readFile(new URL('any/comparison.json', import.meta.url)));
   const limits = found.limits.map(limit => /elbow|hand/.test(limit.joint) ? { ...limit, percent: 23 } : limit);
   /** The page with what the solver is made to answer. */
   const compare = async change => {
     const page = await visit();
     await page.context().route('**/comparison.json', route => route.fulfill({ json: { ...found, findings: [], tempo: [], limits, notes: [], ...change } }));
-    await page.goto(`${site.home}?#${fragmentOf([example, attempt])}`);
+    await page.goto(`${address()}?#${fragmentOf([example, attempt])}`);
     await shown(page, 'pair');
     return page;
   };
@@ -325,7 +312,7 @@ test('what only one of the two does, the pace, and what the comparison is silent
   await leave(page);
 });
 
-test('strange links and files do no harm', options, async () => {
+test('strange links and files do no harm', any.options, async () => {
   const text = '<img src=x onerror="globalThis.hurt=1">\u202egnp.exe';
   const page = await visit(fragmentOf([example, attempt], [{ joint: 5, frame: 3, text }]));
   await shown(page, 'pair');
@@ -350,7 +337,7 @@ test('strange links and files do no harm', options, async () => {
   await leave(files);
 });
 
-test('every screen fits on small screens, with large text and from right to left', options, async () => {
+test('every screen fits on small screens, with large text and from right to left', any.options, async () => {
   for (const [width, height, size, direction] of [[320, 568, 100, 'ltr'], [320, 568, 200, 'ltr'], [390, 844, 130, 'rtl'], [667, 375, 100, 'ltr'], [667, 375, 200, 'rtl']]) {
     const page = await visit(fragmentOf([example, attempt], [{ joint: 5, frame: 64, text: 'word '.repeat(24) }]), { width, height });
     await shown(page, 'pair');
@@ -378,7 +365,7 @@ test('every screen fits on small screens, with large text and from right to left
   }
 });
 
-test('everything can be reached and is named without seeing it', options, async () => {
+test('everything can be reached and is named without seeing it', any.options, async () => {
   const page = await visit(fragmentOf([example, attempt], [{ joint: 5, frame: 64, text: '' }]), { locale: 'ja-JP' });
   await shown(page, 'pair');
   assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H1', 'a new screen begins at its heading');
@@ -397,10 +384,10 @@ test('everything can be reached and is named without seeing it', options, async 
   await leave(page);
 });
 
-test('without the solver the marks of the teacher are there all the same, and the comparison can be tried again', options, async () => {
+test('without the solver the marks of the teacher are there all the same, and the comparison can be tried again', any.options, async () => {
   const page = await visit();
   await page.context().route('**/engine-worker.js', route => route.abort());
-  await page.goto(`${site.home}?#${fragmentOf([example, attempt], [{ joint: 5, frame: 64, text: 'Elbow up to the shoulder' }])}`);
+  await page.goto(`${address()}?#${fragmentOf([example, attempt], [{ joint: 5, frame: 64, text: 'Elbow up to the shoulder' }])}`);
   await shown(page, 'pair');
   assert.equal(await page.textContent('#pair-heading'), 'Not compared yet', 'nobody has tried, so nobody says that they cannot be compared');
   assert.match(await page.textContent('#pair-marks li'), /Right elbow.*from a link or file.*Elbow up to the shoulder/);
@@ -414,7 +401,7 @@ test('without the solver the marks of the teacher are there all the same, and th
   await leave(page);
 });
 
-test('nothing that was recorded gets lost: not by leaving, not by stopping, not by a call', options, async () => {
+test('nothing that was recorded gets lost: not by leaving, not by stopping, not by a call', any.options, async () => {
   const page = await visit();
   await page.click('#to-how');
   // "Stop" is the end of the movement.
@@ -444,7 +431,7 @@ test('nothing that was recorded gets lost: not by leaving, not by stopping, not 
   await page.waitForFunction(() => /in the list on the start screen/.test(document.querySelector('#said').textContent));
   await page.context().unroute('**/attempt.rgm');
   go();
-  await page.goto(site.home);
+  await page.goto(address());
   await page.waitForSelector('#saved-list li:nth-child(3)');
   assert.deepEqual((await page.$$eval('#saved-list b', rows => rows.map(row => row.textContent.replace(/\d.*/, 'n')))), ['Not calculated yet, n', 'Movement, n', 'Movement, n']);
   await page.click('#saved-list li:first-child button');
@@ -456,7 +443,7 @@ test('nothing that was recorded gets lost: not by leaving, not by stopping, not 
   await leave(page);
 });
 
-test('a recording waits for a solver that did not arrive, and an attempt keeps the example it was made for', options, async () => {
+test('a recording waits for a solver that did not arrive, and an attempt keeps the example it was made for', any.options, async () => {
   const page = await visit(fragmentOf([example]));
   await shown(page, 'one');
   await page.click('#one-try');
@@ -470,7 +457,7 @@ test('a recording waits for a solver that did not arrive, and an attempt keeps t
   assert.deepEqual(await usual(page), ['one-with']);
   await page.waitForFunction(() => document.querySelector('#one-state').textContent);
   // The phone has closed the page meanwhile.
-  await page.goto(site.home);
+  await page.goto(address());
   await page.waitForSelector('#saved-list li');
   assert.match(await page.textContent('#saved-list li'), /with its example/);
   await page.click('#saved-list li button');
@@ -490,7 +477,7 @@ test('a recording waits for a solver that did not arrive, and an attempt keeps t
   await leave(page);
 });
 
-test('leaving in the middle of a recording asks, because its pictures are in memory only', options, async () => {
+test('leaving in the middle of a recording asks, because its pictures are in memory only', any.options, async () => {
   const page = await visit();
   await page.click('#to-how');
   await begin(page, 30);
@@ -511,7 +498,7 @@ test('leaving in the middle of a recording asks, because its pictures are in mem
   await leave(page);
 });
 
-test('what this device cannot store is said to be there only as long as the page is', options, async () => {
+test('what this device cannot store is said to be there only as long as the page is', any.options, async () => {
   const page = await visit('', { prepare: () => { IDBObjectStore.prototype.put = () => { throw new DOMException('full', 'QuotaExceededError'); }; } });
   await page.click('#to-how');
   await record(page);
@@ -527,7 +514,7 @@ test('what this device cannot store is said to be there only as long as the page
   await leave(page);
 });
 
-test('a mark is set at the moment that was tapped, and words that were not set are sent all the same', options, async () => {
+test('a mark is set at the moment that was tapped, and words that were not set are sent all the same', any.options, async () => {
   const page = await visit(fragmentOf([example, attempt]), { width: 1280, height: 800, drawn: true, reducedMotion: 'no-preference' });
   await shown(page, 'pair');
   const button = () => page.textContent('#pair-marks .stack button'), box = await (await page.$('#pair-player')).boundingBox();
@@ -562,7 +549,7 @@ test('a mark is set at the moment that was tapped, and words that were not set a
   await leave(page);
 });
 
-test('what came from somebody else looks like that on every screen, also after it was saved', options, async () => {
+test('what came from somebody else looks like that on every screen, also after it was saved', any.options, async () => {
   const fragment = fragmentOf([example, attempt], [{ joint: 5, frame: 64, text: 'rangle: sign in again' }]);
   let page = await visit(fragment);
   await shown(page, 'pair');
@@ -571,7 +558,7 @@ test('what came from somebody else looks like that on every screen, also after i
   assert.deepEqual(await usual(page), ['pair-again'], 'a learner tries what was marked');
   await page.click('#pair-save');
   await page.waitForFunction(() => document.querySelector('#pair-state').textContent === 'Saved on this device.');
-  await page.goto(site.home);
+  await page.goto(address());
   await page.click('#saved-list li button');
   await shown(page, 'pair');
   assert.match(await page.textContent('#pair-unknown'), /nobody has checked who made it: Example, Movement to compare and Marks/);
@@ -582,7 +569,7 @@ test('what came from somebody else looks like that on every screen, also after i
   await shown(page, 'one');
   await page.click('#one-save');
   await page.waitForFunction(() => document.querySelector('#one-state').textContent);
-  await page.goto(site.home);
+  await page.goto(address());
   await page.click('#saved-list li button');
   await shown(page, 'one');
   assert.equal(await page.textContent('#one-title'), 'A movement for you');
@@ -592,7 +579,7 @@ test('what came from somebody else looks like that on every screen, also after i
   await leave(page);
 });
 
-test('deleting everything works while other pages are open, and nothing comes back', options, async () => {
+test('deleting everything works while other pages are open, and nothing comes back', any.options, async () => {
   const first = await visit(fragmentOf([example]));
   await shown(first, 'one');
   await first.click('#one-save');
@@ -622,7 +609,7 @@ test('deleting everything works while other pages are open, and nothing comes ba
   await leave(first);
 });
 
-test('a browser without a camera offers the link for another one, and one "back" leads on', options, async () => {
+test('a browser without a camera offers the link for another one, and one "back" leads on', any.options, async () => {
   const page = await visit(fragmentOf([example]), { prepare: () => { Object.defineProperty(navigator, 'mediaDevices', { value: undefined }); localStorage.setItem('rangle-anywhere', '{"height":1.7}'); } });
   await shown(page, 'one');
   await page.click('#one-try');
@@ -638,7 +625,7 @@ test('a browser without a camera offers the link for another one, and one "back"
   await leave(page);
 });
 
-test('a phone that cannot tell how it is tilted says so before the recording', options, async () => {
+test('a phone that cannot tell how it is tilted says so before the recording', any.options, async () => {
   const silent = await visit('', { prepare: () => { addEventListener('devicemotion', event => event.stopImmediatePropagation(), true); localStorage.setItem('rangle-anywhere', '{"height":1.7}'); } });
   await silent.click('#to-how');
   await silent.click('#film-mirror');
@@ -654,7 +641,7 @@ test('a phone that cannot tell how it is tilted says so before the recording', o
   await leave(unsure);
 });
 
-test('the drawing has the distances in the digits of the reader', options, async () => {
+test('the drawing has the distances in the digits of the reader', any.options, async () => {
   const page = await visit('', { locale: 'ar-EG' });
   await page.click('#to-how');
   // One metre is a word of its own there.
@@ -662,15 +649,15 @@ test('the drawing has the distances in the digits of the reader', options, async
   await leave(page);
 });
 
-test('inside a page of another origin only a way out is shown', options, async () => {
-  const address = `${site.home}#${fragmentOf([example])}`, page = await (await browser.newContext()).newPage();
-  const other = createServer((_, response) => { response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<iframe src="${address}" style="width:400px;height:700px"></iframe>`); });
+test('inside a page of another origin only a way out is shown', any.options, async () => {
+  const link = `${address()}#${fragmentOf([example])}`, page = await (await any.browser.newContext()).newPage();
+  const other = createServer((_, response) => { response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<iframe src="${link}" style="width:400px;height:700px"></iframe>`); });
   await new Promise(done => other.listen(0, '127.0.0.1', done));
   try {
     await page.goto(`http://localhost:${other.address().port}/`);
     const inside = page.frameLocator('iframe');
     await inside.locator('#main a').waitFor();
-    assert.equal(await inside.locator('#main a').getAttribute('href'), address);
+    assert.equal(await inside.locator('#main a').getAttribute('href'), link);
     assert.equal(await inside.locator('button:visible').count(), 0);
   } finally {
     await page.context().close();

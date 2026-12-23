@@ -1,42 +1,23 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import test, { after, before } from 'node:test';
-import { findChromium } from './browser.js';
+import test from 'node:test';
+import { sourceOf, stage } from './browser.js';
 
 // What only a browser can answer: whether the staff page fits on a small screen with
 // large text, and whether its status line covers what has the focus. The page runs from
 // its sources. Without Playwright and Chromium these tests are skipped.
 
-const chromium = findChromium(), options = { skip: chromium ? false : 'needs Playwright with Chromium', timeout: 60_000 };
-
-let browser, server, base;
-before(async () => {
-  if (!chromium) return;
-  server = createServer(async (request, response) => {
-    const { pathname } = new URL(request.url, 'http://x'), name = pathname.split('/').at(-1);
-    const reply = (type, body) => response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(body);
-    try {
-      if (name === 'me') return reply('application/json', '{"identity":{"account":{"id":"club","name":"Club"},"staff":{"username":"coach"}}}');
-      if (name === 'takes') return reply('application/json', '{"takes":[],"next_cursor":""}');
-      if (name.endsWith('.html')) return reply('text/html; charset=utf-8', (await readFile(new URL(`../../web/${name}`, import.meta.url), 'utf8')).replace('./viewer/capture.js', './viewer/capture-page.js'));
-      reply('text/javascript', await readFile(new URL(`../src/${name}`, import.meta.url)));
-    } catch { response.writeHead(404).end(); }
-  });
-  await new Promise(done => server.listen(0, '127.0.0.1', done));
-  base = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch();
-});
-after(async () => {
-  await browser?.close();
-  server?.closeAllConnections();
-  server?.close();
+const staff = stage(async name => {
+  if (name === 'me') return { body: '{"identity":{"account":{"id":"club","name":"Club"},"staff":{"username":"coach"}}}', type: 'application/json' };
+  if (name === 'takes') return { body: '{"takes":[],"next_cursor":""}', type: 'application/json' };
+  if (name === 'capture.html') return { body: (await readFile(new URL(`../../web/${name}`, import.meta.url), 'utf8')).replace('./viewer/capture.js', './viewer/capture-page.js') };
+  return sourceOf(name);
 });
 
 /** The staff page with every section open at once. */
 async function open(width, height) {
-  const page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' })).newPage();
-  await page.goto(`${base}/demo/capture.html`);
+  const page = await (await staff.browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' })).newPage();
+  await page.goto(`${staff.home}/demo/capture.html`);
   await page.waitForSelector('#start:not([hidden])');
   await page.evaluate(() => {
     for (const id of ['session', 'timer', 'solve-form', 'height-again', 'result', 'save', 'share', 'new-link', 'stopping', 'only-here', 'wait-more']) document.getElementById(id).hidden = false;
@@ -45,7 +26,7 @@ async function open(width, height) {
   return page;
 }
 
-test('every form fits on a small screen, with large text as well', options, async () => {
+test('every form fits on a small screen, with large text as well', staff.options, async () => {
   for (const width of [320, 390]) {
     const page = await open(width, 640);
     for (const size of [100, 130, 200]) {
@@ -62,7 +43,7 @@ test('every form fits on a small screen, with large text as well', options, asyn
   }
 });
 
-test('the status line never covers what has the focus', options, async () => {
+test('the status line never covers what has the focus', staff.options, async () => {
   for (const [width, height, size] of [[390, 844, 100], [320, 568, 100], [320, 568, 200]]) {
     const page = await open(width, height), covered = [];
     await page.evaluate(size => { document.documentElement.style.fontSize = `${size}%`; }, size);
