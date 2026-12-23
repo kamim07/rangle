@@ -1,6 +1,7 @@
 package motion_test
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/Hosi121/rangle/motion"
@@ -16,32 +17,41 @@ func exchange(f *motion.TrackFrame, first int) {
 
 func TestExchangedSidesAreRepaired(t *testing.T) {
 	const stature, seconds = 1.6, 2.8
+	a := motiontest.NewAthlete(motiontest.Run, stature, 4)
+	film := func(bearings []float64) []*motion.Track {
+		return motiontest.Film(a, motiontest.Place(bearings, 4.6, 4), seconds, motiontest.Typical, 4)
+	}
+	three, two := []float64{20, 95, 175}, []float64{20, 105}
+	clean := map[int]func() outcome{
+		3: sync.OnceValue(func() outcome { return judge(a, film(three), stature, seconds) }),
+		2: sync.OnceValue(func() outcome { return judge(a, film(two), stature, seconds) }),
+	}
 	for _, c := range []struct {
 		name     string
 		bearings []float64
 		spoil    func(phone, frame int, f *motion.TrackFrame)
 	}{
-		{"short runs in every phone", []float64{20, 95, 175}, func(phone, frame int, f *motion.TrackFrame) {
+		{"short runs in every phone", three, func(phone, frame int, f *motion.TrackFrame) {
 			if (frame+17*phone)%40 < 9 {
 				exchange(f, motion.LeftShoulder)
 			}
 		}},
-		{"legs only", []float64{20, 95, 175}, func(phone, frame int, f *motion.TrackFrame) {
+		{"legs only", three, func(phone, frame int, f *motion.TrackFrame) {
 			if phone == 1 && frame > 30 && frame < 62 {
 				exchange(f, motion.LeftHip)
 			}
 		}},
-		{"most of one phone", []float64{20, 95, 175}, func(phone, frame int, f *motion.TrackFrame) {
+		{"most of one phone", three, func(phone, frame int, f *motion.TrackFrame) {
 			if phone == 1 && frame%50 < 33 {
 				exchange(f, motion.LeftShoulder)
 			}
 		}},
-		{"all of one phone", []float64{20, 95, 175}, func(phone, _ int, f *motion.TrackFrame) {
+		{"all of one phone", three, func(phone, _ int, f *motion.TrackFrame) {
 			if phone == 2 {
 				exchange(f, motion.LeftShoulder)
 			}
 		}},
-		{"half of one phone of two", []float64{20, 105}, func(phone, frame int, f *motion.TrackFrame) {
+		{"half of one phone of two", two, func(phone, frame int, f *motion.TrackFrame) {
 			if phone == 1 && frame > 25 && frame < 70 {
 				exchange(f, motion.LeftShoulder)
 			}
@@ -49,17 +59,13 @@ func TestExchangedSidesAreRepaired(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			a := motiontest.NewAthlete(motiontest.Run, stature, 4)
-			film := func() []*motion.Track {
-				return motiontest.Film(a, motiontest.Place(c.bearings, 4.6, 4), seconds, motiontest.Typical, 4)
-			}
-			clean, spoilt := film(), film()
+			spoilt := film(c.bearings)
 			for phone, track := range spoilt {
 				for i := range track.Frames {
 					c.spoil(phone, i, &track.Frames[i])
 				}
 			}
-			want, got := judge(a, clean, stature, seconds), judge(a, spoilt, stature, seconds)
+			want, got := clean[len(c.bearings)](), judge(a, spoilt, stature, seconds)
 			if want.err != nil || got.err != nil {
 				t.Fatal(want.err, got.err)
 			}

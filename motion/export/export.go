@@ -15,7 +15,6 @@
 package export
 
 import (
-	"encoding/csv"
 	"fmt"
 	"io"
 	"math"
@@ -58,32 +57,26 @@ func decimal(v float64, digits int) string {
 var stateNames = map[motion.State]string{motion.Missing: "missing", motion.Estimated: "estimated", motion.Measured: "measured"}
 
 func writeCSV(w io.Writer, m *motion.Motion) error {
-	out := csv.NewWriter(w)
-	row := []string{"time_s"}
+	var b strings.Builder
+	b.WriteString("time_s")
 	for _, name := range motion.JointNames {
-		row = append(row, name+"_x_m", name+"_y_m", name+"_z_m", name+"_state")
-	}
-	if err := out.Write(row); err != nil {
-		return err
+		fmt.Fprintf(&b, ",%[1]s_x_m,%[1]s_y_m,%[1]s_z_m,%[1]s_state", name)
 	}
 	for i := range m.Frames {
-		row = append(row[:0], decimal(float64(i)/m.FrameRate, 6))
+		b.WriteString("\n" + decimal(float64(i)/m.FrameRate, 6))
 		for _, s := range m.Frames[i] {
 			for _, v := range s.Position {
-				if s.State == motion.Missing {
-					row = append(row, "")
-				} else {
-					row = append(row, decimal(v, 3))
+				b.WriteString(",")
+				if s.State != motion.Missing {
+					b.WriteString(decimal(v, 3))
 				}
 			}
-			row = append(row, stateNames[s.State])
-		}
-		if err := out.Write(row); err != nil {
-			return err
+			b.WriteString("," + stateNames[s.State])
 		}
 	}
-	out.Flush()
-	return out.Error()
+	b.WriteString("\n")
+	_, err := io.WriteString(w, b.String())
+	return err
 }
 
 // writeTRC follows the layout OpenSim reads: x forward, y up, z to the right,

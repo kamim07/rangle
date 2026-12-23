@@ -2,20 +2,6 @@ package motion
 
 import "math"
 
-// parents is the order in which a figure is rebuilt outwards from the pelvis.
-// Hips and shoulders hang from the midpoints, so their parent is the pelvis or
-// the chest rather than a joint.
-var parents = [...]struct{ joint, parent, segment int }{
-	{LeftElbow, LeftShoulder, upperArm}, {RightElbow, RightShoulder, upperArm},
-	{LeftWrist, LeftElbow, forearm}, {RightWrist, RightElbow, forearm},
-	{LeftHand, LeftWrist, hand}, {RightHand, RightWrist, hand},
-	{LeftKnee, LeftHip, thigh}, {RightKnee, RightHip, thigh},
-	{LeftAnkle, LeftKnee, shank}, {RightAnkle, RightKnee, shank},
-	{LeftHeel, LeftAnkle, heel}, {RightHeel, RightAnkle, heel},
-	{LeftToe, LeftAnkle, foot}, {RightToe, RightAnkle, foot},
-	{Nose, Head, face},
-}
-
 // figure rebuilds one pose with exact segment lengths, keeping the direction of
 // every segment. With the subject's own lengths this removes limb length
 // jitter; with the standard body it also removes the subject's proportions. The
@@ -42,12 +28,13 @@ func figure(p *[Joints]vec3, states *[Joints]State, body lengths) ([Joints]vec3,
 			known[Head] = states[Head]
 		}
 	}
-	for _, s := range parents {
-		if states[s.joint] == Missing || known[s.parent] == Missing {
-			continue
+	for _, c := range channels {
+		parent, joint := c.from[0], c.to[0]
+		if parent != c.from[1] || states[joint] == Missing || known[parent] == Missing {
+			continue // hips, shoulders and head hang from midpoints and are done
 		}
-		q[s.joint] = q[s.parent].add(p[s.joint].sub(p[s.parent]).unit(vec3{0, 0, -1}).mul(body[s.segment]))
-		known[s.joint] = states[s.joint]
+		q[joint] = q[parent].add(p[joint].sub(p[parent]).unit(vec3{0, 0, -1}).mul(body[c.segment]))
+		known[joint] = states[joint]
 	}
 	return q, known
 }

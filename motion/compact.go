@@ -35,46 +35,6 @@ const (
 	DefaultTolerance = 0.002
 )
 
-// channels are visited in this order; parents always come first.
-type channel struct {
-	segment int
-	from    [2]int // decoded points whose midpoint is the start
-	to      [2]int // target points whose midpoint is the end
-	across  bool   // direction from right to left, start is the middle
-	group   int    // context group
-}
-
-const (
-	groupRoot = iota
-	groupTrunk
-	groupUpper
-	groupLower
-	groupTip
-	groups
-)
-
-var channels = [...]channel{
-	{hips, [2]int{LeftHip, RightHip}, [2]int{LeftHip, RightHip}, true, groupTrunk},
-	{trunk, [2]int{LeftHip, RightHip}, [2]int{LeftShoulder, RightShoulder}, false, groupTrunk},
-	{shoulders, [2]int{LeftShoulder, RightShoulder}, [2]int{LeftShoulder, RightShoulder}, true, groupTrunk},
-	{neck, [2]int{LeftShoulder, RightShoulder}, one(Head), false, groupTrunk},
-	{face, one(Head), one(Nose), false, groupTip},
-	{upperArm, one(LeftShoulder), one(LeftElbow), false, groupUpper},
-	{upperArm, one(RightShoulder), one(RightElbow), false, groupUpper},
-	{forearm, one(LeftElbow), one(LeftWrist), false, groupLower},
-	{forearm, one(RightElbow), one(RightWrist), false, groupLower},
-	{hand, one(LeftWrist), one(LeftHand), false, groupTip},
-	{hand, one(RightWrist), one(RightHand), false, groupTip},
-	{thigh, one(LeftHip), one(LeftKnee), false, groupUpper},
-	{thigh, one(RightHip), one(RightKnee), false, groupUpper},
-	{shank, one(LeftKnee), one(LeftAnkle), false, groupLower},
-	{shank, one(RightKnee), one(RightAnkle), false, groupLower},
-	{heel, one(LeftAnkle), one(LeftHeel), false, groupTip},
-	{heel, one(RightAnkle), one(RightHeel), false, groupTip},
-	{foot, one(LeftAnkle), one(LeftToe), false, groupTip},
-	{foot, one(RightAnkle), one(RightToe), false, groupTip},
-}
-
 // Floating point below is limited to + - * / and square root on doubles, which
 // every platform rounds identically. See vec3 for products.
 
