@@ -177,22 +177,22 @@ func (t *triangle) at(i, k int) int { return t.start[max(i, k)] + min(i, k) }
 // cholesky factors a matrix in place.
 func (t *triangle) cholesky(a []float64) bool {
 	for i, from := range t.first {
-		row := a[t.start[i]+from:][:i+1-from]
-		d := row[i-from]
+		row := a[t.start[i]:][:i+1]
+		d := row[i]
 		for j := from; j < i; j++ {
-			both := max(from, t.first[j])
-			mine, other, s := row[both-from:j-from], a[t.start[j]+both:], row[j-from]
-			for k, v := range other[:len(mine)] {
-				s -= mine[k] * v
+			other := a[t.start[j]:][:j+1]
+			s := row[j]
+			for k := max(from, t.first[j]); k < j; k++ {
+				s -= row[k] * other[k]
 			}
-			s /= other[len(mine)]
-			row[j-from] = s
+			s /= other[j]
+			row[j] = s
 			d -= s * s
 		}
 		if !(d > 0) {
 			return false
 		}
-		row[i-from] = math.Sqrt(d)
+		row[i] = math.Sqrt(d)
 	}
 	return true
 }
@@ -200,22 +200,20 @@ func (t *triangle) cholesky(a []float64) bool {
 // forward solves L y = b in place; backward solves L' x = y in place.
 func (t *triangle) forward(l, b []float64) {
 	for i, from := range t.first {
-		row, known, s := l[t.start[i]+from:], b[from:i], b[i]
-		for k, v := range row[:len(known)] {
-			s -= v * known[k]
+		row, s := l[t.start[i]:][:i+1], b[i]
+		for k := from; k < i; k++ {
+			s -= row[k] * b[k]
 		}
-		b[i] = s / row[len(known)]
+		b[i] = s / row[i]
 	}
 }
 
 func (t *triangle) backward(l, b []float64) {
 	for i := len(t.first) - 1; i >= 0; i-- {
-		from := t.first[i]
-		row, rest := l[t.start[i]+from:], b[from:i]
-		x := b[i] / row[len(rest)]
-		for k, v := range row[:len(rest)] {
-			rest[k] -= v * x
+		row := l[t.start[i]:][:i+1]
+		b[i] /= row[i]
+		for k := t.first[i]; k < i; k++ {
+			b[k] -= row[k] * b[i]
 		}
-		b[i] = x
 	}
 }
