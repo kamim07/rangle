@@ -10,9 +10,9 @@ import { Speech } from './any-speech.js';
 import { forgetAll, onForgotten, recall, remember, Shelf } from './any-store.js';
 import { Trouble, troubleWith } from './any-trouble.js';
 import { MIRROR } from './any-two.js';
-import { $, make, say } from './dom.js';
 import { MEGABYTES } from './capture-files.js';
 import { readTrack } from './capture-take.js';
+import { $, make, say } from './dom.js';
 import { JOINTS } from './motion-codec.js';
 import { MotionPlayer, STYLE } from './motion-player.js';
 import { PairPlayer } from './motion-pair.js';
@@ -265,14 +265,20 @@ function entry(row) {
 }
 async function drawSaved() {
   const rows = await shelf.list();
+  for (const id of parsed.keys()) if (!rows.some(row => row.id === id)) parsed.delete(id);
   // One that cannot be read any more must not hide the others.
   $('saved-list').replaceChildren(...rows.flatMap(row => { try { return [entry(row)]; } catch (error) { console.error(error); return []; } }));
   $('saved').hidden = !rows.length;
   $('drop-all').hidden = deleted && !rows.length;
 }
+/** The movements in the list by the id of their row: reading them takes a slow phone a while, and the list is drawn whenever the start screen appears. */
+const parsed = new Map();
 /** What is on the shelf, as it is shown. Whoever opens it twice finds the same, with the marks set meanwhile. */
 function opened({ id, saved, movements, marks: list, notes, example: given }) {
-  return presented.find(one => one?.id === id) ?? { id, saved, stored: !shelf.loose.has(id), movements: movements.map(movementOf), marks: list, notes, example: given && movementOf(given) };
+  const before = presented.find(one => one?.id === id);
+  if (before) return before;
+  if (!parsed.has(id)) parsed.set(id, { movements: movements.map(movementOf), example: given && movementOf(given) });
+  return { id, saved, stored: !shelf.loose.has(id), marks: list, notes, ...parsed.get(id) };
 }
 /** Puts something on the shelf, or writes there what has changed. Resolves to whether it is on the device now. */
 async function store(what) {

@@ -108,7 +108,7 @@ export class Take {
 
   /** Says why this recording cannot be used, by a key of REFUSALS. */
   refuse(key, values = {}) { throw new TakeError(REFUSALS[key](values)); }
-  /** The pictures with their times in seconds, and how many there are in each. Refuses what cannot become a movement. */
+  /** The pictures with their times in seconds, and how many of them there are in a second. Refuses what cannot become a movement. */
   frames() {
     const camera = density(this.filmed), times = this.rows.map(row => row.time / 1000), analysed = density(times);
     if (this.turned) this.refuse('turned');
