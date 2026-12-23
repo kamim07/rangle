@@ -3,6 +3,8 @@ package compare
 import (
 	"slices"
 	"testing"
+
+	"github.com/Hosi121/rangle/motion"
 )
 
 // mixed goes from one figure to another.
@@ -91,4 +93,20 @@ func TestToWatchAPartChangesNothingElse(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestUnseenArmsDoNotStandStill(t *testing.T) {
+	// One of the two waves with both arms between two squats, but nobody saw them.
+	waving := inserted(squats(4), 4.5, 2.2, func(t float64) figure {
+		f, s := squat(0), between(t, 0, 0.4)-between(t, 1.8, 2.2)
+		f.aside = [2]float64{8 + 110*s, 8 + 110*s}
+		return f
+	})
+	unseen := []int{motion.LeftElbow, motion.RightElbow, motion.LeftWrist, motion.RightWrist, motion.LeftHand, motion.RightHand}
+	more, less := hide(taken(30, 11.2, 1, waving), motion.Missing, 135, 201, unseen...), taken(30, 9, 2, squats(4))
+	for _, pair := range [][2]*motion.Motion{{more, less}, {less, more}} {
+		if r := compared(t, pair[0], pair[1]); len(r.Tempo)+len(r.Only) > 0 || !slices.Contains(r.Notes, "part_only") {
+			t.Errorf("tempo %+v, only %v, notes %v", r.Tempo, r.Only, r.Notes)
+		}
+	}
 }

@@ -37,34 +37,49 @@ func (s scene) lasts() float64 { return s.to - s.from }
 // places are the joints, and after them the middle of the hips.
 type places [motion.Joints + 1]bool
 
-// does tells what a person does in a scene, and what of the body leaves its place
-// for it. Whoever does something leaves the pose of the moment beside the scene.
-// Whoever waits stays in one pose, the one two steps inside: a path may be off by
-// as much.
-func (s scene) does() (deed, places) {
-	var gone places
+var (
+	arms = places{motion.LeftElbow: true, motion.RightElbow: true, motion.LeftWrist: true, motion.RightWrist: true}
+	legs = places{motion.LeftKnee: true, motion.RightKnee: true, motion.LeftAnkle: true, motion.RightAnkle: true}
+)
+
+// shares tells whether a place is in both.
+func (p places) shares(q places) bool {
+	for place := range p {
+		if p[place] && q[place] {
+			return true
+		}
+	}
+	return false
+}
+
+// does tells what a person does in a scene, what of the body leaves its place for
+// it, and what was seen for at least half of it. Whoever does something leaves the
+// pose of the moment beside the scene. Whoever waits stays in one pose, the one two
+// steps inside: a path may be off by as much.
+func (s scene) does() (done deed, gone, seen places) {
 	if s.lasts() <= unsaid {
-		return nothing, gone
+		for place := range seen {
+			seen[place] = true // nothing can have been missed
+		}
+		return nothing, gone, seen
 	}
 	inside := min(2*step, s.lasts()/2)
 	start, stay := s.when(s.beside), s.when(min(max(s.beside, s.from+inside), s.to-inside))
-	samples, seen, stays := 0, 0, true
-	var away, aside [len(gone)]int
+	samples := 0
+	var away, aside, looked [len(gone)]int
 	for t := s.from; t <= s.to; t += step {
 		now := s.when(t)
 		if samples++; !now.here() {
 			continue
 		}
-		seen++
 		look := func(place int, now, start, stay vec, still float64) {
+			looked[place]++
 			if now.sub(start).norm() > moving {
 				away[place]++
 			}
 			if now.sub(stay).norm() > still {
 				aside[place]++
 			}
-			gone[place] = gone[place] || float64(away[place])*step >= movingIn
-			stays = stays && float64(aside[place])*step < movingIn
 		}
 		// Whoever walks or sinks moves the hips, however still the limbs are as seen from them.
 		look(motion.Joints, now.hips, start.hips, stay.hips, rooted)
@@ -74,46 +89,30 @@ func (s scene) does() (deed, places) {
 			}
 		}
 	}
+	for place := range seen {
+		seen[place], gone[place] = 2*looked[place] >= samples, float64(away[place])*step >= movingIn
+	}
+	stays := float64(slices.Max(aside[:]))*step < movingIn
 	switch {
-	case !start.here() || !stay.here() || 2*seen < samples:
-		return unclear, gone
-	case stays:
-		return nothing, gone
-	case gone == places{} || s.lasts() < partly:
-		return unclear, gone
+	case !start.here() || !stay.here() || !seen[motion.Joints]:
+		return unclear, gone, seen
+	case stays && seen.shares(arms) && seen.shares(legs):
+		return nothing, gone, seen
+	case stays || gone == places{} || s.lasts() < partly: // unseen arms may have waved
+		return unclear, gone, seen
 	}
-	return something, gone
-}
-
-// shows tells whether any of some places of the body is seen for at least half of
-// a scene.
-func (s scene) shows(asked places) bool {
-	if s.lasts() <= unsaid {
-		return true // nothing can have been missed
-	}
-	samples := 0
-	var seen [len(asked)]int
-	for t := s.from; t <= s.to; t += step {
-		now := s.when(t)
-		samples++
-		for place := range asked {
-			if asked[place] && now.here() && (place == motion.Joints || now.state[place] != motion.Missing) {
-				seen[place]++
-			}
-		}
-	}
-	return 2*slices.Max(seen[:]) >= samples
+	return something, gone, seen
 }
 
 // deeds are what the teacher and the learner do in a gap. That one of them alone
 // does something is only said if the other one cannot have done the same.
 func deeds(teacher, learner scene) (mine, theirs deed) {
-	mine, what := teacher.does()
-	theirs, that := learner.does()
-	if mine == something && !learner.shows(what) {
+	mine, what, seen := teacher.does()
+	theirs, that, shown := learner.does()
+	if mine == something && !what.shares(shown) {
 		mine = unclear
 	}
-	if theirs == something && !teacher.shows(that) {
+	if theirs == something && !that.shares(seen) {
 		theirs = unclear
 	}
 	// Whoever moved for about as long, but too little or too briefly to tell what it
@@ -230,8 +229,8 @@ func (r *Result) wait(found []match, gap int, a, b *person, pace float64) bool {
 	if math.Abs(longer) < max(waiting*step*max(pace, 1), timing*math.Sqrt(p.doubt+q.doubt)) {
 		return true
 	}
-	mine, _ := scene{a, p.at, q.at, p.at}.does()
-	theirs, _ := scene{b, p.time, q.time, p.time}.does()
+	mine, _, _ := scene{a, p.at, q.at, p.at}.does()
+	theirs, _, _ := scene{b, p.time, q.time, p.time}.does()
 	if mine != nothing || theirs != nothing {
 		return false
 	}
