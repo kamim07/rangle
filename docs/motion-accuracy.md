@@ -6,7 +6,7 @@
 
 - 誤差は、校正済みの基準にある関節位置との距離の平均。向き・位置・開始時刻は合わせてから比べ、大きさは合わせていない。
 - 目安は、復元プログラムが結果に付ける誤差の見積もり。
-- English: 4台 = 4 phones, 端末1台と鏡 = one phone and a mirror, 3台・ブレイク = 3 phones, breakdance, 数 = recordings, 断った = refused, 誤差の中央値 = median error, 90%以内 = 90 % below, 最大 = worst, 目安 = the solver's own estimate (median), 目安の1.5倍超 = errors above 1.5 times that estimate.
+- English: 4台 = 4 phones, 端末1台と鏡 = one phone and a mirror, 3台・ブレイク = 3 phones (breakdance), 数 = recordings, 断った = refused, 誤差の中央値 = median error, 90%以内 = 90 % below, 最大 = worst, 目安 = the solver's own estimate (median), 目安の1.5倍超 = errors above 1.5 times that estimate.
 
 ## スマホ2〜4台
 

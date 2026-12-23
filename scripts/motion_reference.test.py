@@ -17,7 +17,7 @@ from unittest import mock
 
 import numpy as np
 
-from motion_reference import REPOSITORY, between, movement, rgm, rotation
+from motion_reference import REPOSITORY, bends, between, detected, movement, rgm, rotation, track
 
 compare, dancers, performances = (importlib.import_module(name) for name in ("compare-motion", "check-motion-dancers", "check-motion-compare"))
 importlib.import_module("check-motion-accuracy")
@@ -46,6 +46,24 @@ class Scripts(unittest.TestCase):
         self.truth = between(places, np.clip(np.arange(-60, 2 * len(places) - 2) / 2, 0, len(places) - 1.001)) + [1.2, 0.5, 0]
         self.cameras = ring()
         self.seen = np.stack([picture(self.truth, camera) for camera in self.cameras.values()])
+
+    def test_a_track_says_what_was_seen(self):
+        points = self.seen[0, :30] * [1, 1, 0.8]
+        points[3, 4], points[5, 6, 0] = np.nan, 1921
+        times = 7 + np.arange(30) / 15
+        sent = rgm.read_track(track(points, 1920, 1080, times, [0, -1, 0], 2))
+        self.assertEqual((sent.width, sent.height, sent.start_time, sent.clock_uncertainty, sent.up), (1920, 1080, 7, 2, [0, -1, 0]))
+        self.assertEqual((sent.joints[3][4], sent.joints[5][6]), (None, None))
+        np.testing.assert_allclose(sent.times, times - 7, atol=1e-6)
+        np.testing.assert_allclose(sent.joints[0], points[0], atol=0.02)
+
+    def test_between_pictures_and_angles(self):
+        np.testing.assert_allclose(detected(np.array([[[0, 0, 0.9]], [[2, 4, 0.5]]]), np.array([0.25])), [[[0.5, 1, 0.5]]])
+        figure = np.zeros((1, 20, 3))  # sits with bent knees and straight arms
+        for joint, place in {"hip": (0, 0, 0.5), "knee": (0, 0.4, 0.5), "ankle": (0, 0.4, 0), "shoulder": (0, 0, 1), "elbow": (0, 0, 0.7), "wrist": (0, 0, 0.4)}.items():
+            for side in ("left", "right"):
+                figure[0, rgm.JOINTS.index(f"{side}_{joint}")] = place
+        np.testing.assert_allclose(bends(figure), [90, 90, 180, 180], atol=1e-5)
 
     def test_a_known_reference(self):
         m, places = movement(THROW)
