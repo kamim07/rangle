@@ -426,7 +426,7 @@ const plain = {
   'reason.ends_unseen': 'Les mains, les pieds ou la tête ont à peine été mesurés. On ne peut pas savoir s’ils diffèrent.',
   'reason.body_unseen': 'L’une des deux personnes n’a pas été vue pendant une partie du temps. On ne peut rien en dire.',
   'reason.other_movement': 'Les deux mouvements sont trop différents pour savoir quels instants vont ensemble. Vérifiez que les deux enregistrements montrent le même mouvement.',
-  'reason.part_only': 'Le même mouvement n’a été trouvé que dans une partie des enregistrements. Le reste n’a pas été comparé.',
+  'reason.part_only': 'Seule une partie des enregistrements a pu être comparée.',
   'reason.too_short': 'Un mouvement est trop court ou a trop peu de poses par seconde pour être comparé. Utilisez au moins une seconde et dix poses par seconde.',
 };
 

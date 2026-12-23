@@ -355,6 +355,6 @@ export const words = Object.freeze({
   'reason.ends_unseen': 'Tangan, kaki, atau kepala hampir tidak terukur. Apakah bagian itu berbeda, tidak dapat diketahui.',
   'reason.body_unseen': 'Selama sebagian waktu salah satu orang tidak terlihat. Tidak ada yang dapat dikatakan tentang bagian itu.',
   'reason.other_movement': 'Kedua gerakan terlalu berbeda untuk mengetahui saat mana yang berpasangan. Pastikan kedua rekaman memperlihatkan gerakan yang sama.',
-  'reason.part_only': 'Gerakan yang sama hanya ditemukan pada sebagian rekaman. Sisanya tidak dibandingkan.',
+  'reason.part_only': 'Hanya sebagian rekaman yang dapat dibandingkan.',
   'reason.too_short': 'Satu gerakan terlalu pendek atau memiliki terlalu sedikit pose per detik untuk dibandingkan. Gunakan paling sedikit satu detik dan sepuluh pose per detik.',
 });

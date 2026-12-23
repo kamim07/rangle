@@ -355,6 +355,6 @@ export const words = Object.freeze({
   'reason.ends_unseen': '手、脚或头部几乎没有测到。它们是否有差异，无法判断。',
   'reason.body_unseen': '有一段时间看不到其中一人。这段时间的情况无法判断。',
   'reason.other_movement': '两个动作相差太大，无法确定哪些时刻相互对应。请确认两段录制是同一个动作。',
-  'reason.part_only': '只在录制的一部分中找到了相同的动作。其余部分没有对比。',
+  'reason.part_only': '只有录制的一部分能够对比。',
   'reason.too_short': '有一个动作太短，或每秒的姿势太少，无法对比。请使用至少一秒、每秒至少十个姿势的录制。',
 });

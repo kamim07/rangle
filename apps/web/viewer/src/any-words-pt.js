@@ -422,6 +422,6 @@ export const words = Object.freeze({
   'reason.ends_unseen': 'As mãos, os pés ou a cabeça quase não foram medidos. Não dá para saber se são diferentes.',
   'reason.body_unseen': 'Uma das duas pessoas não foi vista durante parte do tempo. Não dá para dizer nada sobre essa parte.',
   'reason.other_movement': 'Os dois movimentos são diferentes demais para saber quais momentos correspondem entre si. Confira se as duas gravações mostram o mesmo movimento.',
-  'reason.part_only': 'O mesmo movimento foi encontrado só em uma parte das gravações. O resto não foi comparado.',
+  'reason.part_only': 'Só foi possível comparar uma parte das gravações.',
   'reason.too_short': 'Um movimento é curto demais ou tem muito poucas poses por segundo para ser comparado. Use pelo menos um segundo e dez poses por segundo.',
 });
