@@ -369,8 +369,11 @@ func pathOf(a, b *person) (alignment, error) {
 	} else {
 		other = atBestTempo(a, b.opposite())
 	}
+	// If they do not fit as they are, any mirror image that just does would win. To
+	// send somebody back to dance on the other side takes one that fits well.
+	_, off := other.common()
 	switch {
-	case other.likeness() > mirrorGain*rough.likeness() && other.comparable(a, b):
+	case (fits || off < surely) && other.likeness() > mirrorGain*rough.likeness() && other.comparable(a, b):
 		return rough, problem("mirrored")
 	case !fits:
 		return rough, problem("other_movement")
