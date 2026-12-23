@@ -1,4 +1,4 @@
-import { boxOf, countSeen, ENOUGH, feetSeen, seen } from './capture-joints.js';
+import { between, countSeen, ENOUGH, flawOf, seen } from './capture-joints.js';
 import { JOINT as J } from './motion-codec.js';
 
 /**
@@ -241,8 +241,7 @@ export class LiveTwo {
 
 /** Height of a body in the picture, from the feet to the head, or null. */
 function tall(person) {
-  const middle = (a, b) => { const rows = [a, b].filter(j => seen(person, j)).map(j => person[j]); return rows.length ? [0, 1].map(k => rows.reduce((sum, p) => sum + p[k], 0) / rows.length) : null; };
-  const head = middle(J.head, J.nose), feet = middle(J.leftAnkle, J.rightAnkle);
+  const head = between(person, J.head, J.nose), feet = between(person, J.leftAnkle, J.rightAnkle);
   return head && feet ? { size: Math.hypot(head[0] - feet[0], head[1] - feet[1]), at: [(head[0] + feet[0]) / 2, (head[1] + feet[1]) / 2] } : null;
 }
 
@@ -256,28 +255,15 @@ export function viewsApart(person, reflection, width, height) {
   const [a, b] = [person, reflection].map(body => body && tall(body));
   if (!a?.size || !b?.size) return null;
   const focal = FOCAL * Math.max(width, height), ray = ({ at }) => { const v = [(at[0] - width / 2) / focal, (at[1] - height / 2) / focal, 1], n = Math.hypot(...v); return v.map(x => x / n); };
-  const [p, q] = [a, b].map(body => ray(body).map(v => v / body.size)), between = q.map((v, k) => v - p[k]), n = Math.hypot(...between);
+  const [p, q] = [a, b].map(body => ray(body).map(v => v / body.size)), way = q.map((v, k) => v - p[k]), n = Math.hypot(...way);
   if (!(n > 0)) return null;
-  const normal = between.map(v => v / n), along = q.reduce((sum, v, k) => sum + v * normal[k], 0);
+  const normal = way.map(v => v / n), along = q.reduce((sum, v, k) => sum + v * normal[k], 0);
   // The ways back to the phone: from the person, and from the reflection as the mirror turns it.
   const there = p.map(v => -v), turned = q.map((v, k) => 2 * along * normal[k] - v), dot = there.reduce((sum, v, k) => sum + v * turned[k], 0);
   return Math.acos(Math.min(Math.max(dot / Math.hypot(...there) / Math.hypot(...turned), -1), 1)) * 180 / Math.PI;
 }
 
-const EDGE = 0.015; // a body this close to the border is probably cut off
-// Shares of the long side of the picture. Smaller bodies cannot be measured well.
-const SMALL = { person: 0.25, reflection: 0.16 };
-
-/** What is wrong with one body in the picture: "missing", "feet", "head", "side", "small", "hidden" or null. */
-export function flawOf(body, width, height, small = SMALL.person) {
-  const box = body && boxOf(body);
-  if (!box || countSeen(body) < 5) return 'missing';
-  if (!feetSeen(body) || box.bottom > height * (1 - EDGE)) return 'feet';
-  if (!seen(body, J.head) && !seen(body, J.nose) || box.top < height * EDGE) return 'head';
-  if (box.left < width * EDGE || box.right > width * (1 - EDGE)) return 'side';
-  if (box.size < Math.max(width, height) * small) return 'small';
-  return countSeen(body) < ENOUGH ? 'hidden' : null;
-}
+const FAINT = 0.16; // a reflection may be smaller than a person, see flawOf
 
 /**
  * The one thing to put right now, as a key of any-words.js behind "live.", or
@@ -287,7 +273,7 @@ export function advice(person, reflection, width, height, mirror) {
   const own = flawOf(person, width, height);
   if (own) return `person.${own}`;
   if (!mirror) return null;
-  const other = flawOf(reflection, width, height, SMALL.reflection);
+  const other = flawOf(reflection, width, height, FAINT);
   if (other) return `mirror.${other}`;
   const apart = viewsApart(person, reflection, width, height);
   return apart === null ? null : apart < MIRROR.along ? 'mirror.along' : apart > MIRROR.straight ? 'mirror.straight' : null;

@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import test, { after, before } from 'node:test';
 import { encodePack, fragmentOf, parsePack } from '../src/any-pack.js';
 import { bytesOf } from '../src/motion-link.js';
-import { findChromium, flat, serve, upright } from './any-fixture.js';
+import { flat, serve, upright } from './any-fixture.js';
+import { findChromium } from './browser.js';
 
 // The way of a movement between a teacher and a learner, in a browser, from the first
 // recording to the mark that comes back; and what the page does with strange input and on

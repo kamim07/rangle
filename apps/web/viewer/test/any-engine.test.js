@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { AnyEngine, comparisonOf, jointNumber } from '../src/any-engine.js';
+import { AnyEngine, comparisonOf } from '../src/any-engine.js';
 import { differenceKey, differenceWords, onlyWords, paceWords, tempoWords, timeWords, unseenJoints } from '../src/any-findings.js';
 import { learn } from '../src/any-languages.js';
 import { Speech } from '../src/any-speech.js';
 import { EngineError } from '../src/engine.js';
+import { jointNumber } from '../src/motion-words.js';
 
 // Recorded from motion/compare: the right elbow is 20 cm lower for a while, the left knee
 // straighter, and a part of the movement slower.

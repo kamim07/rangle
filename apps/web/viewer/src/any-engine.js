@@ -1,5 +1,5 @@
 import { Engine, ENGINE_REASONS, EngineError } from './engine.js';
-import { JOINT_NAMES } from './motion-words.js';
+import { jointNumber } from './motion-words.js';
 
 /**
  * The solver as this page needs it. All that depends on how the solver spells
@@ -8,10 +8,6 @@ import { JOINT_NAMES } from './motion-words.js';
 
 /** Longest time for one calculation, in milliseconds. What fits together takes seconds. */
 const PATIENCE = 240_000;
-
-const camel = name => name.replace(/_(\w)/g, (_, c) => c.toUpperCase());
-/** The number of a joint in the files, 20 for the middle of the hips, or -1 for a name this page does not know. */
-export const jointNumber = name => [...JOINT_NAMES, 'hips'].indexOf(camel(name));
 
 /** What a calculation ends with when somebody presses "cancel". */
 export const stopped = () => new EngineError({ code: 'engine_stopped', reason: 'engine_stopped', message: 'somebody stopped it' });
@@ -53,7 +49,6 @@ export class AnyEngine {
   export(file, format) { return this.run(signal => this.engine.export(file, format, { signal })); }
   /** Where the attempt differs from the example, or a refusal with a reason. */
   compare(example, attempt, { signal } = {}) { return this.run(limit => this.engine.compare(example, attempt, { signal: limit }), signal).then(comparisonOf); }
-  stop() { this.engine.stop(); }
 }
 
 /**

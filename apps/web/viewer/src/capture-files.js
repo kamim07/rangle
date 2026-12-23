@@ -1,9 +1,8 @@
-import { Patience } from './capture-patience.js';
+import { Patience, pause } from './capture-patience.js';
 import { at, explained, PoseError } from './capture-pose.js';
 
 const SILENCE = 30000; // milliseconds without a single byte
 const RETRIES = [0, 1000, 4000]; // milliseconds before each attempt
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /** What the first visit loads, for telling people before they do it over a mobile network. */
 export const MEGABYTES = 45;

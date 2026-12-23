@@ -9,3 +9,5 @@ export class Trouble extends Error {
     Object.assign(this, { name: 'Trouble', key, values });
   }
 }
+/** The same for an error of any kind: key says what could not be done, unless the error is a Trouble and says it better. */
+export const troubleWith = (key, error) => error instanceof Trouble ? error : new Trouble(key, {}, error);

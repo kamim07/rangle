@@ -34,6 +34,8 @@ export const PLAYER_WORDS = Object.freeze({
 
 /** Keys of the joints, in the order of the files. */
 export const JOINT_NAMES = Object.keys(JOINT);
+/** The number of a joint that is called leftElbow here or left_elbow in the Go package; 20 for "hips", their middle, and -1 for a name that nobody knows. */
+export const jointNumber = name => [...JOINT_NAMES, 'hips'].indexOf(name.replace(/_(\w)/g, (_, c) => c.toUpperCase()));
 
 /** Puts values in the place of words in braces. */
 export const fill = (text, values) => text.replace(/\{(\w+)\}/g, (all, name) => values[name] ?? all);

@@ -126,7 +126,9 @@ void main() {
 /** Dashes and gaps of an estimated trail lie still in the room, each 4 cm long. */
 const DASHES = 1 / 0.08;
 
-const linear = hex => [1, 3, 5].map(i => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
+/** Red, green and blue of a colour such as #ff6500, from 0 to 1. */
+export const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+const linear = hex => rgb(hex).map(v => v ** 2.2);
 
 let able = false;
 /** Whether this browser can draw at all. The context it takes to find out is given back at once. */
@@ -266,8 +268,7 @@ export class FigureRenderer {
     gl.uniform4fv(names.pose, pose);
     gl.uniform1fv(names.known, known);
     gl.uniform3fv(names.area, area);
-    gl.bindVertexArray(this.figure);
-    gl.drawElements(gl.TRIANGLES, this.count, this.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+    this.drawSurface();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.shadowMap);
@@ -294,12 +295,16 @@ export class FigureRenderer {
     gl.uniform3fv(names.left, linear(colours.left));
     gl.uniform3fv(names.right, linear(colours.right));
     gl.uniform3fv(names.base, linear(colours.base));
-    gl.bindVertexArray(this.figure);
-    gl.drawElements(gl.TRIANGLES, this.count, this.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+    this.drawSurface();
     if (trails.length) this.drawTrails(trails, matrix, box);
     gl.bindVertexArray(null);
   }
 
+  drawSurface() {
+    const { gl } = this;
+    gl.bindVertexArray(this.figure);
+    gl.drawElements(gl.TRIANGLES, this.count, this.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+  }
   drawTrails(trails, matrix, [, , width, height]) {
     const gl = this.gl, { program, names } = this.programs.trail;
     gl.useProgram(program);
@@ -320,7 +325,7 @@ export class FigureRenderer {
         for (const [x, y] of [[0, -1], [0, 1], [1, -1], [1, -1], [0, 1], [1, 1]]) rows.push(a[0], a[1], a[2], b[0], b[1], b[2], x, y, 1 - (i - 1 + x) / (n - 1), (x ? b : a)[3] * dashes);
       }
       if (!rows.length) continue;
-      gl.uniform3fv(names.tint, [1, 3, 5].map(i => parseInt(tint.slice(i, i + 2), 16) / 255));
+      gl.uniform3fv(names.tint, rgb(tint));
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(rows), gl.DYNAMIC_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, rows.length / 10);
     }

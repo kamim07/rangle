@@ -1,24 +1,13 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
-import { join } from 'node:path';
 import { after, before } from 'node:test';
+import { findChromium } from './browser.js';
 
 // A browser and a server for parts of the replay that are run from their sources. Without
 // Playwright and Chromium the tests that need them are skipped.
 
 const DATA = new URL('../../../../testdata/motion/', import.meta.url);
 
-function findChromium() {
-  for (const place of [() => import.meta.url, () => join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'x.js')]) {
-    try {
-      const { chromium } = createRequire(place())('playwright');
-      if (existsSync(chromium.executablePath())) return chromium;
-    } catch { /* the next place */ }
-  }
-}
 const chromium = findChromium();
 export const options = { skip: chromium ? false : 'needs Playwright with Chromium', timeout: 60_000 };
 /** Everything the browser asked for, to see that it asked nobody else. */

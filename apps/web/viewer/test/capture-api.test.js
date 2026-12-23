@@ -4,7 +4,8 @@ import test from 'node:test';
 import { DeviceLine, send, SENTENCES, ServerError, StaffLine } from '../src/capture-api.js';
 import { SessionClock } from '../src/capture-clock.js';
 import { readCode } from '../src/capture-dom.js';
-import { alive, bytesOf, daysLeft, onlyHere, pending, TOO_LATE, usable } from '../src/capture-host.js';
+import { alive, daysLeft, onlyHere, pending, TOO_LATE, usable } from '../src/capture-host.js';
+import { bytesOf } from '../src/motion-link.js';
 
 /** Records requests and answers them in order. */
 function server(t, ...answers) {

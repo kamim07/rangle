@@ -5,7 +5,7 @@ import { GROUPS } from '../build-offline.mjs';
 import { LOADED } from '../src/any-languages.js';
 
 const folder = new URL('../src/', import.meta.url), read = name => readFile(new URL(`../../web/${name}`, import.meta.url), 'utf8');
-const page = await read('anywhere.html'), names = (await readdir(folder)).filter(name => name.startsWith('any-'));
+const page = await read('anywhere.html'), names = (await readdir(folder)).filter(name => name.startsWith('any-') || name === 'dom.js');
 const sources = new Map(await Promise.all(names.map(async name => [name, await readFile(new URL(name, folder), 'utf8')])));
 const having = pattern => [...sources].filter(([, text]) => pattern.test(text)).map(([name]) => name).sort();
 

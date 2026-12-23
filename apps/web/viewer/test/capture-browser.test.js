@@ -1,20 +1,13 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
-import { join } from 'node:path';
 import test, { after, before } from 'node:test';
+import { findChromium } from './browser.js';
 
 // What only a browser can answer: whether the staff page fits on a small screen with
 // large text, and whether its status line covers what has the focus. The page runs from
 // its sources. Without Playwright and Chromium these tests are skipped.
 
-function findChromium() {
-  for (const place of [() => import.meta.url, () => join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'x.js')]) {
-    try { return createRequire(place())('playwright').chromium; } catch { /* the next place */ }
-  }
-}
 const chromium = findChromium(), options = { skip: chromium ? false : 'needs Playwright with Chromium', timeout: 60_000 };
 
 let browser, server, base;

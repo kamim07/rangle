@@ -1,4 +1,4 @@
-import { JOINT as J, JOINTS, MEASURED, MISSING, standardLengths } from './motion-codec.js';
+import { cross, dot, JOINT as J, JOINTS, MEASURED, MISSING, standardLengths } from './motion-codec.js';
 
 /**
  * The figure shown to viewers. Its surface is not downloaded: it is computed on
@@ -13,8 +13,7 @@ import { JOINT as J, JOINTS, MEASURED, MISSING, standardLengths } from './motion
 export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
-export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export { cross, dot };
 export const middle = (a, b) => scale(add(a, b), 0.5);
 export const length = a => Math.hypot(a[0], a[1], a[2]);
 export const unit = (a, fallback = [0, 0, 1]) => { const n = length(a); return n > 1e-9 ? scale(a, 1 / n) : fallback; };
@@ -224,8 +223,8 @@ let cached;
  * Builds the surface once: positions, normals, bone indexes and weights, side
  * colour and a cheap ambient shade for creases.
  */
-export function bodyMesh(cell = 0.017) {
-  if (cached?.cell === cell) return cached;
+export const bodyMesh = () => cached ??= surface(0.017);
+function surface(cell) {
   const joints = restingJoints(), parts = makeParts(joints), values = new Float64Array(parts.length), shapes = parts.map(row => row[1]);
   const balls = Float64Array.from(shapes.flatMap(shape => shape.ball));
   // A shape whose surrounding ball is farther away than the surface found so far
@@ -258,6 +257,8 @@ export function bodyMesh(cell = 0.017) {
   // Surface nets: one point per cell the surface crosses, one square per edge.
   const pointOf = new Int32Array(nx * ny * nz).fill(-1), points = [], corner = new Float64Array(8);
   for (let z = 0; z < nz - 1; z++) for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
+    // The same tells that most cells are far away.
+    if (Math.abs(field[id(x, y, z)]) >= reach) continue;
     let mask = 0;
     for (let k = 0; k < 8; k++) { corner[k] = field[id(x + (k & 1), y + (k >> 1 & 1), z + (k >> 2))]; if (corner[k] < 0) mask |= 1 << k; }
     if (mask === 0 || mask === 255) continue;
@@ -324,8 +325,7 @@ export function bodyMesh(cell = 0.017) {
     }
     side[i] = sideOf(BONES[mainBone], [x, y, z], joints);
   });
-  cached = { cell, position, normal, bones, weights, side, shade, index: count < 65536 ? new Uint16Array(index) : new Uint32Array(index), joints };
-  return cached;
+  return { position, normal, bones, weights, side, shade, index: count < 65536 ? new Uint16Array(index) : new Uint32Array(index) };
 }
 
 // ---- posing ---------------------------------------------------------------------

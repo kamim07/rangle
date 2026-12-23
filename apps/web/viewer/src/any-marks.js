@@ -1,6 +1,6 @@
 import { MAX_MARKS, MAX_TEXT, plain } from './any-pack.js';
-import { sign } from './any-draw.js';
-import { make } from './capture-dom.js';
+import { remover, sign } from './any-draw.js';
+import { make } from './dom.js';
 import { JOINTS } from './motion-codec.js';
 
 /**
@@ -32,7 +32,7 @@ export class Marks {
         // Anybody can write anything into a link, so these words never look like those of the page.
         ...mark.received ? [make('small', { textContent: speech.say('view.from') })] : [],
         ...mark.text ? [make('span', { textContent: mark.text, dir: 'auto' })] : []),
-      this.labelled(make('button', { type: 'button', className: 'bare', onclick: () => this.told.remove(mark) }, sign('no')), speech.say('mark.delete', { n: i + 1 }))));
+      remover(speech.say('mark.delete', { n: i + 1 }), () => this.told.remove(mark))));
     this.choice = make('select', { onchange: () => { this.joint = Number(this.choice.value); this.chosen = true; this.told.choose(this.joint); } }, new Option(speech.say('mark.whole'), -1), ...Array.from({ length: JOINTS }, (_, j) => new Option(speech.joint(j), j)));
     this.field = make('input', { type: 'text', maxLength: MAX_TEXT, value: words, autocomplete: 'off', dir: 'auto' });
     this.button = make('button', { type: 'button', className: 'main', onclick: () => this.set() }, sign('mark'), make('span'));
@@ -42,11 +42,6 @@ export class Marks {
     box.replaceChildren(...marks.length ? [make('h2', { textContent: speech.say('mark.title') }), make('ol', {}, ...rows)] : [], marks.length < MAX_MARKS ? form : make('p', { textContent: speech.say('mark.full', { n: MAX_MARKS }) }));
     this.at(this.frame);
     this.choice.value = this.joint;
-  }
-  labelled(node, words) {
-    node.setAttribute('aria-label', words);
-    node.title = words;
-    return node;
   }
   /** Shows a joint in the list. tapped says that somebody chose it on the figure. */
   select(joint, tapped = false) {

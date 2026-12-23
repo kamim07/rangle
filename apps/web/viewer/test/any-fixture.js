@@ -1,9 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
-import { join } from 'node:path';
 
 /**
  * anywhere.html from its sources in a browser, with a camera that films an
@@ -13,15 +9,6 @@ import { join } from 'node:path';
 const WEB = new URL('../../web/', import.meta.url), SOURCES = new URL('../src/', import.meta.url), PREPARED = new URL('any/', import.meta.url), SENTENCES = new URL('../../../../testdata/motion/', import.meta.url);
 const INSTEAD = { 'capture-camera.js': 'fake-camera.js', 'capture-detector.js': 'fake-detector.js', 'engine-worker.js': 'fake-engine.js' };
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', json: 'application/json' };
-
-export function findChromium() {
-  for (const place of [() => import.meta.url, () => join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'x.js')]) {
-    try {
-      const { chromium } = createRequire(place())('playwright');
-      if (existsSync(chromium.executablePath())) return chromium;
-    } catch { /* the next place */ }
-  }
-}
 
 export async function serve() {
   const asked = [], server = createServer(async (request, response) => {

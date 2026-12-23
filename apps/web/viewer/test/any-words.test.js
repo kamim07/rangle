@@ -4,6 +4,7 @@ import test from 'node:test';
 import { LANGUAGES, learn, LOADED } from '../src/any-languages.js';
 import { languageFor, Speech } from '../src/any-speech.js';
 import { table, WORDS } from '../src/any-words.js';
+import { REFUSALS } from '../src/capture-take.js';
 import { PAIR_WORDS } from '../src/motion-pair.js';
 import { PLAYER_WORDS } from '../src/motion-words.js';
 
@@ -27,6 +28,7 @@ test('the page asks for no key that is not there, and no key waits in vain', () 
   for (const key of used) assert.ok(WORDS[key], `${key} has no words`);
   // Written in the source without their first part.
   for (const [, key] of sources.matchAll(/new Trouble\('([\w.]+)'/g)) used.add(`trouble.${key}`);
+  for (const key of [...Object.keys(REFUSALS).filter(key => key !== 'jerky'), ...[...sources.matchAll(/\.refuse\('(\w+)'/g)].map(([, key]) => key)]) used.add(`trouble.take.${key}`);
   for (const key of ['camera.denied', 'camera.failed', 'pose.missing', 'pose.unsafe', 'pose.network', 'too_long', 'no_level']) used.add(`trouble.${key}`);
   for (const flaw of ['missing', 'feet', 'head', 'side', 'small', 'hidden']) for (const body of ['person', 'mirror']) used.add(`live.${body}.${flaw}`);
   for (const key of ['live.mirror.along', 'live.mirror.straight', 'live.sideways', 'live.down', 'live.upright', 'live.level.silent', 'live.level.unsure', 'note.cut', 'note.crowd', 'note.mixed', 'note.unwatched']) used.add(key);

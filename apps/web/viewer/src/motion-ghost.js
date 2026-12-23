@@ -1,5 +1,5 @@
 import { BONES } from './motion-body.js';
-import { COMMON, FigureRenderer, SKIN } from './motion-gl.js';
+import { COMMON, FigureRenderer, rgb, SKIN } from './motion-gl.js';
 
 /**
  * The second figure over the first one: translucent with a clear outline, in one colour.
@@ -69,7 +69,7 @@ export class PairRenderer extends FigureRenderer {
     gl.disable(gl.SCISSOR_TEST);
   }
   ghost({ pose, known }, other, { matrix, eye }, tint, outline) {
-    const { gl } = this, { program, names } = this.programs.ghost, figure = () => gl.drawElements(gl.TRIANGLES, this.count, this.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+    const { gl } = this, { program, names } = this.programs.ghost, colour = rgb(tint);
     gl.useProgram(program);
     gl.uniformMatrix4fv(names.view, false, matrix);
     gl.uniform3fv(names.eye, eye);
@@ -77,19 +77,17 @@ export class PairRenderer extends FigureRenderer {
     gl.uniform1fv(names.known, known);
     gl.uniform4fv(names.other, other.pose);
     gl.uniform1fv(names.seen, other.known);
-    const colour = [1, 3, 5].map(i => parseInt(tint.slice(i, i + 2), 16) / 255);
     gl.uniform3fv(names.tint, colour);
     gl.uniform1f(names.swell, 0);
-    gl.bindVertexArray(this.figure);
     // First only how far away it is, so that no part shines through another one.
     gl.colorMask(false, false, false, false);
-    figure();
+    this.drawSurface();
     gl.colorMask(true, true, true, true);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     gl.depthFunc(gl.LEQUAL);
-    figure();
+    this.drawSurface();
     // The far side of a slightly larger figure looks out all around: an outline two pixels wide. A dark one
     // around it can be seen where the ghost stands before the other figure, which is as bright as the outline.
     gl.enable(gl.CULL_FACE);
@@ -97,7 +95,7 @@ export class PairRenderer extends FigureRenderer {
     for (const [width, shade] of [[outline * 2, [0.06, 0.06, 0.06]], [outline, colour]]) {
       gl.uniform1f(names.swell, width);
       gl.uniform3fv(names.tint, shade);
-      figure();
+      this.drawSurface();
     }
     gl.disable(gl.CULL_FACE);
     gl.depthFunc(gl.LESS);

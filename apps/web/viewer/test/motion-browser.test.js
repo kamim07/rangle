@@ -1,25 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
-import { join } from 'node:path';
 import test, { after, before } from 'node:test';
 import { usableUntil } from '../src/motion-link.js';
+import { findChromium } from './browser.js';
 
 // What only a browser can answer: where things are on the screen, what a click does and
 // what remains when a link ends. The page and the element run from their sources, against
 // a server that is played here. Without Playwright and Chromium these tests are skipped.
 
-function findChromium() {
-  for (const place of [() => import.meta.url, () => join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'x.js')]) {
-    try {
-      const { chromium } = createRequire(place())('playwright');
-      if (existsSync(chromium.executablePath())) return chromium;
-    } catch { /* the next place */ }
-  }
-}
 const chromium = findChromium(), options = { skip: chromium ? false : 'needs Playwright with Chromium', timeout: 60_000 };
 const DAY = 86_400_000, ELBOW = 5, WEB = new URL('../../web/', import.meta.url), DATA = new URL('../../../../testdata/motion/', import.meta.url);
 

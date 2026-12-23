@@ -1,12 +1,13 @@
 import { chooseUp } from './capture-gravity.js';
 import { bodyDirection, companyOf, coverage, followPerson } from './capture-joints.js';
 import { density, FrameQueue, Pace } from './capture-frames.js';
+import { pause } from './capture-patience.js';
 import { encodeTrack, JOINTS } from './motion-codec.js';
 
 /** Seconds recorded before and after, because the server still shifts the clocks. */
 export const MARGIN = 0.3;
 const PATIENCE = 45000; // milliseconds people are willing to wait afterwards
-const FAIR = 0.7, USELESS = 0.25; // share of frames that show the whole body
+export const FAIR = 0.7, USELESS = 0.25; // share of frames that show the whole body
 const MIN_FRAMES = 15; // MinTrackFrames in track.go
 const COMPLETE = 0.9; // share of the filmed time that has to be calculated
 const RETRIES = [0, 0, 1000, 3000, 8000, 15000]; // milliseconds before looking for living workers, at the start and whenever all have died
@@ -14,8 +15,18 @@ const SEARCH = 10; // in one of so many needed frames other people are searched 
 // Somebody else in so many of these frames is worth a word. When they are there
 // most of the time and nearly as prominent, nobody can tell whose joints these are.
 const NOTICED = 0.2, MOSTLY = 0.5, ALIKE = 0.7;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+/** What people read when a recording cannot be used. */
+export const REFUSALS = {
+  turned: () => '記録の途中で端末の向きが変わりました。固定して撮り直してください。',
+  stopped: () => '記録の途中で映像が止まりました。この画面を開いたまま撮り直してください。',
+  jerky: () => 'カメラの映像が何度も途切れました。ほかのアプリを閉じて撮り直してください。',
+  dark: ({ rate }) => `カメラの映像が1秒に${rate}コマしかありません。明るい場所で撮り直してください。`,
+  slow: ({ rate }) => `計算が追いつきませんでした（1秒に${rate}コマ）。ほかのアプリを閉じるか、別の端末を使ってください。`,
+  part: () => '計算が途中で止まり、記録の一部しか残りませんでした。もう一度撮り直してください。',
+  crowd: () => 'ほかの人が選手と同じくらい大きく映っていて、どちらの動きか確かめられないため、送りませんでした。画面の外へ出てもらい、撮り直してください。',
+  person: ({ percent }) => `全身が映ったコマが${percent}%しかありません。端末の位置を直して撮り直してください。`,
+};
 export class TakeError extends Error {}
 
 /**
@@ -24,10 +35,10 @@ export class TakeError extends Error {}
  */
 export class Take {
   /** seconds is the length that was asked for. */
-  constructor(pool, seconds, capacity) {
+  constructor(pool, seconds) {
     this.pool = pool;
     this.seconds = seconds;
-    this.queue = new FrameQueue(capacity);
+    this.queue = new FrameQueue();
     this.pace = new Pace();
     this.filmed = []; // times of all frames the camera delivered on the grid
     this.needed = 0;
@@ -95,6 +106,33 @@ export class Take {
   }
   cancel() { this.queue.clear(); }
 
+  /** Says why this recording cannot be used, by a key of REFUSALS. */
+  refuse(key, values = {}) { throw new TakeError(REFUSALS[key](values)); }
+  /** The pictures with their times in seconds, and how many there are in each. Refuses what cannot become a movement. */
+  frames() {
+    const camera = density(this.filmed), times = this.rows.map(row => row.time / 1000), analysed = density(times);
+    if (this.turned) this.refuse('turned');
+    if (camera.span < this.seconds * 0.8) this.refuse('stopped');
+    if (!camera.steady) this.refuse('jerky');
+    if (!camera.enough) this.refuse('dark', { rate: Math.round(camera.rate) });
+    if (!analysed.enough && this.queue.lost) this.refuse('slow', { rate: Math.round(analysed.rate) });
+    // One short track would shorten the result of all phones.
+    if (!analysed.enough || times.length < MIN_FRAMES || analysed.span < camera.span * COMPLETE) this.refuse('part');
+    return { frames: this.rows.map((row, i) => ({ ...row, time: times[i] })), rate: analysed.rate };
+  }
+  /**
+   * The one person who was recorded, in every frame, and the share of frames that
+   * show the whole body. cut says that this could be better, crowd that somebody
+   * else was there. The pictures are gone by now, so it is the last chance to notice.
+   */
+  person(frames) {
+    const [width, height] = this.size, person = followPerson(frames, width, height), whole = coverage(person);
+    const company = companyOf(frames, person, width, height), others = company.times > 1 ? company.share : 0;
+    if (others >= MOSTLY && company.likeness >= ALIKE) this.refuse('crowd');
+    if (whole < USELESS) this.refuse('person', { percent: Math.floor(whole * 100) });
+    return { person, whole, cut: whole < FAIR, crowd: others >= NOTICED };
+  }
+
   /**
    * The track to send. offset turns performance.now() into session seconds and
    * is one number for the whole recording. plumb is the line of gravity in the
@@ -102,32 +140,14 @@ export class Take {
    * empty when all is well.
    */
   track({ offset, clockSigma, plumb, sign }) {
-    const camera = density(this.filmed), times = this.rows.map(row => row.time / 1000), analysed = density(times);
-    if (this.turned) throw new TakeError('記録の途中で端末の向きが変わりました。固定して撮り直してください。');
-    if (camera.span < this.seconds * 0.8) throw new TakeError('記録の途中で映像が止まりました。この画面を開いたまま撮り直してください。');
-    if (!camera.steady) throw new TakeError('カメラの映像が何度も途切れました。ほかのアプリを閉じて撮り直してください。');
-    if (!camera.enough) throw new TakeError(`カメラの映像が1秒に${Math.round(camera.rate)}コマしかありません。明るい場所で撮り直してください。`);
-    if (!analysed.enough && this.queue.lost) {
-      throw new TakeError(`計算が追いつきませんでした（1秒に${Math.round(analysed.rate)}コマ）。ほかのアプリを閉じるか、別の端末を使ってください。`);
-    }
-    // One short track would shorten the result of all phones.
-    if (!analysed.enough || times.length < MIN_FRAMES || analysed.span < camera.span * COMPLETE) {
-      throw new TakeError('計算が途中で止まり、記録の一部しか残りませんでした。もう一度撮り直してください。');
-    }
-    const [width, height] = this.size, frames = this.rows.map((row, i) => ({ ...row, time: times[i] })), people = followPerson(frames, width, height);
-    // The pictures are gone by now. This is the last chance to notice.
-    const company = companyOf(frames, people, width, height), others = company.times > 1 ? company.share : 0;
-    if (others >= MOSTLY && company.likeness >= ALIKE) {
-      throw new TakeError('ほかの人が選手と同じくらい大きく映っていて、どちらの動きか確かめられないため、送りませんでした。画面の外へ出てもらい、撮り直してください。');
-    }
-    const whole = coverage(people), percent = Math.floor(whole * 100), up = chooseUp(plumb, bodyDirection(people), sign);
-    if (whole < USELESS) throw new TakeError(`全身が映ったコマが${percent}%しかありません。端末の位置を直して撮り直してください。`);
-    const absent = new Array(JOINTS).fill(null), note = [
-      whole < FAIR ? `全身が映ったコマは${percent}%でした。位置を直して撮り直すと確実です。` : '',
-      others >= NOTICED ? 'ほかの人も映っていました。選手の動きになっているか、結果で確かめてください。' : '',
-    ].join('');
-    const bytes = encodeTrack({ width, height, up, clockSigma, frames: times.map((time, i) => ({ time: time + offset, points: people[i] ?? absent })) });
-    return { bytes, up, frames: times.length, rate: analysed.rate, whole, note };
+    const { frames, rate } = this.frames(), { person, whole, cut, crowd } = this.person(frames), up = chooseUp(plumb, bodyDirection(person), sign);
+    const note = (cut ? `全身が映ったコマは${Math.floor(whole * 100)}%でした。位置を直して撮り直すと確実です。` : '') + (crowd ? 'ほかの人も映っていました。選手の動きになっているか、結果で確かめてください。' : '');
+    return { bytes: this.pack(frames, person, { offset, clockSigma, up }), up, frames: frames.length, rate, note };
+  }
+  /** The file with the joints of one body. */
+  pack(frames, body, { offset, clockSigma, up }) {
+    const [width, height] = this.size, absent = new Array(JOINTS).fill(null);
+    return encodeTrack({ width, height, up, clockSigma, frames: frames.map(({ time }, i) => ({ time: time + offset, points: body[i] ?? absent })) });
   }
 }
 

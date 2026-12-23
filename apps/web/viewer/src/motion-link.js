@@ -5,6 +5,8 @@
  */
 
 const MINUTE = 60_000, DAY = 86_400_000;
+/** Whom a personal link can be for. */
+export const ROLES = { athlete: '選手', guardian: '保護者', coach: '指導者', manager: '責任者' };
 /** Letters of a token and of a movement inside a link. A whole token has 43 of them. */
 const DATA = /^([vm])=([A-Za-z0-9_-]+)(.*)$/s, TOKEN = 43;
 

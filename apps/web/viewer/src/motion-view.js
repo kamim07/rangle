@@ -1,5 +1,6 @@
+import { $, facts, make, say } from './dom.js';
 import { MAX_COMPACT_BYTES, parseCompact } from './motion-codec.js';
-import { bytesOf, cleanText, dayOf, LinkWatch, readLink, usableUntil } from './motion-link.js';
+import { bytesOf, cleanText, dayOf, LinkWatch, readLink, ROLES, usableUntil } from './motion-link.js';
 import { JOINT_LABELS, MotionPlayer } from './motion-player.js';
 import { Offline } from './offline.js';
 
@@ -16,9 +17,7 @@ import { Offline } from './offline.js';
  * never becomes the title of the page, which the history would keep as well.
  */
 
-const $ = id => document.getElementById(id);
-const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
-const ROLES = { athlete: '選手', guardian: '保護者', coach: '指導者', manager: '責任者', staff: '団体' };
+const AUTHORS = { ...ROLES, staff: '団体' };
 const link = readLink(location.hash), notes = new Map();
 let player, motion, watch, unsent = false;
 
@@ -78,17 +77,11 @@ async function fileOf(response) {
 
 const seconds = frame => `${(frame / motion.frameRate).toFixed(2)}秒`;
 
-function facts(rows) {
-  $('facts').replaceChildren(...rows.flatMap(([name, value]) => [Object.assign(document.createElement('dt'), { textContent: name }), Object.assign(document.createElement('dd'), { textContent: value })]));
-}
-
 // ---- notes -----------------------------------------------------------------------
 
 function rowOf(note) {
-  const button = Object.assign(document.createElement('button'), { type: 'button' }), who = document.createElement('b'), name = document.createElement('bdi');
-  name.textContent = note.author;
-  who.append(`${seconds(note.frame)}${note.joint >= 0 ? ` · ${JOINT_LABELS[note.joint]}` : ''} · `, name, `（${ROLES[note.role] ?? ''}）`);
-  button.append(who, note.text);
+  const who = make('b', {}, `${seconds(note.frame)}${note.joint >= 0 ? ` · ${JOINT_LABELS[note.joint]}` : ''} · `, make('bdi', { textContent: note.author }), `（${AUTHORS[note.role] ?? ''}）`);
+  const button = make('button', { type: 'button' }, who, note.text);
   button.addEventListener('click', () => {
     player.pause();
     player.seek(note.frame);
@@ -96,9 +89,7 @@ function rowOf(note) {
     // An answer is about the same place unless somebody chooses another one.
     $('joint').value = note.joint;
   });
-  const row = document.createElement('li');
-  row.append(button);
-  return row;
+  return make('li', {}, button);
 }
 
 /** On a narrow page the figure stays at the top and covers what scrolls under it. */
@@ -141,11 +132,11 @@ function prepareForm() {
   // Where the figure stays at the top, the text goes right below it, so that both are above the keyboard.
   // Elsewhere the whole form is shown, or at least the text when there is no room for more.
   const settle = () => { if (stays()) return field.scrollIntoView(); $('form').scrollIntoView(near); field.scrollIntoView(near); };
-  const tell = words => { say('sent', words); $('sent').scrollIntoView(near); };
+  const tell = words => { say($('sent'), words); $('sent').scrollIntoView(near); };
   choice.append(new Option('全身', -1), ...JOINT_LABELS.map((name, i) => new Option(name, i)));
   choice.addEventListener('change', () => player.select(Number(choice.value)));
   player.addEventListener('joint', event => { choice.value = event.detail.joint; });
-  player.addEventListener('time', event => say('when', `時刻 ${seconds(event.detail.frame)} への助言`));
+  player.addEventListener('time', event => say($('when'), `時刻 ${seconds(event.detail.frame)} への助言`));
   text.addEventListener('focus', () => { player.pause(); settle(); });
   addEventListener('resize', () => { if (document.activeElement === text) settle(); });
   $('form').addEventListener('submit', async event => {
@@ -155,7 +146,7 @@ function prepareForm() {
     player.pause();
     send.disabled = true;
     unsent = false;
-    say('sent', '');
+    say($('sent'), '');
     try {
       // Once the server has said yes the note is kept, even if the rest of the answer gets lost.
       const { note } = await ask('/notes', response => response.json().catch(() => ({})), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ frame: player.frame, joint: Number(choice.value), text: words }) });
@@ -177,8 +168,8 @@ function prepareForm() {
 function showTake({ take, viewer, audience, notes: list }) {
   // The link may end before the take does.
   const end = Date.parse(viewer?.expires_at ?? take.expires_at);
-  say('about', `${dayOf(take.created_at)} · ${usableUntil(end)}まで見られます`);
-  say('audience', `見られる人: ${audience.map(a => `${a.name}（${ROLES[a.role] ?? ''}）`).join('、')}と、記録した団体。助言は全員に表示されます。`);
+  say($('about'), `${dayOf(take.created_at)} · ${usableUntil(end)}まで見られます`);
+  say($('audience'), `見られる人: ${audience.map(a => `${a.name}（${AUTHORS[a.role] ?? ''}）`).join('、')}と、記録した団体。助言は全員に表示されます。`);
   return { end, fresh: showNotes(list) };
 }
 
@@ -191,11 +182,11 @@ function refuse(error) {
   $('main').hidden = true;
   for (const id of ['list', 'audience', 'facts']) $(id).replaceChildren();
   $('text').value = '';
-  say('title', '動きの再生');
-  say('about', '');
+  say($('title'), '動きの再生');
+  say($('about'), '');
   $('problem').hidden = false;
-  say('problem-title', error.title);
-  say('problem-text', error.message);
+  say($('problem-title'), error.title);
+  say($('problem-text'), error.message);
 }
 
 /** On a narrow page the figure gives way to the notes while they are scrolled up to it. */
@@ -211,7 +202,7 @@ async function open() {
   if (link.token) [view, bytes] = await Promise.all([ask('', takeOf), ask('/file', fileOf)]);
   else if (link.sample) bytes = await get('./motion-sample.rgm', fileOf, { cache: 'default' });
   try { motion = parseCompact(bytes ??= bytesOf(link.carried)); } catch { throw link.carried ? damaged() : broken(); }
-  if (view) say('title', view.take.label); else if (link.sample) say('title', '見本');
+  if (view) say($('title'), view.take.label); else if (link.sample) say($('title'), '見本');
   document.body.classList.add('open');
   $('main').hidden = false;
   shrink();
@@ -219,12 +210,12 @@ async function open() {
   addEventListener('scroll', shrink, { passive: true });
   player = new MotionPlayer($('player'), { captive: true });
   player.show(motion);
-  facts([...(view ? [['記録', view.take.label]] : []), ['長さ', `${motion.duration.toFixed(1)}秒`], ['大きさ', `${bytes.length.toLocaleString('ja-JP')}バイト（1秒あたり${Math.round(bytes.length / motion.duration).toLocaleString('ja-JP')}バイト）`],
+  facts($('facts'), [...(view ? [['記録', view.take.label]] : []), ['長さ', `${motion.duration.toFixed(1)}秒`], ['大きさ', `${bytes.length.toLocaleString('ja-JP')}バイト（1秒あたり${Math.round(bytes.length / motion.duration).toLocaleString('ja-JP')}バイト）`],
     ['撮影', `端末${motion.cameras}台`], ['位置のずれの目安', `約${Math.max(1, Math.round(motion.errorMm / 10))}cm`], ['2台以上で測れた割合', `${motion.measuredPercent}%`],
     ...(view?.take.report?.warnings ?? []).map(text => ['注意', text])]);
-  say('body', motion.standard ? '体格は標準の体に置き換えてあります。身長や手足の長さは入っていません。' : '手足の長さは本人のものです。');
+  say($('body'), motion.standard ? '体格は標準の体に置き換えてあります。身長や手足の長さは入っていません。' : '手足の長さは本人のものです。');
   $('kept').hidden = !!link.sample;
-  if (!view) return say('about', link.sample ? '人工の選手による見本です' : 'リンクの中のデータです。誰が作ったかは確認していません');
+  if (!view) return say($('about'), link.sample ? '人工の選手による見本です' : 'リンクの中のデータです。誰が作ったかは確認していません');
   $('notes').hidden = false;
   prepareForm();
   let { end } = showTake(view);
@@ -236,7 +227,7 @@ async function open() {
       const now = showTake(answer);
       end = now.end;
       // That a note was not sent is more important, and stays until it is sent again.
-      if (now.fresh && !unsent) say('sent', '新しい助言が届きました。');
+      if (now.fresh && !unsent) say($('sent'), '新しい助言が届きました。');
     } catch (error) { if (error.status === 404) refuse(error); }
   } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) watch.plan(); else void watch.look(); });
@@ -247,11 +238,11 @@ async function open() {
 async function showStored(offline) {
   if (!offline) return;
   const groups = Object.values(await offline.status()), size = groups.reduce((sum, { stored }) => sum + stored, 0);
-  say('stored-text', `このページのプログラム${(size / 1e6).toFixed(1)}MBを、この端末に保存しています。通信がなくてもページを開けます。${link?.token ? 'リンク先の動きは保存していないため、見るには通信が要ります。' : '動きのデータは保存していません。'}`);
+  say($('stored-text'), `このページのプログラム${(size / 1e6).toFixed(1)}MBを、この端末に保存しています。通信がなくてもページを開けます。${link?.token ? 'リンク先の動きは保存していないため、見るには通信が要ります。' : '動きのデータは保存していません。'}`);
   $('forget').addEventListener('click', async () => {
     $('forget').hidden = true;
     await offline.forget();
-    say('stored-text', '保存したものを消しました。次に開くと、もう一度保存します。');
+    say($('stored-text'), '保存したものを消しました。次に開くと、もう一度保存します。');
   });
   $('stored').hidden = false;
 }

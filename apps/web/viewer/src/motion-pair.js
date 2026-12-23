@@ -1,10 +1,11 @@
+import { make } from './dom.js';
 import { JOINT, JOINTS, MISSING } from './motion-codec.js';
 import { BONES, poseBones, supportOf } from './motion-body.js';
 import { PairRenderer } from './motion-ghost.js';
 import { gapOf, HIPS, Match, placeOf } from './motion-match.js';
-import { COLOURS, make, MotionPlayer, STYLE } from './motion-player.js';
+import { COLOURS, MotionPlayer, STYLE } from './motion-player.js';
 import { pickJoint } from './motion-pose.js';
-import { fill, JOINT_NAMES, PLAYER_WORDS } from './motion-words.js';
+import { fill, JOINT_NAMES, jointNumber, PLAYER_WORDS } from './motion-words.js';
 
 /** The words of the player for one figure, and those that two figures need. */
 export const PAIR_WORDS = Object.freeze({
@@ -281,11 +282,8 @@ export class PairPlayer extends MotionPlayer {
   }
 }
 
-/** The number of a joint that is given as a number or by a name such as leftElbow or left_elbow; -1 for the whole body. */
-function jointOf(joint) {
-  if (typeof joint !== 'string') return Number.isInteger(joint) && joint >= 0 && joint <= HIPS ? joint : -1;
-  return PairPlayer.joints.indexOf(joint.replace(/_(\w)/g, (_, c) => c.toUpperCase()));
-}
+/** The number of a joint that is given as a number or by its name; -1 for the whole body. */
+const jointOf = joint => typeof joint === 'string' ? jointNumber(joint) : Number.isInteger(joint) && joint >= 0 && joint <= HIPS ? joint : -1;
 
 /** An arrow as an SVG path, or none if it would be too short to tell its direction. */
 export function arrowOf([x, y], [toX, toY]) {

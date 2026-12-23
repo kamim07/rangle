@@ -249,8 +249,8 @@ const CHANNELS = [
 ];
 const TOP = LEVELS * GROUPS * SIZE_STEPS * MAX_BITS, FAR = TOP + MAX_BITS + 1, STATE = FAR + 1, CHANCES = STATE + 6;
 
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 function unit(a) {
   const n = Math.sqrt(dot(a, a));
   return n > 1e-9 ? [a[0] / n, a[1] / n, a[2] / n] : [0, 0, 1];

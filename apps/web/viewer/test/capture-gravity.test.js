@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { angleBetween, chooseUp, GravitySensor, pictureStands, STILL, stood, turning, upInImage } from '../src/capture-gravity.js';
+import { angleBetween, chooseUp, gravityLine, GravitySensor, pictureStands, STILL, stood, turning } from '../src/capture-gravity.js';
 
 const G = 9.81;
 // The direction of "up" in the axes of a device that is held upright, x right
@@ -8,6 +8,7 @@ const G = 9.81;
 // counterclockwise by the angle that browsers report.
 const HELD = { 0: [0, 1, 0], 90: [1, 0, 0], 180: [0, -1, 0], 270: [-1, 0, 0] };
 const tremble = (up, amount = 0.02) => Array.from({ length: 60 }, (_, i) => up.map((v, k) => v * G + amount * Math.sin(i * 1.7 + k)));
+const upInImage = (samples, angle, body, sign) => chooseUp(gravityLine(samples, angle), body, sign), read = (sensor, now) => chooseUp(sensor.line(now), null, sensor.sign);
 const close = (got, want, limit = 0.5) => assert.ok(got && angleBetween(got, want) < limit, `${got} instead of ${want}`);
 
 test('finds up in the picture for every orientation and both sign conventions', () => {
@@ -105,8 +106,8 @@ test('uses only the last second', () => {
   for (let t = 0; t < 1000; t += 20) sensor.add([G, 0, 0], t);
   for (let t = 1000; t < 2100; t += 20) sensor.add([0, G, 0], t);
   assert.ok(sensor.samples.length <= 52);
-  close(sensor.read(2090), [0, -1, 0]);
-  assert.equal(sensor.read(2090 + 600), null, 'the sensor went silent');
+  close(read(sensor, 2090), [0, -1, 0]);
+  assert.equal(read(sensor, 2090 + 600), null, 'the sensor went silent');
 });
 
 test('asks inside the tap and relies on readings, not on the answer', async t => {
@@ -121,17 +122,17 @@ test('asks inside the tap and relies on readings, not on the answer', async t =>
   let questions = 0;
   for (const kind of [undefined, class {}, { requestPermission: async () => { questions++; return 'granted'; } }, { requestPermission: async () => 'prompt' }]) {
     const { target, sensor } = await begin(kind);
-    assert.equal(sensor.read(), null, 'nothing before the first reading');
+    assert.equal(read(sensor), null, 'nothing before the first reading');
     for (let i = 0; i < 20; i++) target.dispatchEvent(reading(0, -G, 0));
-    close(sensor.read(), [0, -1, 0]);
+    close(read(sensor), [0, -1, 0]);
     target.dispatchEvent(reading(null, null, null)); // desktop browsers send this
     assert.equal(sensor.samples.length, 20);
     sensor.stop();
     for (let i = 0; i < 20; i++) target.dispatchEvent(reading(0, G, 0));
-    assert.equal(sensor.read(), null, 'a stopped sensor keeps nothing');
+    assert.equal(read(sensor), null, 'a stopped sensor keeps nothing');
   }
   assert.equal(questions, 1);
-  for (const requestPermission of [async () => 'denied', async () => { throw new Error('not a tap'); }]) assert.equal((await begin({ requestPermission })).sensor.read(), null);
+  for (const requestPermission of [async () => 'denied', async () => { throw new Error('not a tap'); }]) assert.equal(read((await begin({ requestPermission })).sensor), null);
 });
 
 test('notices that somebody turned the phone', () => {

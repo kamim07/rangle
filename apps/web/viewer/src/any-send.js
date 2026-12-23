@@ -1,5 +1,5 @@
 import { fragmentOf, encodePack, lettersOf, LONG_LINK } from './any-pack.js';
-import { $, make, say } from './capture-dom.js';
+import { $, make, say } from './dom.js';
 
 /**
  * Handing over: a link with everything in it, or a file. This page sends

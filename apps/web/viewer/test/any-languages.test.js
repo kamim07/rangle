@@ -5,7 +5,8 @@ import { LANGUAGES, learn, learned, LOADED } from '../src/any-languages.js';
 import { fragmentOf } from '../src/any-pack.js';
 import { Speech } from '../src/any-speech.js';
 import { table } from '../src/any-words.js';
-import { findChromium, flat, serve } from './any-fixture.js';
+import { flat, serve } from './any-fixture.js';
+import { findChromium } from './browser.js';
 
 // What any-words.test.js asks of the keys, this asks of the languages themselves: that
 // none lacks a word, that no sentence breaks when it is filled in or says more than the
