@@ -82,4 +82,10 @@ func TestSummaryNamesWhatIsMissing(t *testing.T) {
 			t.Errorf("%q is not in\n%s", want, text)
 		}
 	}
+	text = summary(&compare.Result{Matches: [][2]int{{0, 0}, {60, 90}}, Only: []compare.Only{{Teacher: [2]int{0, 45}, Learner: [2]int{0, 90}, About: 1500}, {Teacher: [2]int{50, 60}, Learner: [2]int{90, 90}, About: -700}}}, 30, 30)
+	for _, want := range []string{"compared: 1.5-1.7 s", "0.0-1.5 s  somewhere in this, about 1500 ms more by the learner", "1.7-2.0 s  somewhere in this, about 700 ms more by the teacher"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%q is not in\n%s", want, text)
+		}
+	}
 }

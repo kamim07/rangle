@@ -258,12 +258,12 @@ func TestOnlyOneOfThemDoesIt(t *testing.T) {
 		teacher, learner func(float64) figure
 		only             []Only // one frame of the side that lacks it may be 0
 	}{
-		{"left out", 11.2, 9, inserted(plain, 4.5, 2.2, wave), plain, []Only{{[2]int{135, 201}, [2]int{135, 135}}}},
-		{"added", 9, 11.2, plain, inserted(plain, 4.5, 2.2, wave), []Only{{[2]int{135, 135}, [2]int{135, 201}}}},
-		{"added for long", 9, 14.5, plain, inserted(plain, 4.5, 5.5, other), []Only{{[2]int{135, 135}, [2]int{135, 300}}}},
-		{"at the end", 11.2, 11.2, inserted(plain, 9, 2.2, wave), plain, []Only{{[2]int{270, 336}, [2]int{270, 270}}}},
-		{"at the beginning", 9, 11.2, plain, inserted(plain, 0, 2.2, wave), []Only{{[2]int{0, 0}, [2]int{0, 66}}}},
-		{"another end", 11.2, 11.2, inserted(plain, 9, 2.2, wave), inserted(plain, 9, 2.2, other), []Only{{[2]int{270, 336}, [2]int{270, 270}}, {[2]int{336, 336}, [2]int{270, 336}}}},
+		{"left out", 11.2, 9, inserted(plain, 4.5, 2.2, wave), plain, []Only{{Teacher: [2]int{135, 201}, Learner: [2]int{135, 135}}}},
+		{"added", 9, 11.2, plain, inserted(plain, 4.5, 2.2, wave), []Only{{Teacher: [2]int{135, 135}, Learner: [2]int{135, 201}}}},
+		{"added for long", 9, 14.5, plain, inserted(plain, 4.5, 5.5, other), []Only{{Teacher: [2]int{135, 135}, Learner: [2]int{135, 300}}}},
+		{"at the end", 11.2, 11.2, inserted(plain, 9, 2.2, wave), plain, []Only{{Teacher: [2]int{270, 336}, Learner: [2]int{270, 270}}}},
+		{"at the beginning", 9, 11.2, plain, inserted(plain, 0, 2.2, wave), []Only{{Teacher: [2]int{0, 0}, Learner: [2]int{0, 66}}}},
+		{"another end", 11.2, 11.2, inserted(plain, 9, 2.2, wave), inserted(plain, 9, 2.2, other), []Only{{Teacher: [2]int{270, 336}, Learner: [2]int{270, 270}}, {Teacher: [2]int{336, 336}, Learner: [2]int{270, 336}}}},
 	} {
 		teacher, learner := taken(30, c.long, 1, c.teacher), taken(30, c.longer, 2, c.learner)
 		r := compared(t, teacher, learner)

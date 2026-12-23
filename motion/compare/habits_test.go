@@ -155,6 +155,83 @@ func TestUnseenArmsDoNotStandStill(t *testing.T) {
 	}
 }
 
+// styled is how somebody else does it, up to so many degrees differently.
+func styled(f figure, t, by float64) figure {
+	for side := range 2 {
+		s := float64(side)
+		f.aside[side] += by * math.Sin(0.7*t+3*s)
+		f.elbow[side] += by * math.Sin(0.9*t+2*s+1)
+		f.ahead[side] += by * math.Sin(0.5*t+2*s+2)
+	}
+	return f
+}
+
+func TestWhichOfSeveralLikeStepsWasRepeatedIsNotGuessed(t *testing.T) {
+	// Somebody else does a part of the dance twice. If its steps resemble those before
+	// and after them, likeness does not always tell which of them it was.
+	const whole, again = 9.6, 2.4
+	for _, c := range []struct {
+		own                    float64 // share of a step that no other step has
+		wrong, placed, spanned int     // of 16: at most, and at least
+	}{{0.35, 4, 4, 11}, {0.5, 2, 8, 8}, {1, 0, 15, 0}} {
+		wrong, placed, spanned := 0, 0, 0
+		for seed := range uint64(4) {
+			start := 11 * float64(seed)
+			dance := func(t float64) figure { return mixed(groove(start+math.Mod(t, again)), groove(start+t), c.own) }
+			other := func(t float64) figure { return styled(dance(t), start+t, 35) }
+			teacher := taken(30, whole, seed+1, dance)
+			for _, until := range []float64{5, 6, 7, 8} {
+				r := compared(t, teacher, taken(30, whole+again+turning, seed+50, resumed(other, until, squat(0), 0, until-again)))
+				off := slices.ContainsFunc(r.Findings, func(f Finding) bool {
+					at := float64(f.At[1]) / 30
+					if at > until+turning/2 {
+						at -= again + turning
+					}
+					return math.Abs(at-float64(f.At[0])/30) > 0.6
+				})
+				for _, o := range r.Only {
+					from, to := float64(o.Learner[0])/30, float64(o.Learner[1])/30
+					if o.About == 0 {
+						off = off || from < until-again-1 || to > until+turning+again+1
+						placed++
+					} else {
+						off = off || math.Abs(float64(o.About)/1000-again-turning) > 0.6 || from > until || to < until+turning
+						spanned++
+					}
+				}
+				if off {
+					wrong++
+				}
+			}
+		}
+		if wrong > c.wrong || placed < c.placed || spanned < c.spanned {
+			t.Errorf("%.2f of every step its own: %d of 16 answers wrong, %d with a place, %d with a span", c.own, wrong, placed, spanned)
+		}
+	}
+}
+
+func TestTenSquatsAreTheSameTen(t *testing.T) {
+	// One squat is like another, but whoever does all of them did each in its turn.
+	ten := squats(10)
+	teacher := taken(30, 21, 1, ten)
+	silent(t, compared(t, teacher, taken(30, 21, 2, ten)))
+	r := compared(t, teacher, taken(30, 21, 2, func(t float64) figure {
+		f := ten(t)
+		if t > 8.5 && t < 10.5 {
+			f = mixed(f, squat(0), 0.4)
+		}
+		return f
+	}))
+	if len(r.Findings) == 0 || len(r.Only) > 0 || slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.At[0] < 255 || f.At[0] > 315 }) {
+		t.Errorf("a shallower fifth squat gave %+v, only %v", r.Findings, r.Only)
+	}
+	// Nobody can tell which two are missing, only for how long.
+	r = compared(t, teacher, taken(30, 17, 2, squats(8)))
+	if len(r.Only) != 1 || r.Only[0].About > -3500 || r.Only[0].About < -4500 || len(r.Findings)+len(r.Tempo) > 0 || !slices.Equal(r.Notes, []string{"part_only"}) {
+		t.Errorf("two squats fewer: only %v, findings %+v, tempo %v, notes %v", r.Only, r.Findings, r.Tempo, r.Notes)
+	}
+}
+
 func TestWhoeverDoesEverythingLeavesNothingOut(t *testing.T) {
 	// The steps resemble the ones 2.4 s before, and the learner does all of them,
 	// slowly and in a style of their own.
@@ -162,17 +239,7 @@ func TestWhoeverDoesEverythingLeavesNothingOut(t *testing.T) {
 	for seed := range uint64(6) {
 		start := 11 * float64(seed)
 		dance := func(t float64) figure { return mixed(groove(math.Mod(start+t, 2.4)), groove(start+t), 0.35) }
-		learner := func(t float64) figure {
-			t /= slower
-			f := dance(t)
-			for side := range 2 {
-				s := float64(side)
-				f.aside[side] += 45 * math.Sin(0.7*(start+t)+3*s)
-				f.elbow[side] += 45 * math.Sin(0.9*(start+t)+2*s+1)
-				f.ahead[side] += 45 * math.Sin(0.5*(start+t)+2*s+2)
-			}
-			return f
-		}
+		learner := func(t float64) figure { return styled(dance(t/slower), start+t/slower, 45) }
 		if r := compared(t, taken(30, 9, seed+1, dance), taken(30, 9*slower, seed+50, learner)); len(r.Only) > 0 {
 			t.Errorf("dance %d: only %v", seed, r.Only)
 		}

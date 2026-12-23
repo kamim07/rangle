@@ -614,7 +614,7 @@ func TestDancersSplice(t *testing.T) {
 }
 
 func splice(t *testing.T, kind string) {
-	type tally struct{ n, told, right, side, more, refused, same, note int }
+	type tally struct{ n, told, right, spans, side, more, refused, same, note int }
 	all := twins(t, kind)
 	const seconds = 2
 	count := map[string]*tally{}
@@ -671,15 +671,21 @@ func splice(t *testing.T, kind string) {
 				n.refused++
 				continue
 			}
-			// Told rightly when at least half of either is the same.
-			covers := func(got, want [2]int) bool {
+			// Told rightly when at least half of either is the same, or when it is somewhere
+			// in a stretch that is told as such.
+			covers := func(got, want [2]int, about int) bool {
 				shared := min(got[1], want[1]) - max(got[0], want[0])
-				return got[1] > got[0] && 2*shared >= want[1]-want[0] && 2*shared >= got[1]-got[0]
+				return got[1] > got[0] && 2*shared >= want[1]-want[0] && (2*shared >= got[1]-got[0] || about != 0)
 			}
 			right, side := 0, 0
 			for _, o := range r.Only {
+				if o.About < 0 {
+					o.Learner[1] = o.Learner[0]
+				} else if o.About > 0 {
+					o.Teacher[1] = o.Teacher[0]
+				}
 				switch {
-				case covers(o.Teacher, c.teacher) || covers(o.Learner, c.learned):
+				case covers(o.Teacher, c.teacher, o.About) || covers(o.Learner, c.learned, o.About):
 					right++
 				case o.Teacher[1] > o.Teacher[0] && c.teacher[1] > 0 || o.Learner[1] > o.Learner[0] && c.learned[1] > 0:
 					side++
@@ -694,7 +700,7 @@ func splice(t *testing.T, kind string) {
 			for _, what := range []struct {
 				n  *int
 				so bool
-			}{{&n.told, want > 0 && right == want}, {&n.right, want > 0 && right > 0}, {&n.side, right == 0 && side > 0}, {&n.more, len(r.Only) > right+side}, {&n.same, slices.Contains(r.Notes, "nothing_larger")}, {&n.note, slices.Contains(r.Notes, "part_only")}} {
+			}{{&n.told, want > 0 && right == want}, {&n.right, want > 0 && right > 0}, {&n.spans, right > 0 && slices.ContainsFunc(r.Only, func(o Only) bool { return o.About != 0 })}, {&n.side, right == 0 && side > 0}, {&n.more, len(r.Only) > right+side}, {&n.same, slices.Contains(r.Notes, "nothing_larger")}, {&n.note, right+side == 0 && slices.Contains(r.Notes, "part_only")}} {
 				if what.so {
 					*what.n++
 				}
@@ -703,7 +709,7 @@ func splice(t *testing.T, kind string) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(count)) {
 		c := count[name]
-		t.Logf("%-30s %3d: told where it is in %3d, one of two in %3d; told of the right one, but elsewhere, in %d; of the wrong one in %d; no difference claimed in %d, a note that a part was not compared in %d, refused %d", name, c.n, c.told, c.right-c.told, c.side, c.more, c.same, c.note, c.refused)
+		t.Logf("%-30s %3d: told where it is in %3d, one of two in %3d, with a stretch in %d; told of the right one, but elsewhere, in %d; of the wrong one in %d; no difference claimed in %d, nothing but a note that a part was not compared in %d, refused %d", name, c.n, c.told, c.right-c.told, c.spans, c.side, c.more, c.same, c.note, c.refused)
 	}
 }
 
@@ -841,6 +847,9 @@ func TestDancersReference(t *testing.T) {
 			mine, theirs, dt := differences(found), differences(truth), 1/p.rate
 			var events []event
 			for s := range mine {
+				for k := range found {
+					mine[s].known[k] = mine[s].known[k] && !found[k].vague
+				}
 				for _, e := range mine[s].events(dt, strictness(p, q, found, rough.tempo)) {
 					events = append(events, e)
 					var sum vec

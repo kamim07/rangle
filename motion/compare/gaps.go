@@ -196,7 +196,7 @@ func (r *Result) gaps(found []match, a, b *person, pace float64) bool {
 			teacher.to, learner.to = a.seconds(), b.seconds()
 		}
 		mine, theirs := deeds(teacher, learner)
-		at, to := [2]int{p.frame, p.learner(b.rate)}, [2]int{q.frame, q.learner(b.rate)}
+		at, to := p.frames(b.rate), q.frames(b.rate)
 		if mine == something {
 			at[0], to[0] = int(math.Round(teacher.from*a.rate)), int(math.Round(teacher.to*a.rate))
 		}
@@ -273,4 +273,44 @@ func (r *Result) wait(found []match, gap int, a, b *person, pace float64) bool {
 	}
 	r.Tempo = append(r.Tempo, Tempo{Teacher: [2]int{p.frame, q.frame}, Learner: [2]int{p.learner(b.rate), q.learner(b.rate)}, Wait: int(math.Round(longer * 1000))})
 	return true
+}
+
+// somewhere takes back what was told where the learner may as well be at another
+// moment of the teacher. Certain are only the moments on both sides, and with them
+// by how much longer one of the two goes on in between, if neither the tempo nor a
+// wait explains it. It returns false if anything was not compared.
+func (r *Result) somewhere(found []match, a, b *person, tempo float64) bool {
+	everything := true
+	for i := 0; i < len(found); i++ {
+		p, q, from := r.Matches[0], r.Matches[len(r.Matches)-1], i
+		if i > 0 {
+			p = found[i-1].frames(b.rate)
+		}
+		for i < len(found) && found[i].vague {
+			i++
+		}
+		if i < len(found) {
+			q = found[i].frames(b.rate)
+		}
+		long := float64(i-from) / a.rate
+		everything = everything && long <= partly
+		if long <= blurred {
+			continue // nowhere, or only where something else begins or ends
+		}
+		inside := func(teacher, learner [2]int) bool {
+			return p[0] <= teacher[0] && teacher[1] <= q[0] && p[1] <= learner[0] && learner[1] <= q[1]
+		}
+		r.Only = slices.DeleteFunc(r.Only, func(o Only) bool { return inside(o.Teacher, o.Learner) })
+		longer := float64(q[1]-p[1])/b.rate - tempo*float64(q[0]-p[0])/a.rate
+		for _, o := range r.Tempo {
+			if inside(o.Teacher, o.Learner) {
+				longer -= float64(o.Wait) / 1000
+			}
+		}
+		if math.Abs(longer) > partly && i-from < len(found) { // or it could be anywhere
+			r.Only = append(r.Only, Only{Teacher: [2]int{p[0], q[0]}, Learner: [2]int{p[1], q[1]}, About: int(math.Round(longer * 1000))})
+		}
+	}
+	slices.SortStableFunc(r.Only, func(a, b Only) int { return a.Teacher[0] - b.Teacher[0] })
+	return everything
 }

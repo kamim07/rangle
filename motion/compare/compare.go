@@ -23,7 +23,8 @@ type Result struct {
 	// Matches pairs every frame of the teacher in the common part with the frame
 	// of the learner that shows the same instant. The numbers never fall; while one
 	// of the two waits, its number stays, and also while the other one does
-	// something that Only names, before and after the common part as well.
+	// something that Only names, before and after the common part as well. Where
+	// steps repeat, they are one of several ways that fit about as well.
 	Matches [][2]int `json:"matches"`
 	// Turns has one entry per match: by how many degrees to turn the learner
 	// about the vertical, counterclockwise from above, so that it lies on the
@@ -81,6 +82,10 @@ type Difference struct {
 type Only struct {
 	Teacher [2]int `json:"teacher"`
 	Learner [2]int `json:"learner"`
+	// About is there when steps repeat and nobody can tell which of them it was.
+	// Then somewhere between these frames of both, one of the two goes on for about so
+	// many milliseconds longer, positive the learner, besides the waits that are told.
+	About int `json:"about,omitempty"`
 }
 
 // Pace is how much faster (positive) or slower the learner moves, in percent of
@@ -111,7 +116,7 @@ type Tempo struct {
 // moments. A measure that was never compared is missing.
 type Limit struct {
 	Joint   string `json:"joint"`
-	Percent int    `json:"percent"`          // of the matched moments in which the joint was compared
+	Percent int    `json:"percent"`          // of the matched moments in which the joint could be compared
 	Height  int    `json:"height,omitempty"` // millimetres
 	Place   int    `json:"place,omitempty"`
 	Bend    int    `json:"bend,omitempty"` // degrees
@@ -151,14 +156,18 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 	r := &Result{Tempo: []Tempo{}, Only: []Only{}}
 	pace, limit := usualPace(found, dt)
 	everything := r.gaps(found, a, b, pace)
+	everything = r.somewhere(found, a, b, rough.tempo) && everything
 	all := differences(found)
 	scale := strictness(a, b, found, rough.tempo)
+	r.Limits = told(all, dt, scale)
 	var events []event
 	for i := range all {
+		for k := range found {
+			all[i].known[k] = all[i].known[k] && !found[k].vague
+		}
 		events = append(events, all[i].events(dt, scale)...)
 	}
 	r.Findings = grouped(events, found, b.rate)
-	r.Limits = told(all, dt, scale)
 	r.tempo(found, dt, b.rate, pace, limit)
 	r.Notes = r.notes(a, b, everything)
 	return r, nil

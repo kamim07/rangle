@@ -94,7 +94,7 @@ func join(all []event, e event, reach int) []event {
 func tempo(found []match, dt, usual float64) []event {
 	s := &series{measure: "tempo", known: make([]bool, len(found))}
 	for i := range found {
-		s.known[i] = !found[i].fresh // a window must not reach across a gap
+		s.known[i] = !found[i].fresh && !found[i].vague // a window must not reach across a gap
 	}
 	// Where a gap begins and ends is only known roughly, unless both rest there.
 	// Next to it, that would look like another tempo.
@@ -309,6 +309,8 @@ func grouped(all []event, found []match, rate float64) []Finding {
 }
 
 func (m *match) learner(rate float64) int { return int(math.Round(m.time * rate)) }
+
+func (m *match) frames(rate float64) [2]int { return [2]int{m.frame, m.learner(rate)} }
 
 func (e *event) difference() Difference {
 	d := Difference{Joint: e.s.joint, Measure: e.s.measure}
