@@ -21,7 +21,6 @@ const (
 // are tried from there, each with the cameras turned so that they still see each
 // other, or their reflection, in the same place of the picture.
 func lens(ctx context.Context, views []*view, best *adjustment, cost float64, times []float64, stature float64) (*adjustment, float64) {
-	type trial struct{ at, cost float64 }
 	length := func(a *adjustment) float64 {
 		sum := 0.0
 		for i := range a.cameras {
@@ -48,38 +47,27 @@ func lens(ctx context.Context, views []*view, best *adjustment, cost float64, ti
 		cost = settle(best, cost)
 	}
 	start := best
-	tried := []trial{{length(best), cost}}
-	try := func(at float64) (trial, bool) {
+	tried := []lensTrial{{length(best), cost}}
+	try := func(at float64) (lensTrial, bool) {
 		cameras := refocused(start.cameras, portableExp(at-tried[0].at), mirrored(views))
 		for i := range cameras {
 			if cameras[i].focal < lensLeast || cameras[i].focal > lensMost {
-				return trial{}, false
+				return lensTrial{}, false
 			}
 		}
 		a, c, err := bestPlacement(ctx, views, []*rig{{cameras: cameras}}, times, stature)
 		if err != nil {
-			return trial{}, false
+			return lensTrial{}, false
 		}
 		if c = settle(a, c); c < cost {
 			best, cost = a, c
 		}
-		out := trial{length(a), c}
+		out := lensTrial{length(a), c}
 		tried = append(tried, out)
 		return out, true
 	}
-	step := math.Log(lensStep)
-	for _, way := range [2]float64{-step, step} {
-		found := false
-		for last := tried[0]; ; {
-			next, ok := try(last.at + way)
-			if !ok || next.cost > last.cost {
-				break
-			}
-			last, found = next, true
-		}
-		if found {
-			break // it is on this side
-		}
+	if first, step := tried[0], math.Log(lensStep); !farther(first, -step, try) {
+		farther(first, step, try)
 	}
 	// The lowest point of a parabola through the best one and its neighbours.
 	sort.Slice(tried, func(i, j int) bool { return tried[i].at < tried[j].at })
@@ -102,6 +90,22 @@ func lens(ctx context.Context, views []*view, best *adjustment, cost float64, ti
 		}
 	}
 	return best, cost
+}
+
+// lensTrial is the logarithm of a focal length and how badly the pictures fit with it.
+type lensTrial struct{ at, cost float64 }
+
+// farther tries one length after the other for as long as that gets on, and tells
+// whether it did. The adjustment can bring a trial back to where the one before
+// it was, so a fit that is no worse is not enough to go on.
+func farther(last lensTrial, way float64, try func(at float64) (lensTrial, bool)) (found bool) {
+	for ; ; found = true {
+		next, ok := try(last.at + way)
+		if !ok || !(next.cost <= last.cost && math.Abs(next.at-last.at) > lensMargin && (next.at > last.at) == (way > 0)) {
+			return found
+		}
+		last = next
+	}
 }
 
 // comesCloser tells whether somebody is much nearer to a phone at one time than
