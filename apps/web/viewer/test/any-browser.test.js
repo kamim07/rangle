@@ -304,7 +304,7 @@ test('what only one of the two does, the pace, and what the comparison is silent
   };
   let page = await compare({ pace: { percent: -40, limit: 5 }, only: [{ teacher: [20, 60], learner: [20, 20] }], notes: ['joints_unseen', 'ends_unseen'] });
   assert.match(await page.textContent('#only-list'), /0\.7\ss to 2\.0\ss.*Only in the example, for 1\.3\ss/);
-  assert.match(await page.textContent('#pair-pace'), /All of it is 40% slower/);
+  assert.match(await page.textContent('#pair-pace'), /The whole movement is 40% slower/);
   assert.ok(await page.isHidden('#pair-parts'));
   assert.match(await page.textContent('#pair-none'), /^Where both did the same, no difference/);
   assert.match(await page.innerText('#pair-found'), /Compared for less than half of the time: Left elbow \(23%\) and Right elbow \(23%\)/);
@@ -317,6 +317,12 @@ test('what only one of the two does, the pace, and what the comparison is silent
   assert.match(await page.textContent('#pair-none'), /Too little of the body was measured/);
   assert.match(await page.textContent('#pair-notes'), /was not seen for a part of the time/);
   assert.deepEqual(await page.$$eval('#pair-only,#pair-tempo', cards => cards.map(({ hidden }) => hidden)), [true, true]);
+  await leave(page);
+  // Somebody was gone for a while, so "no difference" may only be said of the rest. A pose held for longer is a wait that lasts as long as the pose.
+  page = await compare({ notes: ['body_unseen', 'ends_unseen'], tempo: [{ teacher: [20, 40], learner: [20, 40], percent: 0, limit: 0, wait: 1500 }] });
+  assert.match(await page.textContent('#pair-none'), /^Where both did the same, no difference/);
+  assert.match(await page.textContent('#pair-notes'), /was not seen for a part of the time/);
+  assert.match(await page.textContent('#tempo-list'), /0\.7\ss to 1\.3\ss.*Waits 1\.5\ss longer/);
   await leave(page);
 });
 

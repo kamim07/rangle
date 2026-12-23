@@ -793,7 +793,7 @@ function drawPair() {
   $('only-list').replaceChildren(...only.map(part => row(part, timeWords(speech, part, matched, rate), make('b', { textContent: onlyWords(speech, part, [first.motion.frameRate, rate]) }))));
   $('pair-none').hidden = findings.length > 0;
   // To have found nothing says little when little was compared.
-  say($('pair-none'), t(notes.includes('little_compared') ? 'reason.little_compared' : only.length || notes.includes('part_only') ? 'pair.noneBoth' : 'pair.none'));
+  say($('pair-none'), t(notes.includes('little_compared') ? 'reason.little_compared' : only.length || ['part_only', 'body_unseen'].some(note => notes.includes(note)) ? 'pair.noneBoth' : 'pair.none'));
   $('pair-judge').hidden = !findings.length && !tempo.length && !only.length && !pace;
   $('pair-only').hidden = !only.length;
   $('pair-tempo').hidden = !tempo.length && !pace;
