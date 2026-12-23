@@ -24,6 +24,7 @@ type match struct {
 const (
 	rounds     = 6
 	paceChange = 0.3  // how much of the pace may change within a second of the faster one (1 sigma)
+	anew       = 100  // times as much (variance) while both rest: rests of the same length say nothing of the pace after them
 	lasting    = 1.0  // seconds for which the errors of detectors stay the same
 	together   = 0.13 // seconds before and after that share one turn
 )
@@ -46,9 +47,6 @@ func refine(a, b *person, rough alignment) []match {
 			part[i].time = max(part[i].time, part[i-1].time)
 		}
 		out = append(out, part...)
-	}
-	for i := range out {
-		out[i].rest = a.still(out[i].at) && b.still(out[i].time)
 	}
 	wind(out)
 	return out
@@ -106,8 +104,9 @@ func (m *match) timing(b *person, noise, slow float64) (time, sure float64) {
 		}
 		speed := after.at[j].sub(before.at[j]).turned(sin, cos).mul(1 / (2 * h))
 		gap := m.a.at[j].sub(m.b.at[j])
-		// Joints that really differ say little about the instant.
-		w := 1 / (noise*noise + gap.dot(gap)/3)
+		// Joints that really differ say next to nothing about the instant.
+		off := 1 + gap.dot(gap)/(3*noise*noise)
+		w := 1 / (noise * noise * off * off)
 		push += w * gap.dot(speed)
 		sure += w * speed.dot(speed)
 	}
@@ -124,8 +123,12 @@ func steady(out []match, seen, sure []float64, dt, end, tempo float64) {
 	n := len(out)
 	ahead, now := make([]state, n), make([]state, n)
 	s := state{x: out[0].time, v: (out[n-1].time - out[0].time) / max(float64(n-1)*dt, dt), xx: tempo * tempo, vv: 0.25 * tempo * tempo}
-	q := paceChange * paceChange * tempo * tempo * min(tempo, 1)
+	usual := paceChange * paceChange * tempo * tempo * min(tempo, 1)
 	for i := range out {
+		q := usual
+		if out[i].rest {
+			q *= anew
+		}
 		if i > 0 {
 			s = state{s.x + dt*s.v, s.v, s.xx + 2*dt*s.xv + dt*dt*s.vv + q*dt*dt*dt/3, s.xv + dt*s.vv + q*dt*dt/2, s.vv + q*dt}
 		}
@@ -160,11 +163,12 @@ func steady(out []match, seen, sure []float64, dt, end, tempo float64) {
 	}
 }
 
-// pairUp looks both bodies up and turns the learner to lie on the teacher.
+// pairUp looks both bodies up, sees whether both rest, and turns the learner to lie
+// on the teacher.
 func pairUp(a, b *person, out []match) {
 	for i := range out {
 		m := &out[i]
-		m.a, m.b = a.poses[m.frame], b.when(m.time)
+		m.a, m.b, m.rest = a.poses[m.frame], b.when(m.time), a.still(m.at) && b.still(m.time)
 	}
 	face(out, 1/a.rate)
 }

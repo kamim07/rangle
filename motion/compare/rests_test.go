@@ -168,14 +168,7 @@ func poses(hold float64) (seconds float64, at func(t float64) figure) {
 		{ahead: [2]float64{170, 170}, hip: [2]float64{4, 4}, knee: [2]float64{8, 8}}, {ahead: [2]float64{90, 90}, hip: [2]float64{70, 70}, knee: [2]float64{80, 80}, lean: 25}, squat(0)}
 	return hold*6 + 5, func(t float64) figure {
 		k := min(int(t/(hold+1)), len(all)-1)
-		f, g, s := all[k], all[min(k+1, len(all)-1)], between(t-float64(k)*(hold+1), hold, hold+1)
-		for side := range 2 {
-			for _, pair := range [][2]*float64{{&f.aside[side], &g.aside[side]}, {&f.ahead[side], &g.ahead[side]}, {&f.elbow[side], &g.elbow[side]}, {&f.hip[side], &g.hip[side]}, {&f.knee[side], &g.knee[side]}} {
-				*pair[0] += (*pair[1] - *pair[0]) * s
-			}
-		}
-		f.lean += (g.lean - f.lean) * s
-		return f
+		return mixed(all[k], all[min(k+1, len(all)-1)], between(t-float64(k)*(hold+1), hold, hold+1))
 	}
 }
 
@@ -221,6 +214,67 @@ func TestHoldingAPoseLongerIsNoPace(t *testing.T) {
 		if name == "everything" && (r.Pace == nil || !half(r.Pace.Percent, r.Pace.Limit) || len(r.Tempo) > 0) || r.Pace == nil && len(r.Tempo) < 4 ||
 			slices.ContainsFunc(r.Tempo, func(p Tempo) bool { return p.Wait != 0 || !half(p.Percent, p.Limit) }) || len(r.Findings)+len(r.Only) > 0 {
 			t.Errorf("%s at half the speed: pace %+v, findings %+v, tempo %+v, only %v", name, r.Pace, r.Findings, r.Tempo, r.Only)
+		}
+	}
+}
+
+func TestRestsOfTheSameLengthDoNotBlurThePace(t *testing.T) {
+	// Exercises whose movements take longer or shorter while the rests between them
+	// last as long: squats that are held, and the arms raised aside and forward.
+	held := func(moving, rest float64) (seconds float64, at func(t float64) figure) {
+		round := 2*moving + rest + 1
+		return 0.5 + 6*round, func(t float64) figure {
+			p := math.Mod(max(t-0.5, 0), round)
+			return squat((between(p, 0, moving) + between(p, moving+rest, 2*moving+rest)) / 2)
+		}
+	}
+	raised := func(moving, rest float64) (seconds float64, at func(t float64) figure) {
+		round := 2*moving + rest
+		return 0.5 + 6*round, func(t float64) figure {
+			k, p := math.Modf(max(t-0.5, 0) / round)
+			s := (1 - math.Cos(2*math.Pi*min(p*round/(2*moving), 1))) / 2
+			f := squat(0)
+			if int(k)%2 == 0 {
+				f.aside = [2]float64{8 + 90*s, 8 + 90*s}
+			} else {
+				f.ahead = [2]float64{150 * s, 150 * s}
+			}
+			return f
+		}
+	}
+	for name, exercise := range map[string]func(moving, rest float64) (float64, func(float64) figure){"squats": held, "arms": raised} {
+		for _, moving := range []float64{0.8, 1.2} {
+			for _, rest := range []float64{0.8, 2} {
+				for _, factor := range []float64{2, 1.3} {
+					long, slow := exercise(moving*factor, rest)
+					short, quick := exercise(moving, rest)
+					slower, faster := taken(30, long, 1, slow), taken(30, short, 2, quick)
+					for _, c := range []struct {
+						teacher, learner *motion.Motion
+						want             float64
+					}{{faster, slower, 100 * (1/factor - 1)}, {slower, faster, 100 * (factor - 1)}} {
+						r := compared(t, c.teacher, c.learner)
+						if r.Pace == nil || math.Abs(float64(r.Pace.Percent)-c.want) > float64(r.Pace.Limit) || math.Abs(float64(r.Pace.Percent)/c.want-1) > 0.15 || len(r.Tempo)+len(r.Only)+len(r.Findings) > 0 {
+							t.Errorf("%s of %.1f s with rests of %.1f s: pace %+v, want %.0f %%; tempo %+v, only %v, findings %+v", name, moving, rest, r.Pace, c.want, r.Tempo, r.Only, r.Findings)
+						}
+					}
+				}
+			}
+		}
+	}
+	// One of three squats that takes longer is not the pace of all.
+	const slower = 1.4
+	for _, moving := range []float64{0.8, 1, 1.2} {
+		_, at := held(moving, 2)
+		down, second := moving*slower, 0.5+2*moving+3
+		for seed := range uint64(3) {
+			r := compared(t, taken(30, 3*second-1, seed+1, at), taken(30, 3*second-1+2*(down-moving), seed+9, func(t float64) figure {
+				late := min(max(t-second, 0), down) + min(max(t-second-down-2, 0), down)
+				return at(t - late*(1-1/slower))
+			}))
+			if r.Pace != nil {
+				t.Errorf("one slower squat of %.1f s: pace %+v, tempo %+v", moving, r.Pace, r.Tempo)
+			}
 		}
 	}
 }
@@ -286,13 +340,7 @@ func TestTheTempoFitsWhatIsMoved(t *testing.T) {
 		for _, period := range []float64{1.5, 3} {
 			dance := func(t float64) figure {
 				k := math.Floor(t / period)
-				f, g := squat(0), groove(float64(seed)+k+min(t-period*k, 1))
-				for side := range 2 {
-					for _, pair := range [][2]*float64{{&f.aside[side], &g.aside[side]}, {&f.ahead[side], &g.ahead[side]}, {&f.elbow[side], &g.elbow[side]}, {&f.hip[side], &g.hip[side]}, {&f.knee[side], &g.knee[side]}} {
-						*pair[0] += (*pair[1] - *pair[0]) / 4
-					}
-				}
-				return f
+				return mixed(squat(0), groove(float64(seed)+k+min(t-period*k, 1)), 0.25)
 			}
 			for _, factor := range []float64{0.4, 0.67, 1.5, 2.5, 4} {
 				seconds, at := 11.0, dance

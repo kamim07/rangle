@@ -92,7 +92,9 @@ type Pace struct {
 
 // Tempo is a part in which the learner is faster (positive) or slower, compared
 // with Pace if there is one, or a rest that one of the two holds for longer.
-// Whoever waits stands still: every joint and the hips stay where they are.
+// Whoever waits stands still in the pose the movement stopped in, or goes to stand
+// at ease, with the arms hanging or the hands on the hips, and back again. An arm
+// and a leg were seen meanwhile, at least.
 type Tempo struct {
 	Teacher [2]int `json:"teacher"`
 	Learner [2]int `json:"learner"`
@@ -148,11 +150,7 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 	dt := 1 / a.rate
 	r := &Result{Tempo: []Tempo{}, Only: []Only{}}
 	pace, limit := usualPace(found, dt)
-	rests := pace // at which the learner may rest as well without waiting
-	if pace == 1 {
-		rests = rough.tempo
-	}
-	everything := r.gaps(found, a, b, rough, rests)
+	everything := r.gaps(found, a, b, pace)
 	all := differences(found)
 	scale := strictness(a, b, found, rough.tempo)
 	var events []event

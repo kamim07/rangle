@@ -12,14 +12,16 @@ import (
 // a short stretch of one movement on top of the other. A turn of its own for
 // every instant would hide a pirouette, so a stretch shares one.
 const (
-	step     = 1.0 / 15  // seconds between the instants that are looked at
-	stretch  = 2         // steps before and after an instant that belong to it
-	alike    = 0.22      // metres from which on two instants speak against each other
-	steep    = 2         // how many times faster or slower than the rest a part may be
-	guess    = 0.2       // weight of a joint that was filled in
-	detour   = alike / 2 // price in metres of leaving the common speed, per step: waiting is no likeness
-	stopping = 3 * alike // and of beginning to wait: who stands still looks alike whenever that is
-	waiting  = 4         // steps that one stands still while the other goes on, to call it a wait
+	step      = 1.0 / 15      // seconds between the instants that are looked at
+	stretch   = 2             // steps before and after an instant that belong to it
+	alike     = 0.22          // metres from which on two instants speak against each other
+	steep     = 2             // how many times faster or slower than the rest a part may be
+	guess     = 0.2           // weight of a joint that was filled in
+	detour    = alike / 2     // price in metres of leaving the common speed, per step: waiting is no likeness
+	stopping  = 3 * alike     // and of beginning to wait: who stands still looks alike whenever that is
+	waiting   = 4             // steps that one stands still while the other goes on, to call it a wait
+	elsewhere = 1.0           // of beginning anywhere, about half a second of what is well alike
+	inTime    = elsewhere / 2 // and of going on in time while nothing is alike
 )
 
 // outline are the joints every detector knows.
@@ -80,22 +82,26 @@ func (p *person) sampled(every float64) []pose {
 // rising in both movements.
 type path struct {
 	pairs [][2]int
-	gain  float64
-	mean  float64 // distance
+	mean  float64 // distance, at most alike
+	gain  float64 // the likeness while somebody moves: rests are alike at every tempo
 }
 
 func (p path) first() [2]int { return p.pairs[0] }
 func (p path) last() [2]int  { return p.pairs[len(p.pairs)-1] }
 
-// alignment is what two movements have in common, in the order of time. main is
-// the stretch that says most for it.
+// steps is how many a stretch has in both movements.
+func (p path) steps() float64 {
+	first, last := p.first(), p.last()
+	return float64(min(last[0]-first[0], last[1]-first[1]))
+}
+
+// alignment is what two movements have in common, in the order of time.
 type alignment struct {
-	path          // main
-	paths  []path // all of them
-	tempo  float64
-	steps  [2]float64 // seconds of a step of the teacher and of the learner
-	near   distances
-	moving float64 // gain of the main stretch without the rests
+	paths []path
+	tempo float64
+	steps [2]float64 // seconds of a step of the teacher and of the learner
+	near  distances
+	gain  float64 // of all paths
 }
 
 // distances says for every pair of instants how far the bodies are apart.
@@ -131,140 +137,129 @@ func distancesOf(p, q []pose) distances {
 	return d
 }
 
-// What a path did last: both went on, or one of the two waited for the other.
+// What a path does: both go on, one of the two waits for the other, both go on in
+// time but nothing is alike, or there is no path.
 const (
 	goes = iota
 	teacherGoes
 	learnerGoes
+	apart
+	nowhere
 	ways
 )
 
-// moves are the steps of a path in which both go on: by one, or one of them by two.
-var moves = [...][2]int{{1, 1}, {2, 1}, {1, 2}}
+// hops are all that a path can do next: what it does and did before, by how many
+// steps the teacher and the learner go on, how many that is on average, and the
+// price in metres. To leave what is common and to come back to it anywhere, or in
+// time, costs the same however long that takes. Whoever does a part twice or stands
+// and watches does no less of the rest, and a path that went on over it would run
+// into whatever is a little alike.
+var hops = [...]struct {
+	does, did int
+	by        [2]int
+	long      float32
+	price     float32
+}{
+	{goes, goes, [2]int{1, 1}, 1, 0},
+	{goes, goes, [2]int{2, 1}, 1.5, detour},
+	{goes, goes, [2]int{1, 2}, 1.5, detour},
+	{goes, teacherGoes, [2]int{1, 1}, 1, 0},
+	{goes, learnerGoes, [2]int{1, 1}, 1, 0},
+	{goes, apart, [2]int{1, 1}, 1, 0},
+	{goes, nowhere, [2]int{1, 1}, 1, 0},
+	{teacherGoes, teacherGoes, [2]int{1, 0}, 0.5, 0},
+	{teacherGoes, goes, [2]int{1, 0}, 0.5, stopping},
+	{learnerGoes, learnerGoes, [2]int{0, 1}, 0.5, 0},
+	{learnerGoes, goes, [2]int{0, 1}, 0.5, stopping},
+	{apart, apart, [2]int{1, 1}, 1, 0},
+	{apart, goes, [2]int{1, 1}, 1, inTime},
+	{nowhere, goes, [2]int{0, 0}, 0, elsewhere},
+	{nowhere, nowhere, [2]int{1, 0}, 0.5, 0},
+	{nowhere, nowhere, [2]int{0, 1}, 0.5, 0},
+}
 
-// best finds the longest common stretch from one pair of instants to another: the
-// path on which likeness outweighs unlikeness most. It may begin and end
-// anywhere, so seconds before and after that only one movement has do not matter.
-func (d *distances) best(from, to [2]int) path {
-	n, m := to[0]-from[0], to[1]-from[1]
-	if n < 1 || m < 1 {
-		return path{}
-	}
-	// The gain up to every pair for each last step, and which step and last step
-	// before it lead there: 0 is the beginning.
-	var gain [ways][]float32
-	var way [ways][]int8
-	for w := range ways {
-		gain[w], way[w] = make([]float32, n*m), make([]int8, n*m)
-	}
-	const never = -1e9
-	end := 0
+// chain finds what is common: the paths, in the order of time, on which likeness
+// outweighs unlikeness most, if both do the same on them. They may begin and end
+// anywhere, so seconds that only one movement has do not matter. If they go on
+// throughout, neither leaves out more than a moment at the beginning and the end.
+func (d *distances) chain(throughout bool) []path {
+	// Row and column 0 are before the first instant. The gain up to a pair is only
+	// asked for up to two rows later, the hop that led there until the end.
+	n, m := d.n+1, d.m+1
+	const rows, never, moment = 3, -1e9, int(partly / step)
+	gain, hop := make([]float32, rows*m*ways), make([]int8, n*m*ways) // hops count from 1
 	for i := range n {
-		row := d.of[(from[0]+i)*d.m+from[1]:]
+		var before [len(hops)]int
+		for k, h := range hops {
+			before[k] = ((i+rows-h.by[0])%rows*m-h.by[1])*ways + h.did
+		}
 		for j := range m {
-			at := i*m + j
-			here := float32(max(alike-float64(row[j]), -alike))
-			both := here
-			if d.still[0][from[0]+i] != d.still[1][from[1]+j] {
-				both -= detour // to move a little is not like standing still
-			}
-			gain[goes][at] = max(both, 0)
-			for k, move := range moves {
-				if i < move[0] || j < move[1] {
-					continue
-				}
-				price := both*float32(move[0]+move[1])/2 - float32(k&1|k>>1)*detour
-				for w := range ways {
-					if total := gain[w][at-move[0]*m-move[1]] + price; total > gain[goes][at] {
-						gain[goes][at], way[goes][at] = total, int8(1+k*ways+w)
-					}
-				}
-			}
-			for w := teacherGoes; w <= learnerGoes; w++ {
-				gain[w][at] = never
-				before := at - m
-				if w == learnerGoes {
-					before = at - 1
-				}
-				if w == teacherGoes && i == 0 || w == learnerGoes && j == 0 {
-					continue
+			var worth [ways]float32
+			if i > 0 && j > 0 {
+				here := float32(max(alike-float64(d.of[(i-1)*d.m+j-1]), -alike))
+				mine, theirs := d.still[0][i-1], d.still[1][j-1]
+				worth[goes] = here
+				if mine != theirs {
+					worth[goes] -= detour // to move a little is not like standing still
 				}
 				// Whoever passes a rest while the other one waits does nothing that the
 				// other one could be like or unlike. Only to begin a wait has its price, or
 				// a path would skip rests wherever that makes it a little more alike.
-				price := here/2 - detour
-				if w == teacherGoes && d.still[0][from[0]+i] || w == learnerGoes && d.still[1][from[1]+j] {
-					price = 0
+				if !mine {
+					worth[teacherGoes] = here - 2*detour
 				}
-				for last := range ways {
-					total := gain[last][before] + price
-					if last != w {
-						total -= stopping
-					}
-					if total > gain[w][at] {
-						gain[w][at], way[w][at] = total, int8(1+last)
-					}
+				if !theirs {
+					worth[learnerGoes] = here - 2*detour
 				}
 			}
-			if gain[goes][at] > gain[goes][end] {
-				end = at
+			now, led := gain[(i%rows*m+j)*ways:][:ways], hop[(i*m+j)*ways:][:ways]
+			for w := range now {
+				now[w] = never
+			}
+			if i == 0 || j == 0 {
+				if !throughout || max(i, j) <= moment {
+					now[nowhere] = 0
+				}
+				continue
+			}
+			for k := range hops {
+				h := &hops[k]
+				if i < h.by[0] || j < h.by[1] {
+					continue
+				}
+				if total := gain[before[k]+j*ways] - h.price + worth[h.does]*h.long; total > now[h.does] {
+					now[h.does], led[h.does] = total, int8(k+1)
+				}
+			}
+			if throughout && max(i, j) > moment && max(n-i, m-j) > moment {
+				now[nowhere] = never
 			}
 		}
 	}
-	out := path{gain: float64(gain[goes][end])}
-	for at, w := end, goes; ; {
-		pair := [2]int{from[0] + at/m, from[1] + at%m}
-		out.pairs = append(out.pairs, pair)
-		out.mean += float64(d.of[pair[0]*d.m+pair[1]])
-		step := int(way[w][at]) - 1
-		if step < 0 {
-			break
+	var out []path
+	for i, j, w := n-1, m-1, nowhere; hop[(i*m+j)*ways+w] > 0; {
+		h := &hops[hop[(i*m+j)*ways+w]-1]
+		if w == nowhere && h.did == goes {
+			out = append(out, path{})
 		}
-		switch w {
-		case goes:
-			at -= moves[step/ways][0]*m + moves[step/ways][1]
-		case teacherGoes:
-			at -= m
-		case learnerGoes:
-			at--
+		if w != nowhere {
+			p, off := &out[len(out)-1], min(float64(d.of[(i-1)*d.m+j-1]), alike)
+			p.pairs, p.mean = append(p.pairs, [2]int{i - 1, j - 1}), p.mean+off
+			if mine, theirs := d.still[0][i-1], d.still[1][j-1]; !(mine && theirs || mine && h.by[1] == 0 || theirs && h.by[0] == 0) {
+				p.gain += (alike - off) * float64(h.long)
+				if h.by[0] != h.by[1] {
+					p.gain -= detour
+				}
+			}
+			if h.did == nowhere {
+				p.mean /= float64(len(p.pairs))
+				slices.Reverse(p.pairs)
+			}
 		}
-		w = step % ways
+		i, j, w = i-h.by[0], j-h.by[1], h.did
 	}
-	slices.Reverse(out.pairs)
-	out.mean /= float64(len(out.pairs))
-	return out
-}
-
-// again looks for more that is common before and after a stretch that was found:
-// somebody who did something else in between comes back to the same movement.
-func (d *distances) again(found path, from, to [2]int, deeper int) []path {
-	out := []path{found}
-	if deeper == 0 {
-		return out
-	}
-	first, last := found.first(), found.last()
-	if p := d.best(from, first); p.enough() {
-		out = append(d.again(p, from, first, deeper-1), out...)
-	}
-	last[0], last[1] = last[0]+1, last[1]+1
-	if p := d.best(last, to); p.enough() {
-		out = append(out, d.again(p, last, to, deeper-1)...)
-	}
-	return out
-}
-
-const (
-	returns = 1.5  // seconds that have to be alike again to say that both came back
-	surely  = 0.10 // metres between matched poses there, at most
-	folds   = 3    // how often a rest is looked through again
-)
-
-func (p path) enough() bool {
-	if len(p.pairs) == 0 || p.mean > surely {
-		return false
-	}
-	first, last := p.first(), p.last()
-	return float64(min(last[0]-first[0], last[1]-first[1]))*step >= returns
+	slices.Reverse(out)
+	return slices.DeleteFunc(out, func(p path) bool { return p.mean > sameKind })
 }
 
 // align lays the movements side by side for a learner who takes tempo seconds for
@@ -278,41 +273,39 @@ func align(a, b *person, tempo float64) alignment {
 	for i := range d.m {
 		d.still[1] = append(d.still[1], b.still(float64(i)*out.steps[1]))
 	}
-	out.near, out.path = d, d.best([2]int{}, [2]int{d.n, d.m})
-	out.paths = d.again(out.path, [2]int{}, [2]int{d.n, d.m}, folds)
-	for i := 1; i < len(out.pairs); i++ {
-		if out.idle(i, d.still) {
-			continue
-		}
-		pair, before := out.pairs[i], out.pairs[i-1]
-		mine, theirs := pair[0]-before[0], pair[1]-before[1]
-		out.moving += max(alike-float64(d.of[pair[0]*d.m+pair[1]]), -alike) * float64(mine+theirs) / 2
-		if mine != theirs {
-			out.moving -= detour
-		}
+	out.near, out.paths = d, d.chain(false)
+	for _, p := range out.paths {
+		out.gain += p.gain
 	}
 	return out
 }
 
-// steps both movements have, at most.
-func (a alignment) shorter(p, q *person) float64 {
-	return min(p.seconds()/a.steps[0], q.seconds()/a.steps[1])
+// common is how many steps all paths have in both movements, and how far the
+// bodies are apart on them.
+func (a alignment) common() (steps, mean float64) {
+	for _, p := range a.paths {
+		steps, mean = steps+p.steps(), mean+p.mean*p.steps()
+	}
+	return steps, mean / max(steps, 1)
 }
 
-// common is how many steps the main stretch has in both movements.
-func (a alignment) common() float64 {
-	first, last := a.first(), a.last()
-	return float64(min(last[0]-first[0], last[1]-first[1]))
+// likeness is by how much likeness outweighs unlikeness, rests as well.
+func (a alignment) likeness() float64 {
+	steps, mean := a.common()
+	return steps * (alike - mean)
 }
 
-// comparable tells whether enough of the movements is alike.
+// comparable tells whether enough of what was seen of either is alike.
 func (a alignment) comparable(p, q *person) bool {
-	return a.mean < sameKind && a.common()*step >= max(shortest*0.8, commonPart*a.shorter(p, q)*step)
+	steps, _ := a.common()
+	return steps >= max(shortest*0.8/step, commonPart*min(p.shown/a.steps[0], q.shown/a.steps[1]))
 }
 
 const (
 	sameKind    = 0.14 // metres between matched poses on average
-	commonPart  = 0.33 // of the shorter movement
+	surely      = 0.10 // and in movements that fit well as they are
+	commonPart  = 0.6  // of the shorter movement; less is often alike in two different dances
+	nearly      = 1.05 // times as far apart is no reason to say that somebody left something out
 	mirrorGain  = 1.25 // how much more alike the mirror image has to be
 	longestTime = 4.0  // times as long as the other one that either may take
 	shortest    = 1.0  // seconds
@@ -326,11 +319,11 @@ const (
 // long is not twice as fast.
 func atBestTempo(a, b *person) alignment {
 	out := align(a, b, 1)
-	if out.mean < surely && out.common() >= whole*max(a.seconds(), b.seconds())/step {
+	if steps, mean := out.common(); mean < surely && steps >= whole*max(a.seconds(), b.seconds())/step {
 		return out
 	}
 	try := func(tempo float64) {
-		if other := align(a, b, tempo); other.moving > out.moving {
+		if other := align(a, b, tempo); other.gain > out.gain {
 			out = other
 		}
 	}
@@ -339,24 +332,43 @@ func atBestTempo(a, b *person) alignment {
 	}
 	// Whoever does everything evenly slower, rests as well, is just as much slower
 	// from the beginning to the end.
-	first, last := out.first(), out.last()
+	if len(out.paths) == 0 {
+		return out
+	}
+	first, last := out.paths[0].first(), out.paths[len(out.paths)-1].last()
 	try(min(max(float64(last[1]-first[1])*out.steps[1]/max(float64(last[0]-first[0])*out.steps[0], step), 1/longestTime), longestTime))
 	return out
 }
 
+// settled lets nobody leave anything out if both are nearly as alike then. Steps
+// repeat, and people have a style of their own, so somebody who does everything may
+// look a little more like one who leaves out a step and does the rest too early.
+func (a alignment) settled() alignment {
+	all := a
+	all.paths = a.near.chain(true)
+	_, free := a.common()
+	if _, mean := all.common(); len(all.paths) > 0 && mean <= nearly*free {
+		return all
+	}
+	return a
+}
+
 // pathOf lays the movements side by side if that can be done.
 func pathOf(a, b *person) (alignment, error) {
-	rough := atBestTempo(a, b)
-	if rough.comparable(a, b) {
-		if other := align(a, b.opposite(), rough.tempo); other.gain <= mirrorGain*rough.gain || !other.comparable(a, b) {
-			return rough, nil
-		}
-		return rough, problem("mirrored")
+	rough, other := atBestTempo(a, b), alignment{}
+	fits := rough.comparable(a, b)
+	if fits {
+		other = align(a, b.opposite(), rough.tempo)
+	} else {
+		other = atBestTempo(a, b.opposite())
 	}
-	if other := atBestTempo(a, b.opposite()); other.gain > mirrorGain*rough.gain && other.comparable(a, b) {
+	switch {
+	case other.likeness() > mirrorGain*rough.likeness() && other.comparable(a, b):
 		return rough, problem("mirrored")
+	case !fits:
+		return rough, problem("other_movement")
 	}
-	return rough, problem("other_movement")
+	return rough.settled(), nil
 }
 
 // stretches cuts the paths where one of the two waits. Between the cuts both move.

@@ -45,14 +45,6 @@ func quietly(part []pose) bool {
 	return true
 }
 
-// idle tells whether the way of a path to pair i says nothing about the tempo:
-// both stand still, or the one who goes on alone does.
-func (p path) idle(i int, still [2][]bool) bool {
-	before, pair := p.pairs[i-1], p.pairs[i]
-	mine, theirs := still[0][pair[0]], still[1][pair[1]]
-	return mine && theirs || mine && pair[1] == before[1] || theirs && pair[0] == before[0]
-}
-
 // gathered brings together what one of the two rests longer than the other, as
 // one wait in the middle of the rest: the shorter rest belongs to the beginning
 // and to the end of the longer one. The path itself has no reason to choose.
@@ -87,7 +79,7 @@ type elapsed struct{ mine, theirs, loose float64 }
 // wind sets two clocks for every instant. Neither counts a gap, and the second
 // one counts only while somebody moves: not while both rest.
 func wind(found []match) {
-	paused := false
+	paused := found[0].rest
 	for i := 1; i < len(found); i++ {
 		p, q := &found[i-1], &found[i]
 		q.all, q.moving = p.all, p.moving

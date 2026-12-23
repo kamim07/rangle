@@ -161,30 +161,47 @@ func pace(found []match, known []bool, half int, usual, timing float64) judged {
 	return out
 }
 
-// usualPace is the pace that the learner keeps for most of the time, in seconds
+// usualPace is the pace at which the learner moves for most of the time, in seconds
 // for one of the teacher, and by how many percent of the tempo it can be off.
 // Without such a pace, or when it cannot be told from the teacher's, it is 1.
 //
-// Whoever does everything slowly also rests for longer, so the rests count at
-// first. But if the movement alone goes at another pace, then only it counts: to
-// hold a pose for longer is no pace.
+// To hold a pose for longer is no pace, so only the movement counts. If there is
+// too little of it, the rests count as well as long as the movement agrees, and
+// then the pace is known no better than that. And if the parts that go at another
+// pace than the usual one last longer than those that go at another one than the
+// teacher's, then a part was taken for the whole.
 func usualPace(found []match, dt float64) (pace, limit float64) {
-	moving := passed((*match).movingTime, &found[0], &found[len(found)-1])
-	pace, limit = commonest(found, dt, (*match).allTime)
-	if off := moving.theirs/max(moving.mine*pace, dt) - 1; math.Abs(off) < even {
-		return pace, limit
+	if pace, limit = commonest(found, dt, (*match).movingTime); limit == 0 {
+		pace, limit = commonest(found, dt, (*match).allTime)
+		limit = max(limit, 100*even/pace)
+		moving := passed((*match).movingTime, &found[0], &found[len(found)-1])
+		if math.Abs(moving.theirs/max(moving.mine*pace, dt)-1) > even || 100*math.Abs(1/pace-1) < limit {
+			return 1, 0
+		}
 	}
-	return commonest(found, dt, (*match).movingTime)
+	others := func(usual float64) (seconds float64) {
+		for _, e := range tempo(found, dt, usual) {
+			seconds += found[e.to].at - found[e.from].at
+		}
+		return seconds
+	}
+	if pace != 1 && others(1) < others(pace) {
+		return 1, 0
+	}
+	return pace, limit
 }
 
-// commonest is the commonest pace by one of the clocks.
+// commonest is the commonest pace by one of the clocks. The limit is 0 if it
+// cannot tell any.
 func commonest(found []match, dt float64, clockOf func(*match) elapsed) (pace, limit float64) {
 	total := passed(clockOf, &found[0], &found[len(found)-1])
 	// Windows for whoever is faster.
 	faster := max(total.mine/max(total.theirs, dt), 1)
 	var each, limits []float64
-	for _, seconds := range paces { // a slow movement tells its pace only over longer ones
-		long := max(min(seconds*faster, total.mine/2), 2*dt)
+	// A slow movement tells its pace only over longer ones, and one with many rests
+	// only roughly. Most of three parts are more than the one that may be slower.
+	for k := range 2 * len(paces) {
+		long, roughly := max(min(paces[k%len(paces)]*faster, total.mine/3), 2*dt), even*float64(1+k/len(paces))
 		each, limits = each[:0], limits[:0]
 		windows, from := 0, 0
 		for i := 1; i < len(found); i++ {
@@ -205,7 +222,7 @@ func commonest(found []match, dt float64, clockOf func(*match) elapsed) (pace, l
 				continue
 			}
 			windows++
-			if off := timing * growth(found) * part.loose / max(part.theirs, 1e-3); off < even {
+			if off := timing * growth(found) * part.loose / max(part.theirs, 1e-3); off < roughly {
 				each, limits = append(each, part.theirs/part.mine), append(limits, off)
 			}
 		}
@@ -234,10 +251,10 @@ func commonest(found []match, dt float64, clockOf func(*match) elapsed) (pace, l
 			share++
 		}
 	}
-	limit = max(100*median(limits)/pace, leastTempo)
 	// A pace that is kept all along also gives the whole time. If it does not, then
-	// it is that of a part.
+	// it is that of a part, and it is known no better than it does.
 	whole := total.theirs / max(total.mine*pace, dt)
+	limit = max(100*median(limits)/pace, 100*math.Abs(whole-1)/pace, leastTempo)
 	if float64(share) < mostly*float64(len(each)) || math.Abs(whole-1) > even || 100*math.Abs(1/pace-1) < limit {
 		pace = 1
 	}
