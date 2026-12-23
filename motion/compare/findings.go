@@ -10,7 +10,8 @@ import (
 type event struct {
 	s        *series
 	from, to int // matched instants
-	peak     int
+	peak     int // the middle of the clearest window
+	half     int // and its reach
 	size     vec
 	limit    float64
 	ratio    float64
@@ -45,7 +46,7 @@ func (s *series) pick(reach int, halves []int, judge func(known []bool) []judged
 	known := slices.Clone(s.known)
 	var out []event
 	for range known {
-		best, half := event{s: s, ratio: 1}, 0
+		best := event{s: s, ratio: 1}
 		var view *judged
 		views := judge(known)
 		for w := range views {
@@ -53,7 +54,7 @@ func (s *series) pick(reach int, halves []int, judge func(known []bool) []judged
 				// A window may bridge a gap, but its middle has to be there: that is
 				// the moment a page goes to.
 				if known[i] && r > best.ratio {
-					best.peak, best.ratio, view, half = i, r, &views[w], halves[w]
+					best.peak, best.ratio, view, best.half = i, r, &views[w], halves[w]
 				}
 			}
 		}
@@ -69,7 +70,7 @@ func (s *series) pick(reach int, halves []int, judge func(known []bool) []judged
 		for best.to < len(known)-1 && view.size[best.to+1].dot(best.size) > size {
 			best.to++
 		}
-		for i := max(min(best.from, best.peak-half), 0); i <= min(max(best.to, best.peak+half), len(known)-1); i++ {
+		for i := max(min(best.from, best.peak-best.half), 0); i <= min(max(best.to, best.peak+best.half), len(known)-1); i++ {
 			known[i] = false
 		}
 		out = join(out, best, reach)
@@ -95,6 +96,15 @@ func tempo(found []match, dt, usual float64) []event {
 	for i := range found {
 		s.known[i] = !found[i].fresh // a window must not reach across a gap
 	}
+	// Where a gap begins and ends is only known roughly, unless both rest there.
+	// Next to it, that would look like another tempo.
+	for i := 1; i < len(found); i++ {
+		if reach := int(blurred / dt); found[i].fresh && !(found[i].rest && found[i-1].rest) {
+			for k := max(i-reach, 0); k < min(i+reach, len(found)); k++ {
+				s.known[k] = false
+			}
+		}
+	}
 	halves := make([]int, len(paces))
 	for w, seconds := range paces {
 		halves[w] = halfOf(seconds*max(1/usual, 1), dt) // of whoever is faster
@@ -108,8 +118,12 @@ func tempo(found []match, dt, usual float64) []event {
 		return views
 	})
 	for i := range out {
-		p, q := &found[out[i].from], &found[out[i].to]
-		out[i].size[0] = 100 * ((q.at-p.at)*usual/max(q.time-p.time, dt*usual) - 1)
+		e := &out[i]
+		if e.to-e.from < e.half { // one window alone showed it, so that is the part
+			e.from, e.to = max(e.peak-e.half, 0), min(e.peak+e.half, len(found)-1)
+		}
+		part := passed((*match).movingTime, &found[e.from], &found[e.to])
+		e.size[0] = 100 * (part.mine*usual/max(part.theirs, dt*usual) - 1)
 	}
 	out = slices.DeleteFunc(out, func(e event) bool { return math.Abs(e.size[0]) < e.limit })
 	slices.SortFunc(out, func(a, b event) int { return a.from - b.from })
@@ -130,10 +144,14 @@ func pace(found []match, known []bool, half int, usual, timing float64) judged {
 		}
 		mid := i - half
 		p, q := &found[i-2*half], &found[i]
-		passed := (q.at - p.at) * usual // seconds the learner should have taken
-		took := max(q.time-p.time, passed/steep)
-		out.size[mid] = vec{100 * (passed/took - 1)}
-		out.limit[mid] = max(100*timing*math.Sqrt(p.doubt+q.doubt)*passed/(took*took), leastTempo)
+		part := passed((*match).movingTime, p, q)
+		if 2*part.mine < q.at-p.at {
+			continue // they hardly moved, and a rest has no tempo
+		}
+		wanted := part.mine * usual // seconds the learner should have taken
+		took := max(part.theirs, wanted/steep)
+		out.size[mid] = vec{100 * (wanted/took - 1)}
+		out.limit[mid] = max(100*timing*part.loose*wanted/(took*took), leastTempo)
 		out.ratio[mid] = math.Abs(out.size[mid][0]) / out.limit[mid]
 	}
 	return out
@@ -142,22 +160,52 @@ func pace(found []match, known []bool, half int, usual, timing float64) judged {
 // usualPace is the pace that the learner keeps for most of the time, in seconds
 // for one of the teacher, and by how many percent of the tempo it can be off.
 // Without such a pace, or when it cannot be told from the teacher's, it is 1.
+//
+// Whoever does everything slowly also rests for longer, so the rests count at
+// first. But if the movement alone goes at another pace, then only it counts: to
+// hold a pose for longer is no pace.
 func usualPace(found []match, dt float64) (pace, limit float64) {
-	last := len(found) - 1
+	moving := passed((*match).movingTime, &found[0], &found[len(found)-1])
+	pace, limit = commonest(found, dt, (*match).allTime)
+	if off := moving.theirs/max(moving.mine*pace, dt) - 1; math.Abs(off) < even {
+		return pace, limit
+	}
+	return commonest(found, dt, (*match).movingTime)
+}
+
+// commonest is the commonest pace by one of the clocks.
+func commonest(found []match, dt float64, clockOf func(*match) elapsed) (pace, limit float64) {
+	total := passed(clockOf, &found[0], &found[len(found)-1])
 	// Windows for whoever is faster.
-	faster := max((found[last].at-found[0].at)/max(found[last].time-found[0].time, dt), 1)
+	faster := max(total.mine/max(total.theirs, dt), 1)
 	var each, limits []float64
 	for _, seconds := range paces { // a slow movement tells its pace only over longer ones
-		reach := min(halfOf(seconds*faster, dt), last/4)
+		long := max(min(seconds*faster, total.mine/2), 2*dt)
 		each, limits = each[:0], limits[:0]
-		for i := 2 * reach; i <= last; i++ {
-			p, q := &found[i-2*reach], &found[i]
-			passed, took := q.at-p.at, q.time-p.time
-			if off := timing * growth(found) * math.Sqrt(p.doubt+q.doubt) / max(took, 1e-3); off < even {
-				each, limits = append(each, took/passed), append(limits, off)
+		windows, from := 0, 0
+		for i := 1; i < len(found); i++ {
+			if found[i].rest {
+				continue
+			}
+			for now := clockOf(&found[i]).mine; now-clockOf(&found[from+1]).mine >= long-dt/2; {
+				from++
+			}
+			// At which moment of a rest somebody is cannot be told, so a window begins
+			// and ends while they move.
+			first := from
+			for first > 0 && found[first].rest {
+				first--
+			}
+			part := passed(clockOf, &found[first], &found[i])
+			if part.mine < long-dt/2 || found[first].rest {
+				continue
+			}
+			windows++
+			if off := timing * growth(found) * part.loose / max(part.theirs, 1e-3); off < even {
+				each, limits = append(each, part.theirs/part.mine), append(limits, off)
 			}
 		}
-		if 2*len(each) > last-2*reach {
+		if 2*len(each) > windows {
 			break
 		}
 		each = each[:0]
@@ -195,6 +243,7 @@ func halfOf(seconds, dt float64) int { return max(int(math.Round(seconds/dt))/2,
 const (
 	timing     = 2.0 // how many times the expected error of an instant it may be off
 	leastTempo = 5.0 // percent
+	blurred    = 1.0 // seconds beside a gap in which no tempo is told
 	even       = 0.1 // by which share the pace may be another one and still count for it
 	mostly     = 0.6 // of the moments that tell a pace have to, to call it the usual one
 )

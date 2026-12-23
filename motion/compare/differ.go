@@ -74,10 +74,11 @@ func differences(found []match) []series {
 	dt := found[1].at - found[0].at
 	floor, level := floorGaps(found, dt)
 	heading := headings(found, dt)
-	// Where a wait begins and ends is only known to a step.
+	// Where a wait begins and ends is only known to a step. Within a rest of both
+	// that does not matter: a pose that is held can be compared at any moment.
 	settled := slices.Repeat([]bool{true}, n)
 	for i := 1; i < n; i++ {
-		if found[i].fresh {
+		if found[i].fresh && !(found[i].rest && found[i-1].rest) {
 			reach := int(math.Round(2 * step / dt))
 			for k := max(i-reach, 0); k < min(i+reach, n); k++ {
 				settled[k] = false

@@ -39,6 +39,7 @@ type person struct {
 	rate  float64
 	poses []pose
 	error float64 // claimed, metres
+	rests []bool  // whether they stand still, for every step
 }
 
 func newPerson(m *motion.Motion) *person {
@@ -57,6 +58,7 @@ func newPerson(m *motion.Motion) *person {
 			}
 		}
 	}
+	p.rests = stillness(p.sampled(step))
 	return p
 }
 
