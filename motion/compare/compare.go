@@ -92,7 +92,8 @@ type Pace struct {
 
 // Tempo is a part in which the learner is faster (positive) or slower, compared
 // with Pace if there is one, or a rest that one of the two holds for longer.
-// Whoever waits stands still: every joint and the hips stay where they are. An arm
+// Whoever waits stands still in the pose the movement stopped in, or goes to stand
+// at ease, with the arms hanging or the hands on the hips, and back again. An arm
 // and a leg were seen meanwhile, at least.
 type Tempo struct {
 	Teacher [2]int `json:"teacher"`

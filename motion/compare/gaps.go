@@ -14,6 +14,7 @@ const (
 	movingIn = 0.2  // seconds that it stays away at least; a detector errs for shorter
 	partly   = 0.6  // seconds that something of one's own has to last to be told
 	unsaid   = 0.3  // seconds of a gap that need no word
+	upright  = 1.0  // metres from both ankles up to the shoulders, at least, in somebody who stands at ease; 1.24 if quite straight, 0.84 in a deep squat
 )
 
 // deed is what somebody does while the other one was not matched.
@@ -21,6 +22,7 @@ type deed int
 
 const (
 	nothing   deed = iota // waits, or the time is too short to matter
+	eases                 // waits as well, but at ease and not in the pose the movement stopped in
 	something             // of their own
 	unclear               // hardly seen, too short to tell, or too much for a wait and too little for something
 )
@@ -100,8 +102,50 @@ func (s scene) does() (done deed, gone, seen places) {
 		return nothing, gone, seen
 	case stays || gone == places{} || s.lasts() < partly: // unseen arms may have waved
 		return unclear, gone, seen
+	case !gone[motion.Joints] && s.relaxes(&start):
+		return eases, gone, seen
 	}
 	return something, gone, seen
+}
+
+// relaxes tells whether somebody goes from another pose to standing at ease and
+// back again, and stands for at least half of a scene. At an end of the recording
+// they stand to its very end.
+func (s scene) relaxes(start *pose) bool {
+	middle := (s.from + s.to) / 2
+	ease := s.when(middle)
+	if !ease.atEase() || ease.off(start) < staying {
+		return false
+	}
+	until := func(t, by float64) float64 {
+		for next := t + by; s.from <= next && next <= s.to; next += by {
+			if now := s.when(next); now.off(&ease) >= staying {
+				break
+			}
+			t = next
+		}
+		return t
+	}
+	from, to := until(middle, -step), until(middle, step)
+	return 2*(to-from) >= s.lasts() && (s.from > 0 || from < step) && (s.to < s.seconds() || to > s.to-step)
+}
+
+// off is how far the joints of two poses are apart on average, as seen from the hips.
+func (p *pose) off(q *pose) float64 {
+	o := lay(p, q)
+	return math.Sqrt(float64(max(o.square-2*o.cos, 0) / max(o.weight, guess)))
+}
+
+// atEase tells whether somebody stands on both legs with the arms hanging or the
+// hands on the hips.
+func (p *pose) atEase() bool {
+	for side := range 2 {
+		shoulder, elbow, wrist, ankle := motion.LeftShoulder+side, motion.LeftElbow+side, motion.LeftWrist+side, motion.LeftAnkle+side
+		if min(p.state[shoulder], p.state[elbow], p.state[wrist], p.state[ankle]) == motion.Missing || p.at[wrist][2] > p.at[elbow][2] || p.at[shoulder][2]-p.at[ankle][2] < upright {
+			return false
+		}
+	}
+	return true
 }
 
 // deeds are what the teacher and the learner do in a gap. That one of them alone
@@ -142,8 +186,9 @@ func (r *Result) gaps(found []match, a, b *person, pace float64) bool {
 	}
 	first, last, ends := &found[0], &found[len(found)-1], [2]int{len(a.poses) - 1, len(b.poses) - 1}
 
+	// At an end nobody is told to wait, so going to stand at ease has to be noted.
 	mine, theirs := deeds(scene{a, 0, first.at, first.at}, scene{b, 0, first.time, first.time})
-	everything = everything && explained(mine, theirs, first.at, first.time)
+	everything = everything && explained(mine, theirs, first.at, first.time) && max(mine, theirs) != eases
 	at, to := [2]int{first.frame, first.learner(b.rate)}, [2]int{first.frame, first.learner(b.rate)}
 	if mine == something {
 		at[0] = 0
@@ -163,7 +208,7 @@ func (r *Result) gaps(found []match, a, b *person, pace float64) bool {
 		mine, theirs = deeds(scene{a, p.at, q.at, p.at}, scene{b, p.time, q.time, p.time})
 		everything = everything && explained(mine, theirs, q.at-p.at, q.time-p.time)
 		at, to = [2]int{p.frame, p.learner(b.rate)}, [2]int{q.frame, q.learner(b.rate)}
-		if mine == nothing && theirs == nothing && !r.wait(found, i, a, b, pace) {
+		if max(mine, theirs) <= eases && !r.wait(found, i, a, b, pace) {
 			everything = false
 		}
 		r.tell(mine, theirs, at, to, walk, p.turn)
@@ -171,7 +216,7 @@ func (r *Result) gaps(found []match, a, b *person, pace float64) bool {
 	}
 
 	mine, theirs = deeds(scene{a, last.at, a.seconds(), last.at}, scene{b, last.time, b.seconds(), last.time})
-	everything = everything && explained(mine, theirs, a.seconds()-last.at, b.seconds()-last.time)
+	everything = everything && explained(mine, theirs, a.seconds()-last.at, b.seconds()-last.time) && max(mine, theirs) != eases
 	at = [2]int{last.frame, last.learner(b.rate)}
 	to = at
 	if mine == something {
@@ -231,7 +276,7 @@ func (r *Result) wait(found []match, gap int, a, b *person, pace float64) bool {
 	}
 	mine, _, _ := scene{a, p.at, q.at, p.at}.does()
 	theirs, _, _ := scene{b, p.time, q.time, p.time}.does()
-	if mine != nothing || theirs != nothing {
+	if max(mine, theirs) > eases {
 		return false
 	}
 	r.Tempo = append(r.Tempo, Tempo{Teacher: [2]int{p.frame, q.frame}, Learner: [2]int{p.learner(b.rate), q.learner(b.rate)}, Wait: int(math.Round(longer * 1000))})

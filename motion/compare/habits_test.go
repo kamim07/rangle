@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"math"
 	"slices"
 	"testing"
 
@@ -93,6 +94,49 @@ func TestToWatchAPartChangesNothingElse(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestWhoeverStopsToThinkWaits(t *testing.T) {
+	// The learner leaves the dance for a pose, stays in it and goes on where the
+	// dance was left. To stand there with the arms down or the hands on the hips is
+	// a wait. To hold the arms up, a leg, or the body bent is a movement of its own.
+	hips := squat(0)
+	hips.aside, hips.elbow = [2]float64{40, 40}, [2]float64{-35, -35}
+	up, leg, bent := squat(0), squat(0), squat(0)
+	up.aside = [2]float64{150, 150}
+	leg.hip[0], leg.knee[0] = 80, 80
+	bent.lean, bent.ahead = 100, [2]float64{10, 10}
+	told := map[bool]int{}
+	grooves(func(seed uint64, dance func(float64) figure) {
+		teacher := taken(30, 9, seed+1, dance)
+		for _, until := range []float64{3, 5} {
+			for name, pose := range map[string]figure{"arms down": squat(0), "hands on the hips": hips, "arms up": up, "a leg up": leg, "bent forward": bent} {
+				const stays = 1.6
+				rests, extra := pose == squat(0) || pose == hips, stays+2*turning
+				r := compared(t, teacher, taken(30, 9+extra, seed+50, resumed(dance, until, pose, stays, until)))
+				if len(r.Findings) > 0 || r.Pace != nil || slices.Contains(r.Notes, "nothing_larger") ||
+					slices.ContainsFunc(r.Tempo, func(p Tempo) bool { return !rests || math.Abs(float64(p.Wait)/1000-extra) > 0.4 }) ||
+					slices.ContainsFunc(r.Only, func(o Only) bool { return rests || o.Teacher[1] > o.Teacher[0] }) {
+					t.Errorf("dance %d, %s after %.0f s: findings %+v, pace %+v, tempo %+v, only %v, notes %v", seed, name, until, r.Findings, r.Pace, r.Tempo, r.Only, r.Notes)
+				}
+				if len(r.Tempo)+len(r.Only) > 0 {
+					told[rests]++
+				} else {
+					t.Log("noted only:", seed, name, until, r.Notes)
+				}
+			}
+		}
+	})
+	if told[true] < 15 || told[false] < 22 {
+		t.Errorf("%d of 16 waits and %d of 24 movements were told", told[true], told[false])
+	}
+	// Whoever stands there already does not get there by waving, however long they
+	// stand afterwards.
+	plain := squats(4)
+	r := compared(t, taken(30, 9, 1, plain), taken(30, 12.5, 2, inserted(plain, 4.5, 3.5, func(t float64) figure { return salute(squat(0), t, 0.2, 1.4) })))
+	if len(r.Only) != 1 || len(r.Tempo) > 0 {
+		t.Errorf("a wave and then standing: only %v, tempo %+v, notes %v", r.Only, r.Tempo, r.Notes)
+	}
 }
 
 func TestUnseenArmsDoNotStandStill(t *testing.T) {
