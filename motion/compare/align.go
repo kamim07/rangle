@@ -180,12 +180,13 @@ var hops = [...]struct {
 
 // chain finds what is common: the paths, in the order of time, on which likeness
 // outweighs unlikeness most, if both do the same on them. They may begin and end
-// anywhere, so seconds that only one movement has do not matter.
-func (d *distances) chain() []path {
+// anywhere, so seconds that only one movement has do not matter. If they go on
+// throughout, neither leaves out more than a moment at the beginning and the end.
+func (d *distances) chain(throughout bool) []path {
 	// Row and column 0 are before the first instant. The gain up to a pair is only
 	// asked for up to two rows later, the hop that led there until the end.
 	n, m := d.n+1, d.m+1
-	const rows, never = 3, -1e9
+	const rows, never, moment = 3, -1e9, int(partly / step)
 	gain, hop := make([]float32, rows*m*ways), make([]int8, n*m*ways) // hops count from 1
 	for i := range n {
 		var before [len(hops)]int
@@ -216,7 +217,9 @@ func (d *distances) chain() []path {
 				now[w] = never
 			}
 			if i == 0 || j == 0 {
-				now[nowhere] = 0
+				if !throughout || max(i, j) <= moment {
+					now[nowhere] = 0
+				}
 				continue
 			}
 			for k := range hops {
@@ -227,6 +230,9 @@ func (d *distances) chain() []path {
 				if total := gain[before[k]+j*ways] - h.price + worth[h.does]*h.long; total > now[h.does] {
 					now[h.does], led[h.does] = total, int8(k+1)
 				}
+			}
+			if throughout && max(i, j) > moment && max(n-i, m-j) > moment {
+				now[nowhere] = never
 			}
 		}
 	}
@@ -267,7 +273,7 @@ func align(a, b *person, tempo float64) alignment {
 	for i := range d.m {
 		d.still[1] = append(d.still[1], b.still(float64(i)*out.steps[1]))
 	}
-	out.near, out.paths = d, d.chain()
+	out.near, out.paths = d, d.chain(false)
 	for _, p := range out.paths {
 		out.gain += p.gain
 	}
@@ -289,16 +295,17 @@ func (a alignment) likeness() float64 {
 	return steps * (alike - mean)
 }
 
-// comparable tells whether enough of the movements is alike.
+// comparable tells whether enough of what was seen of either is alike.
 func (a alignment) comparable(p, q *person) bool {
 	steps, _ := a.common()
-	return steps >= max(shortest*0.8/step, commonPart*min(p.seconds()/a.steps[0], q.seconds()/a.steps[1]))
+	return steps >= max(shortest*0.8/step, commonPart*min(p.shown/a.steps[0], q.shown/a.steps[1]))
 }
 
 const (
 	sameKind    = 0.14 // metres between matched poses on average
 	surely      = 0.10 // and in movements that fit well as they are
-	commonPart  = 0.5  // of the shorter movement
+	commonPart  = 0.6  // of the shorter movement; less is often alike in two different dances
+	nearly      = 1.05 // times as far apart is no reason to say that somebody left something out
 	mirrorGain  = 1.25 // how much more alike the mirror image has to be
 	longestTime = 4.0  // times as long as the other one that either may take
 	shortest    = 1.0  // seconds
@@ -333,6 +340,19 @@ func atBestTempo(a, b *person) alignment {
 	return out
 }
 
+// settled lets nobody leave anything out if both are nearly as alike then. Steps
+// repeat, and people have a style of their own, so somebody who does everything may
+// look a little more like one who leaves out a step and does the rest too early.
+func (a alignment) settled() alignment {
+	all := a
+	all.paths = a.near.chain(true)
+	_, free := a.common()
+	if _, mean := all.common(); len(all.paths) > 0 && mean <= nearly*free {
+		return all
+	}
+	return a
+}
+
 // pathOf lays the movements side by side if that can be done.
 func pathOf(a, b *person) (alignment, error) {
 	rough, other := atBestTempo(a, b), alignment{}
@@ -348,7 +368,7 @@ func pathOf(a, b *person) (alignment, error) {
 	case !fits:
 		return rough, problem("other_movement")
 	}
-	return rough, nil
+	return rough.settled(), nil
 }
 
 // stretches cuts the paths where one of the two waits. Between the cuts both move.

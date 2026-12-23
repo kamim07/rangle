@@ -39,6 +39,7 @@ type person struct {
 	rate  float64
 	poses []pose
 	error float64 // claimed, metres
+	shown float64 // seconds in which the body was seen
 	rests []bool  // whether they stand still, for every step
 }
 
@@ -51,6 +52,7 @@ func newPerson(m *motion.Motion) *person {
 		if left.State == motion.Missing || right.State == motion.Missing {
 			continue
 		}
+		p.shown += 1 / p.rate
 		q.hips = vec(left.Position).add(right.Position).mul(0.5)
 		for j, s := range f {
 			if s.State != motion.Missing {

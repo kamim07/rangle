@@ -154,3 +154,40 @@ func TestUnseenArmsDoNotStandStill(t *testing.T) {
 		}
 	}
 }
+
+func TestWhoeverDoesEverythingLeavesNothingOut(t *testing.T) {
+	// The steps resemble the ones 2.4 s before, and the learner does all of them,
+	// slowly and in a style of their own.
+	const slower = 1.6
+	for seed := range uint64(6) {
+		start := 11 * float64(seed)
+		dance := func(t float64) figure { return mixed(groove(math.Mod(start+t, 2.4)), groove(start+t), 0.35) }
+		learner := func(t float64) figure {
+			t /= slower
+			f := dance(t)
+			for side := range 2 {
+				s := float64(side)
+				f.aside[side] += 45 * math.Sin(0.7*(start+t)+3*s)
+				f.elbow[side] += 45 * math.Sin(0.9*(start+t)+2*s+1)
+				f.ahead[side] += 45 * math.Sin(0.5*(start+t)+2*s+2)
+			}
+			return f
+		}
+		if r := compared(t, taken(30, 9, seed+1, dance), taken(30, 9*slower, seed+50, learner)); len(r.Only) > 0 {
+			t.Errorf("dance %d: only %v", seed, r.Only)
+		}
+	}
+}
+
+func TestLittleMoreThanHalfAMovementIsAnotherMovement(t *testing.T) {
+	other := func(t float64) figure {
+		f := squat(0)
+		f.aside, f.lean = [2]float64{90 + 60*math.Sin(3*t), 90 - 60*math.Sin(2*t)}, 30*between(t, 0, 1)
+		return f
+	}
+	same := func(until float64) *motion.Motion { return taken(30, 10, 2, inserted(groove, until, 9, other)) }
+	refused(t, "other_movement", taken(30, 10, 1, groove), same(5.3))
+	if r := compared(t, taken(30, 10, 1, groove), same(7)); len(r.Only) == 0 {
+		t.Errorf("of the last three seconds, which differ, only %v and findings %+v were told", r.Only, r.Findings)
+	}
+}
