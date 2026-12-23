@@ -188,7 +188,7 @@ const plain = {
   'pair.onlyAttempt': 'Seulement dans le mouvement à comparer, pendant {seconds}',
   'pair.aboutExample': 'Quelque part dans ce passage, l’exemple dure environ {seconds} de plus. Les pas se ressemblent trop pour savoir où.',
   'pair.aboutAttempt': 'Quelque part dans ce passage, le mouvement à comparer dure environ {seconds} de plus. Les pas se ressemblent trop pour savoir où.',
-  'pair.judge': 'Une différence n’est pas une erreur. C’est à la personne qui enseigne de dire s’il faut la changer.',
+  'pair.judge': 'Il arrive que des moments qui ne se correspondent pas soient comparés, alors vérifiez en regardant les deux figures. Une différence n’est pas une erreur. C’est à la personne qui enseigne de dire s’il faut la changer.',
   'pair.part': 'Si une seule partie a été travaillée, comparez-la à un exemple de cette partie seule.',
   'pair.tempo': 'Vitesse comparée à l’exemple',
   'pair.unseen': 'Pas assez bien mesuré pour être comparé : {joints}',

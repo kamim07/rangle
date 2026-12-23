@@ -276,9 +276,9 @@ func (r *Result) wait(found []match, gap int, a, b *person, pace float64) bool {
 }
 
 // somewhere takes back what was told where the learner may as well be at another
-// moment of the teacher. Certain are only the moments on both sides, and with them
-// by how much longer one of the two goes on in between, if neither the tempo nor a
-// wait explains it. It returns false if anything was not compared.
+// moment of the teacher. What is left are the most likely moments on both sides, and
+// with them by how much longer one of the two goes on in between, if neither the tempo
+// nor a wait explains it. It returns false if anything was not compared.
 func (r *Result) somewhere(found []match, a, b *person, pace, tempo float64) bool {
 	everything := true
 	if pace != 1 {

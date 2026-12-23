@@ -173,7 +173,7 @@ export const words = Object.freeze({
   'pair.onlyAttempt': '只在要对比的动作中出现，持续{seconds}',
   'pair.aboutExample': '在这段时间的某处，示范长了约{seconds}。动作太相似，无法判断是哪一处。',
   'pair.aboutAttempt': '在这段时间的某处，要对比的动作长了约{seconds}。动作太相似，无法判断是哪一处。',
-  'pair.judge': '有差异不等于做错。要不要改，由老师决定。',
+  'pair.judge': '有时对比的并不是对应的瞬间，请看着两个人形确认。有差异不等于做错。要不要改，由老师决定。',
   'pair.part': '如果只练习了其中一部分，请与只含这一部分的示范对比。',
   'pair.tempo': '与示范相比的速度',
   'pair.unseen': '测量不够充分、无法对比的关节：{joints}',

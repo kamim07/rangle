@@ -185,7 +185,7 @@ export const words = Object.freeze({
   'pair.onlyAttempt': 'Solo en el movimiento para comparar, durante {seconds}',
   'pair.aboutExample': 'En algún momento de este tramo, el ejemplo dura unos {seconds} más. Los pasos se parecen demasiado para saber cuándo.',
   'pair.aboutAttempt': 'En algún momento de este tramo, el movimiento para comparar dura unos {seconds} más. Los pasos se parecen demasiado para saber cuándo.',
-  'pair.judge': 'Una diferencia no es un error. Decidir si se cambia le corresponde a quien enseña.',
+  'pair.judge': 'A veces se comparan momentos que no se corresponden, así que compruébelo mirando las dos figuras. Una diferencia no es un error. Decidir si se cambia le corresponde a quien enseña.',
   'pair.part': 'Si practicó solo una parte, compárela con un ejemplo que contenga solo esa parte.',
   'pair.tempo': 'Velocidad comparada con el ejemplo',
   'pair.unseen': 'No se midió lo bastante bien para comparar: {joints}',

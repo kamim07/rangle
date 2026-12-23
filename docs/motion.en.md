@@ -31,7 +31,7 @@ To offer it to others, put the content of `dist-motion` on any web server with H
 - **No picture leaves the phone.** The page finds 20 joints in each picture and forgets the picture. Its security policy lets it talk to its own address only, which also stops the usage reports of the pose library.
 - **A movement is not anonymous.** People can be recognised by how they move. Ask the person before you pass a movement on, and treat it as personal data.
 - **A link contains the movement.** It stands behind the `#`, which browsers do not send to servers. Whoever has the link can see it, and it cannot be taken back.
-- **A difference is a measurement, not a mistake.** There is no score. Only differences larger than the measurement can be off are shown, and the page says what it could not measure.
+- **A difference is a measurement, not a mistake.** There is no score. Only differences larger than the measurement can be off are shown, and the page says what it could not measure. With another person as the learner, about one comparison in six matches wrong moments somewhere, so look at both figures before you believe it.
 - It is not a medical device, and nothing here was tested for diagnosis, for the prevention of injuries or for learning success.
 
 ## How exact it is
