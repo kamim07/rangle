@@ -32,7 +32,7 @@ const PAIR_STYLE = `
 .arrow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}.arrow path{fill:#ffe04a;stroke:#101010;stroke-width:2;stroke-linejoin:round}.arrow .guess{fill:#101010b0;stroke:#ffe04a}
 .aim{width:20px;height:20px;margin:-10px 0 0 -10px}.aim span{top:-3px;left:24px}.aim.west span{right:24px}.there{border-color:${TEACHER}}.halves .pane::after{content:'';position:absolute;inset:0 calc(50% - 1px);background:#4a413b}
 .marks{position:relative;inset:auto;margin:0 8px;pointer-events:auto}.marks:not(:empty){height:24px}
-.marks button{position:absolute;min-width:24px;min-height:0;padding:0;border:0;background:none}.marks button::before{content:'';position:absolute;inset:3px 0;border-radius:4px;background:#c7c0ba;border:1px solid #101010}.marks button[aria-pressed=true]::before{background:#ffe04a}
+.marks button{position:absolute;min-width:24px;min-height:0;padding:0;border:0;background:none}.marks button::before{content:'';position:absolute;inset:1px 0;border-radius:3px;background:#c7c0ba;border:1px solid #101010}.marks button[aria-pressed=true]::before{background:#ffe04a}
 :is(.empty,.lost) .arrow,.empty .modes{visibility:hidden}
 @container (max-height:300px){.marks:not(:empty){height:18px}}
 @media (forced-colors:active){.arrow,.there,.marks button::before{forced-color-adjust:none}}`;
