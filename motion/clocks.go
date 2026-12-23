@@ -84,7 +84,7 @@ const (
 // further a clock would have to be off, the less it says for a shift, and at the
 // limit as much is asked as without any clock. The numbers were set with 205
 // recordings of dancers, cut at random; what they do on others is in
-// docs/motion-free-clocks.md.
+// docs/motion-accuracy.md.
 type demand struct{ least, slope float64 }
 
 var demandAlone, demandClocks = demand{1.5, 15}, demand{1.3, 7.5}

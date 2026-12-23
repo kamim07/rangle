@@ -1,6 +1,6 @@
 # 動き機能の保守
 
-何を変えても、最後に次を通す。忘れた手順は、落ちた検査の文に出る。CIも同じ検査をする。
+何を変えても、最後に次を通す。忘れた手順の多くは、落ちた検査の文に出る。CIも同じ検査をする。画面を開く検査は、PlaywrightとChromiumがない所では飛ばされ、それでも合格に見える（`npm install --global playwright && playwright install chromium`）。
 
 ```bash
 go vet ./... && go test ./motion/... ./cmd/... ./internal/takes
@@ -26,7 +26,7 @@ node apps/web/viewer/pack-reasons.mjs                                # 画面が
 
 忘れると、`TestReasonsAreShared`と`any-words.test.js`が落ちる。
 
-限界の数値は、`motion/`の各ファイルに、決めた理由と一緒にある。変えたら測り直し、[精度](motion-accuracy.md#再現する)の表を置き換える。同じ値を写している画面とスクリプトには、もとのファイル名が書いてある（`grep -rnE 'motion/[a-z_]+\.go' apps/web/viewer/src scripts`）。
+限界の数値は、`motion/`の各ファイルに、決めた理由と一緒にある。変えたら測り直し、[精度](motion-accuracy.md#再現する)の表を置き換える。同じ値を写している画面とスクリプトには、もとのファイル名が書いてある（`grep -rnE '[ (/][a-z_]+\.go\b' apps/web/viewer/src scripts`）。
 
 ## ファイル形式
 
@@ -53,7 +53,8 @@ MediaPipeは、起動して約1分後に利用状況を開発元へ送ろうと�
 ## 静的なページ
 
 ```bash
-cd apps/web/viewer && npm run fetch-pose && npm run build:static && node check-static.mjs
+cd apps/web/viewer && npm run fetch-pose && npm run build:static
+node check-static.mjs && node check-anywhere.mjs
 ```
 
-できた`dist-motion`を、フォルダーごと全部入れ替える。端末は、一覧の照合値が変わったことを見て新しい版を受け取る。欠けたファイルは`build:static`が名前を出す。ページを増やすときは`build-offline.mjs`の`GROUPS.pages`に足す。Dockerでは`--build-arg RANGLE_MOTION=true`が同じことをする。
+`check-anywhere.mjs`は、本物の計算と姿勢モデルを使い、通信を切って`anywhere.html`を確かめる。`--pictures=`に鏡の前の人の連番JPEGのフォルダーを渡すと、記録までする。できた`dist-motion`を、フォルダーごと全部入れ替える。端末は、一覧の照合値が変わったことを見て新しい版を受け取る。欠けたファイルは`build:static`が名前を出す。ページを増やすときは`build-offline.mjs`の`GROUPS.pages`に足す。Dockerでは`--build-arg RANGLE_MOTION=true`が同じことをする。
