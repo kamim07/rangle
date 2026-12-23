@@ -15,9 +15,11 @@ jobs:
       - run: |
           /tmp/rangle-contract-env/bin/pip install --disable-pip-version-check --only-binary=:all: numpy==2.4.6
       - run: PYTHONPATH=ml /tmp/rangle-contract-env/bin/python -m unittest discover -s ml/tests -v
+      - run: python3 clients/python/test_rgm.py
+      - run: /tmp/rangle-contract-env/bin/python scripts/motion_reference.test.py
   go:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -25,7 +27,8 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.mod
-      - run: go test -race ./...
+      # Package motion solves whole recordings, which takes minutes under the race detector.
+      - run: go test -race -timeout 25m ./...
       - run: go vet ./...
   web:
     runs-on: ubuntu-24.04
@@ -46,6 +49,8 @@ jobs:
           channel: stable
           cache: true
       - run: npm ci --prefix viewer --no-audit --no-fund
+      # Without a browser the tests of the pages are skipped.
+      - run: npm install --global playwright@1.63.0 && playwright install --with-deps chromium
       - run: npm test --prefix viewer
       - run: npm run build --prefix viewer
       - run: flutter --suppress-analytics pub get --enforce-lockfile
