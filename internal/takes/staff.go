@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/Hosi121/rangle/internal/publisher"
 	"github.com/Hosi121/rangle/motion"
 )
 
@@ -206,11 +207,7 @@ func (h *Handler) listTakes(w http.ResponseWriter, r *http.Request, staff *Staff
 }
 
 func (h *Handler) ownTake(r *http.Request, staff *Staff) (*Take, error) {
-	id := r.PathValue("take")
-	if !validID(id) {
-		return nil, ErrNotFound
-	}
-	return h.store.Take(r.Context(), staff.Account.ID, id, h.now())
+	return h.store.Take(r.Context(), staff.Account.ID, r.PathValue("take"), h.now())
 }
 
 func (h *Handler) showTake(w http.ResponseWriter, r *http.Request, staff *Staff) error {
@@ -231,9 +228,6 @@ func (h *Handler) takeFile(w http.ResponseWriter, r *http.Request, staff *Staff)
 
 func (h *Handler) deleteTake(w http.ResponseWriter, r *http.Request, staff *Staff) error {
 	id := r.PathValue("take")
-	if !validID(id) {
-		return ErrNotFound
-	}
 	deleted, err := h.store.Delete(r.Context(), staff.Account.ID, id, string(staff.Member.ID), h.now())
 	if err != nil {
 		return err
@@ -261,15 +255,13 @@ func (h *Handler) invite(w http.ResponseWriter, r *http.Request, staff *Staff) e
 	if !ok {
 		return errInvalid
 	}
-	id := r.PathValue("take")
-	if !validID(id) {
-		return ErrNotFound
-	}
-	now := stamp(h.now())
+	id, now := r.PathValue("take"), stamp(h.now())
 	token, key := newToken()
-	v, err := h.store.AddViewer(r.Context(), staff.Account.ID, id, Viewer{ID: newID(), Name: name, Role: *input.Role, Key: key,
-		CreatedAt: now, ExpiresAt: now.Add(time.Duration(*input.Days) * day)}, now)
-	if err != nil {
+	v := Viewer{ID: newID(), Name: name, Role: *input.Role, Key: key, CreatedAt: now, ExpiresAt: now.Add(time.Duration(*input.Days) * day)}
+	if err := h.store.Change(r.Context(), staff.Account.ID, id, now, func(t *Take) (err error) {
+		v, err = t.addViewer(v, now)
+		return err
+	}); err != nil {
 		return err
 	}
 	h.audit(r, staff, "motion link created", "take_id", id, "viewer_id", v.ID, "role", v.Role)
@@ -278,10 +270,7 @@ func (h *Handler) invite(w http.ResponseWriter, r *http.Request, staff *Staff) e
 
 func (h *Handler) revoke(w http.ResponseWriter, r *http.Request, staff *Staff) error {
 	id, viewer := r.PathValue("take"), r.PathValue("viewer")
-	if !validID(id) || !validID(viewer) {
-		return ErrNotFound
-	}
-	if err := h.store.RevokeViewer(r.Context(), staff.Account.ID, id, viewer, h.now()); err != nil {
+	if err := h.store.Change(r.Context(), staff.Account.ID, id, h.now(), func(t *Take) error { return t.revokeViewer(viewer) }); err != nil {
 		return err
 	}
 	h.audit(r, staff, "motion link revoked", "take_id", id, "viewer_id", viewer)
@@ -295,12 +284,12 @@ func (h *Handler) staffNote(w http.ResponseWriter, r *http.Request, staff *Staff
 	if err != nil {
 		return err
 	}
-	id := r.PathValue("take")
-	if !validID(id) {
-		return ErrNotFound
-	}
 	n.Author, n.Role, n.Staff = staff.Account.Name, OwnStaff, staff.Member.ID
-	if err := h.store.AddNote(r.Context(), staff.Account.ID, id, n, n.At); err != nil {
+	return h.addNote(w, r, staff.Account.ID, r.PathValue("take"), n)
+}
+
+func (h *Handler) addNote(w http.ResponseWriter, r *http.Request, account publisher.ID, take string, n Note) error {
+	if err := h.store.Change(r.Context(), account, take, n.At, func(t *Take) error { return t.addNote(n, n.At) }); err != nil {
 		return err
 	}
 	return reply(w, r, 201, map[string]any{"note": n.view()})

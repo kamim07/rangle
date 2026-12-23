@@ -102,11 +102,11 @@ func TestFirestoreKeepsNothingOfADeletedTake(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, days := range map[string]int{"one": 9, "two": 90} {
-		if _, err := s.AddViewer(ctx, "club", take.ID, linkFor(id, Guardian, noon, days), noon); err != nil {
+		if _, err := (changing{s}).AddViewer(ctx, "club", take.ID, linkFor(id, Guardian, noon, days), noon); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.AddNote(ctx, "club", take.ID, Note{ID: newID(), Author: "private name", Text: "private text"}, noon); err != nil {
+	if err := (changing{s}).AddNote(ctx, "club", take.ID, Note{ID: newID(), Author: "private name", Text: "private text"}, noon); err != nil {
 		t.Fatal(err)
 	}
 	kept := everything(t, s)
@@ -119,7 +119,7 @@ func TestFirestoreKeepsNothingOfADeletedTake(t *testing.T) {
 			t.Fatalf("key %v, want %v", got, want)
 		}
 	}
-	if err := s.RevokeViewer(ctx, "club", take.ID, "one", noon); err != nil {
+	if err := (changing{s}).RevokeViewer(ctx, "club", take.ID, "one", noon); err != nil {
 		t.Fatal(err)
 	}
 	if kept := everything(t, s); len(kept) != 2 || kept[keysCollection+"/key-one"] != nil {
@@ -144,7 +144,7 @@ func TestFirestoreExpiryInAnyOrder(t *testing.T) {
 		if err := s.Create(ctx, fullTake("club", i, noon.Add(time.Duration(i)*time.Second), days)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.AddViewer(ctx, "club", takeID("session", i), linkFor(fmt.Sprint("v", i), Coach, noon, 30), noon); err != nil {
+		if _, err := (changing{s}).AddViewer(ctx, "club", takeID("session", i), linkFor(fmt.Sprint("v", i), Coach, noon, 30), noon); err != nil {
 			t.Fatal(err)
 		}
 	}

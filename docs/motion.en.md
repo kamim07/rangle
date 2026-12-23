@@ -24,7 +24,7 @@ python3 -m http.server -d dist-motion 8000
 
 Open `http://127.0.0.1:8000/`. Browsers allow the camera only on this address or over HTTPS.
 
-To offer it to others, put the content of `dist-motion` on any web server with HTTPS, also in a sub-folder. There is no database and nothing to configure. A visitor who records loads about 59 MB once; somebody who only looks at a movement loads about half a megabyte.
+To offer it to others, put the content of `dist-motion` on any web server with HTTPS, also in a sub-folder. There is no database and nothing to configure. A visitor who records loads about 59 MB once; somebody who only looks at a movement loads less than 1 MB.
 
 ## What it promises, and what not
 
@@ -36,16 +36,9 @@ To offer it to others, put the content of `dist-motion` on any web server with H
 
 ## How exact it is
 
-Median distance of the joints from the reference, with the detections of 30 real dancers (AIST++) from fixed cameras. The solver was told neither where the cameras stood nor that their clocks were wrong.
+The tables are in [accuracy](motion-accuracy.md): Japanese, with the English names of the columns at the top. They come from the detections of real dancers (AIST++) in the pictures of fixed cameras. The solver was told neither where the cameras stood nor that their clocks were wrong.
 
-| Recording | Median error | 90 % below | Refused |
-| --- | --- | --- | --- |
-| 4 phones | 27 mm | 44 mm | 8 of 120 |
-| 3 phones | 30 mm | 48 mm | 20 of 360 |
-| 2 phones | 38 mm | 52 mm | 50 of 240 |
-| 1 phone and a mirror, computed from two cameras | 42 mm | 57 mm | 145 of 309 |
-
-A recording that cannot be trusted is refused with a reason and advice. Every result carries an estimate of its own error. Details, failures and their repairs: [accuracy](motion-accuracy.md), [mirror](motion-mirror.md), [free clocks](motion-free-clocks.md), [comparison](motion-compare.md) (Japanese, with tables).
+A recording that cannot be trusted is refused with a reason and advice; at a mirror that was about every second one. Every result carries an estimate of its own error. More, in Japanese: [mirror](motion-mirror.md), [free clocks](motion-free-clocks.md), [comparison](motion-compare.md).
 
 It is made for one upright person within about 4 m. Two people in contact, floor work, objects, fingers and faces are out of scope.
 

@@ -103,8 +103,5 @@ func (h *Handler) viewerNote(w http.ResponseWriter, r *http.Request, t *Take, v 
 		return err
 	}
 	n.Author, n.Role, n.Viewer = v.Name, v.Role, v.ID
-	if err := h.store.AddNote(r.Context(), t.Account, t.ID, n, n.At); err != nil {
-		return err
-	}
-	return reply(w, r, 201, map[string]any{"note": n.view()})
+	return h.addNote(w, r, t.Account, t.ID, n)
 }

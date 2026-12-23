@@ -11,7 +11,8 @@ import (
 )
 
 // Store keeps takes. Each method decides at the time it is given whether a take
-// or a link still works; the clean-up of a database is never what ends one.
+// or a link still works; the clean-up of a database is never what ends one. What
+// may happen to a take that works is decided by the methods of Take alone.
 type Store interface {
 	// Create fails with ErrExists for a take that is stored or was deleted, and
 	// with ErrNotFound once the account is closed.
@@ -24,9 +25,10 @@ type Store interface {
 	// Tombstone. It reports whether there was one; none is no error.
 	Delete(ctx context.Context, account publisher.ID, id, actor string, now time.Time) (bool, error)
 
-	AddViewer(ctx context.Context, account publisher.ID, id string, v Viewer, now time.Time) (Viewer, error)
-	RevokeViewer(ctx context.Context, account publisher.ID, id, viewer string, now time.Time) error
-	AddNote(ctx context.Context, account publisher.ID, id string, n Note, now time.Time) error
+	// Change stores what edit does to the viewers and the notes of a take, unless
+	// it fails. The links work or end in the same step. edit may be called again
+	// when somebody else was faster; other parts of the take are not stored.
+	Change(ctx context.Context, account publisher.ID, id string, now time.Time, edit func(*Take) error) error
 
 	// Link finds what a token opens, by the token's key.
 	Link(ctx context.Context, key string, now time.Time) (*Take, Viewer, error)

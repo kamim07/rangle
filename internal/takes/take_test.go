@@ -74,30 +74,30 @@ func TestWhichLinksWork(t *testing.T) {
 func TestNewLinks(t *testing.T) {
 	for _, role := range []Role{Athlete, Coach, Manager} {
 		minor := plainTake(false)
-		if _, _, err := minor.addViewer(linkFor("x", role, noon, 1), noon); !errors.Is(err, errGuardianLink) || len(minor.Viewers) != 0 {
+		if _, err := minor.addViewer(linkFor("x", role, noon, 1), noon); !errors.Is(err, errGuardianLink) || len(minor.Viewers) != 0 {
 			t.Errorf("minor's %s without a guardian: %v", role, err)
 		}
-		if _, _, err := minor.addViewer(linkFor("g", Guardian, noon, 1), noon); err != nil {
+		if _, err := minor.addViewer(linkFor("g", Guardian, noon, 1), noon); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := minor.addViewer(linkFor("x", role, noon, 1), noon.Add(day)); !errors.Is(err, errGuardianLink) {
+		if _, err := minor.addViewer(linkFor("x", role, noon, 1), noon.Add(day)); !errors.Is(err, errGuardianLink) {
 			t.Errorf("minor's %s after the guardian's link expired: %v", role, err)
 		}
-		if _, _, err := minor.addViewer(linkFor("x", role, noon, 1), noon); err != nil {
+		if _, err := minor.addViewer(linkFor("x", role, noon, 1), noon); err != nil {
 			t.Errorf("minor's %s with a guardian: %v", role, err)
 		}
-		if _, _, err := plainTake(true).addViewer(linkFor("x", role, noon, 1), noon); err != nil {
+		if _, err := plainTake(true).addViewer(linkFor("x", role, noon, 1), noon); err != nil {
 			t.Errorf("adult's %s: %v", role, err)
 		}
 	}
 	take := plainTake(true)
 	for i := range maxViewers {
-		v, dropped, err := take.addViewer(linkFor(newID(), Coach, noon, 100+i), noon)
-		if err != nil || len(dropped) != 0 || !v.ExpiresAt.Equal(take.ExpiresAt) || !take.Viewers[v.ID].ExpiresAt.Equal(take.ExpiresAt) {
+		v, err := take.addViewer(linkFor(newID(), Coach, noon, 100+i), noon)
+		if err != nil || len(take.Viewers) != i+1 || !v.ExpiresAt.Equal(take.ExpiresAt) || !take.Viewers[v.ID].ExpiresAt.Equal(take.ExpiresAt) {
 			t.Fatal("a link outlives its take", v, err)
 		}
 	}
-	if _, _, err := take.addViewer(linkFor("one-more", Coach, noon, 1), noon); !errors.Is(err, errViewerLimit) || len(take.Viewers) != maxViewers {
+	if _, err := take.addViewer(linkFor("one-more", Coach, noon, 1), noon); !errors.Is(err, errViewerLimit) || len(take.Viewers) != maxViewers {
 		t.Fatal("unlimited links", err)
 	}
 }
@@ -107,18 +107,18 @@ func TestLinksThatEndedMakeRoom(t *testing.T) {
 	take := plainTake(true)
 	add := func(id string, from time.Time, days int) []string {
 		t.Helper()
-		v, dropped, err := take.addViewer(linkFor(id, Coach, from, days), from)
+		before := take.sortedViewers()
+		v, err := take.addViewer(linkFor(id, Coach, from, days), from)
 		if err != nil || take.Viewers[id] != v {
 			t.Fatal(id, err)
 		}
-		names := []string{}
-		for _, old := range dropped {
-			if _, ok := take.Viewers[old.ID]; ok {
-				t.Fatal("a dropped link is still there", old)
+		gone := []string{}
+		for _, old := range before {
+			if _, ok := take.Viewers[old.ID]; !ok {
+				gone = append(gone, old.ID)
 			}
-			names = append(names, old.Name)
 		}
-		return names
+		return gone
 	}
 	for i := range maxViewers {
 		add(fmt.Sprintf("link-%02d", i), noon.Add(time.Duration(i)*time.Second), 1+i/3)
@@ -133,7 +133,7 @@ func TestLinksThatEndedMakeRoom(t *testing.T) {
 			t.Fatalf("link %d made %v go, want %s", i, got, want)
 		}
 	}
-	if _, _, err := take.addViewer(linkFor("one-more", Coach, noon, 1), noon.Add(25*time.Hour)); !errors.Is(err, errViewerLimit) {
+	if _, err := take.addViewer(linkFor("one-more", Coach, noon, 1), noon.Add(25*time.Hour)); !errors.Is(err, errViewerLimit) {
 		t.Fatal("a link that works was dropped", err)
 	}
 }
