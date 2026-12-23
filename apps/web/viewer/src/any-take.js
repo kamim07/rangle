@@ -25,6 +25,7 @@ const TOGETHER = 0.4; // share of frames that have to show both, the person and 
  */
 const OWN_CLOCK = 2;
 const HOUR = 3600; // seconds
+const SURE = 0.9; // share of frames in which it has to be clear who of the two is who
 
 export class AnyTake extends Take {
   /**
@@ -108,12 +109,12 @@ export class AnyTake extends Take {
     return { files: files.map(pack), notes };
   }
   both(frames) {
-    const { person, reflection } = followTwo(frames), shared = person.filter((body, i) => body && reflection[i]).length / frames.length;
+    const { person, reflection, sure } = followTwo(frames), shared = person.filter((body, i) => body && reflection[i]).length / frames.length;
     // If only one was found, it was the person, whatever following it made of that.
     if (coverage(person.map((body, i) => body ?? reflection[i])) < USELESS) throw new Trouble('take.person');
     if (coverage(reflection) < USELESS || shared < TOGETHER) throw new Trouble('take.reflection');
     if (coverage(person) < USELESS) throw new Trouble('take.person');
-    return { files: [person, reflection], notes: Math.min(coverage(person), coverage(reflection)) < FAIR ? ['cut'] : [] };
+    return { files: [person, reflection], notes: [...Math.min(coverage(person), coverage(reflection)) < FAIR ? ['cut'] : [], ...sure < SURE ? ['mixed'] : []] };
   }
   alone(frames, width, height) {
     const person = followPerson(frames, width, height), company = companyOf(frames, person, width, height), others = company.times > 1 ? company.share : 0, whole = coverage(person);

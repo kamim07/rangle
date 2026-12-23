@@ -29,6 +29,7 @@ const (
 	voteWhole   = 32.0 // image units: exchange within a stretch of smooth movement
 	bentKnee    = 0.12 // of the trunk's length in front of the line from hip to ankle
 	voteRate    = 30.0 // frames per second in which the costs above are counted
+	voteClose   = 1.5  // image units; two answers that differ by less in how well views agree are compared by their figures
 )
 
 // span is a time in which no view can have changed its sides.
@@ -172,10 +173,17 @@ func (v *view) preference(half int, s span, offset float64) (exchanged bool, pri
 
 // ballot holds everything that speaks for or against a state in one span.
 type ballot struct {
-	frames   float64
-	views    int
-	apart    [2][][2]float64 // per half and pair of views: named alike, named differently
-	together [2]int          // per half: the bits of the views that make all agree, first view unchanged
+	frames  float64
+	views   int
+	apart   [2][][2]float64 // per half and pair of views: named alike, named differently
+	figures []figureOf
+}
+
+// figureOf is what the views show together when their sides are named in one
+// way. together holds, per half, the bits of the views that make them agree,
+// first view unchanged.
+type figureOf struct {
+	together [2]int
 	posture  posture
 }
 
@@ -183,9 +191,9 @@ type ballot struct {
 func (b *ballot) add(costs []float64) {
 	all := 1<<b.views - 1
 	// What the pairs of views say depends on one half at a time.
-	var pairs, agrees [2][]float64
+	var pairs [2][]float64
 	for half := range halves {
-		pairs[half], agrees[half] = make([]float64, all+1), make([]float64, all+1)
+		pairs[half] = make([]float64, all+1)
 		for sides := range pairs[half] {
 			pair := 0
 			for c := range b.views {
@@ -195,9 +203,7 @@ func (b *ballot) add(costs []float64) {
 				}
 			}
 		}
-		agrees[half][b.together[half]], agrees[half][b.together[half]^all] = 1, -1
 	}
-	nose, legs, twist := voteFront*b.posture.nose, voteFront*(b.posture.toes+b.posture.knees), voteTwist*b.posture.twist
 	for state := range costs {
 		var sides [2]int
 		for c := range b.views {
@@ -206,9 +212,29 @@ func (b *ballot) add(costs []float64) {
 		}
 		cost := voteNamed*float64(bits.OnesCount(uint(state))) + sideTogether*float64(bits.OnesCount(uint(sides[0]^sides[1])))
 		cost += pairs[0][sides[0]] + pairs[1][sides[1]]
-		arms, feet := agrees[0][sides[0]], agrees[1][sides[1]]
-		costs[state] += (cost - nose*arms - legs*feet - twist*arms*feet) * b.frames
+		// The figure that has these sides, or else the one whose views agree best.
+		var arms, feet float64
+		var shown posture
+		for i, f := range b.figures {
+			a, l := f.agrees(0, sides[0], all), f.agrees(1, sides[1], all)
+			if i == 0 || a*l != 0 {
+				arms, feet, shown = a, l, f.posture
+			}
+		}
+		costs[state] += (cost - voteFront*shown.nose*arms - voteFront*(shown.toes+shown.knees)*feet - voteTwist*shown.twist*arms*feet) * b.frames
 	}
+}
+
+// agrees is 1 if the sides of one half are those of the figure, -1 if all views
+// show them exchanged, and 0 if the views contradict each other.
+func (f *figureOf) agrees(half, sides, all int) float64 {
+	switch sides {
+	case f.together[half]:
+		return 1
+	case f.together[half] ^ all:
+		return -1
+	}
+	return 0
 }
 
 // count compares the phones during one span, with the sides as they were named.
@@ -237,6 +263,9 @@ func count(views []*view, cameras []camera, body lengths, s span) *ballot {
 				b.apart[half] = append(b.apart[half], disagreement(sights[c], sights[d], &cameras[c], &cameras[d], body, half))
 			}
 		}
+	}
+	var together [2]int
+	for half := range halves {
 		least := math.Inf(1)
 		for s := 0; s < 1<<len(views); s += 2 {
 			total, pair := 0.0, 0
@@ -247,19 +276,53 @@ func count(views []*view, cameras []camera, body lengths, s span) *ballot {
 				}
 			}
 			if total < least {
-				least, b.together[half] = total, s
+				least, together[half] = total, s
 			}
 		}
-		for c := range views {
-			if b.together[half]>>c&1 == 1 {
-				for i := range times {
-					sights[c][i].exchange(half)
+	}
+	b.figures = []figureOf{{together, figureWith(sights, cameras, together)}}
+	if !mirrored(views) {
+		return b
+	}
+	// Somebody who hardly moves shows the same error of the detector all the time,
+	// and that can make the views agree a little better with sides that are wrong.
+	// Then the figure has to tell.
+	const other = 2 // the bit of the second view
+	var close [2]bool
+	for half := range halves {
+		close[half] = math.Abs(b.apart[half][0][0]-b.apart[half][0][1]) < voteClose
+	}
+	for choice := 1; choice < 4; choice++ {
+		t := together
+		if choice&1 != 0 {
+			t[0] ^= other
+		}
+		if choice&2 != 0 {
+			t[1] ^= other
+		}
+		if (choice&1 == 0 || close[0]) && (choice&2 == 0 || close[1]) {
+			b.figures = append(b.figures, figureOf{t, figureWith(sights, cameras, t)})
+		}
+	}
+	return b
+}
+
+// figureWith judges the figure with these sides exchanged.
+func figureWith(sights [][]sighting, cameras []camera, sides [2]int) posture {
+	turn := func() {
+		for half := range halves {
+			for c := range sights {
+				if sides[half]>>c&1 == 1 {
+					for i := range sights[c] {
+						sights[c][i].exchange(half)
+					}
 				}
 			}
 		}
 	}
-	b.posture = stand(sights, cameras)
-	return b
+	turn()
+	defer turn()
+	return stand(sights, cameras)
 }
 
 func (s *sighting) exchange(half int) {

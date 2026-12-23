@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { angleBetween, chooseUp, GravitySensor, pictureStands, turning, upInImage } from '../src/capture-gravity.js';
+import { angleBetween, chooseUp, GravitySensor, pictureStands, STILL, stood, turning, upInImage } from '../src/capture-gravity.js';
 
 const G = 9.81;
 // The direction of "up" in the axes of a device that is held upright, x right
@@ -147,6 +147,28 @@ test('notices that somebody turned the phone', () => {
   assert.ok(turning(rows(() => 0.6)) > 2.5);
   // Steps of an athlete make the floor tremble, but nothing turns.
   assert.ok(turning(rows(t => 8 * Math.sin(2 * Math.PI * 12 * t))) < 0.5);
+});
+
+test('at a mirror one degree for good is too much, and a jolt is not', () => {
+  const rows = rate => Array.from({ length: 600 }, (_, i) => [0.1 + 0.3 * Math.sin(i * 2.1), rate(i / 60) - 0.08 + 0.3 * Math.sin(i * 1.3), 0.3 * Math.cos(i * 1.9), i * 1000 / 60]);
+  const push = (from, by, during = 0.1) => t => t >= from && t < from + during ? by / during : 0, { mirror, phones } = STILL, up = [0, -1, 0];
+  const says = (rate, limit) => stood(up, up, turning(rows(rate), limit.lasting), limit);
+  assert.equal(says(push(5, 1.3), mirror), 'moved');
+  assert.equal(says(push(9.6, 1.3), mirror), 'moved', 'just before the end');
+  assert.equal(says(push(5, 1.3), phones), 'still', 'several phones may turn by two degrees');
+  assert.equal(says(push(5, 0.7), mirror), 'still');
+  // Somebody lands beside the stand: it swings by three degrees and is back at once.
+  assert.equal(says(t => push(5, 3)(t) + push(5.1, -3)(t), mirror), 'still');
+  assert.equal(says(t => push(5, 3)(t) + push(6, -3)(t), mirror), 'moved', 'back after a second');
+});
+
+test('nobody vouches for a phone that did not say whether it turned', () => {
+  const up = [0, -1, 0], leant = degrees => [0, -Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180)];
+  assert.equal(stood(up, leant(2), null, STILL.mirror), 'moved');
+  assert.equal(stood(up, leant(2), null, STILL.phones), 'unknown');
+  assert.equal(stood(up, up, null, STILL.mirror), 'unknown', 'a turn to the side does not change what is up');
+  assert.equal(stood(null, null, null, STILL.mirror), 'unknown');
+  assert.equal(stood(null, null, 0.1, STILL.mirror), 'still');
 });
 
 test('says nothing about turning without continuous readings', () => {

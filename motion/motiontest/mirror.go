@@ -93,6 +93,11 @@ var thickness = []struct {
 // error in pixels is the same for both, which makes it larger for the
 // reflection, whose body is smaller. The athlete hides parts of the reflection.
 func FilmMirror(a *Athlete, m Mirror, p Phone, seconds float64, c Conditions, seed uint64) (direct, reflection *motion.Track) {
+	return FilmMirrorOf(a, a.At, m, p, seconds, c, seed)
+}
+
+// FilmMirrorOf is FilmMirror where the mirror shows somebody else.
+func FilmMirrorOf(a *Athlete, other func(now float64) [motion.Joints][3]float64, m Mirror, p Phone, seconds float64, c Conditions, seed uint64) (direct, reflection *motion.Track) {
 	project := func(at vec) (x, y, depth float64) {
 		q := apply(p.rotation, add(at, scale(p.Position, -1)))
 		return p.Focal * q[0] / q[2], p.Focal * q[1] / q[2], q[2]
@@ -100,7 +105,7 @@ func FilmMirror(a *Athlete, m Mirror, p Phone, seconds float64, c Conditions, se
 	person := func(now float64) ([motion.Joints]vec, [motion.Joints]bool) { return a.At(now), [motion.Joints]bool{} }
 	mirrored := func(now float64) (out [motion.Joints]vec, covered [motion.Joints]bool) {
 		joints := a.At(now)
-		for j, at := range joints {
+		for j, at := range other(now) {
 			named := j
 			if j >= motion.LeftShoulder {
 				named = j ^ 1

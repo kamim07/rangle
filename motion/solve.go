@@ -113,6 +113,9 @@ func SolveContext(ctx context.Context, tracks []*Track, options Options) (*Motio
 	if options.Mirror {
 		return solveMirror(ctx, tracks, options)
 	}
+	if err := onePhone(ctx, tracks, options); err != nil {
+		return nil, nil, err
+	}
 	return solve(ctx, tracks, options)
 }
 
@@ -212,6 +215,9 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 		return nil, nil, ctx.Err()
 	}
 	if err != nil {
+		if options.Mirror && flipped(ctx, nil, tracks, origin, times, stature) {
+			return nil, nil, errFlipped
+		}
 		return nil, nil, fail(explain(err, views))
 	}
 	for round := range 4 {
@@ -224,7 +230,13 @@ func solve(ctx context.Context, tracks []*Track, options Options) (*Motion, *Rep
 		return nil, nil, fail(problem("no_sides"))
 	}
 	if options.Mirror {
-		if err := a.inFront(); err != nil {
+		if a.strange(times) {
+			return nil, nil, a.whyStrange()
+		}
+		if flipped(ctx, a, tracks, origin, times, stature) {
+			return nil, nil, errFlipped
+		}
+		if err := a.inFront(tracks, origin); err != nil {
 			return nil, nil, err
 		}
 	} else if a.tooAlike() {
@@ -317,6 +329,7 @@ type placer struct {
 	suspects []*view // views whose detector changed its mind too often
 	busy     []float64
 	stature  float64
+	focal    float64 // of a phone at a mirror, once it is known
 
 	pairs           map[[3]int]pair // by two views and whether their sides differ
 	best, other     *adjustment
@@ -337,11 +350,20 @@ func (p *placer) place() (*adjustment, float64, error) {
 	if p.err == errSameView || p.err == errAlong || p.err == errStraight {
 		return nil, 0, p.err
 	}
+	// Exchanging the sides of one view turns a person into a reflection. Without
+	// a first answer to compare with, whatever then comes out would be believed.
+	// So the detector itself must have changed its mind often.
+	if p.err != nil && mirrored(p.views) && len(p.suspects) == 0 {
+		return nil, 0, p.err
+	}
 	if len(p.suspects) > 0 || len(p.views) == 2 {
 		p.chooseSides()
 	}
 	if p.err != nil || len(p.suspects) == 0 && p.poor(p.cost) {
 		return p.best, p.cost, p.err
+	}
+	if mirrored(p.views) && p.other == nil && p.answer != 0 && p.poor(p.cost) {
+		return nil, 0, problem("no_sides")
 	}
 	if p.otherCost < ambiguousSides*p.cost && (p.other == nil || figureGap(p.best.points, p.other.points) > ambiguousGap) {
 		return nil, 0, problem("no_sides")
@@ -359,7 +381,7 @@ func (p *placer) settle(best *adjustment, cost float64, again bool) (*adjustment
 		if settleSides(p.ctx, p.views, best.cameras, best.body) == 0 && !again {
 			break
 		}
-		again = false
+		again, p.focal = false, 0
 		if a, c, err := p.try(p.views); err == nil {
 			best, cost = a, c
 		} else {
@@ -374,17 +396,36 @@ func (p *placer) try(views []*view) (*adjustment, float64, error) {
 }
 
 func (p *placer) start(views []*view, search func(a, b int, find func() pair) pair) (*adjustment, float64, error) {
-	var starts []*rig
-	var err error
 	if mirrored(views) {
-		starts, err = mirrorRigs(views, thin(p.busy, calibrationFrames))
-	} else {
-		starts, err = firstRigs(p.ctx, views, thin(p.busy, searchFrames), search)
+		return p.atMirror(views)
 	}
+	starts, err := firstRigs(p.ctx, views, thin(p.busy, searchFrames), search)
 	if err != nil {
 		return nil, math.Inf(1), err
 	}
-	return bestPlacement(p.ctx, views, starts, thin(p.busy, calibrationFrames), p.stature)
+	times := thin(p.busy, calibrationFrames)
+	a, cost, err := bestPlacement(p.ctx, views, starts, times, p.stature)
+	if err == nil && len(p.views) == 2 {
+		a, cost = lens(p.ctx, views, a, cost, times, p.stature)
+	}
+	return a, cost, err
+}
+
+func (p *placer) atMirror(views []*view) (*adjustment, float64, error) {
+	times, focal := thin(p.busy, calibrationFrames), p.focal
+	if focal == 0 {
+		focal = focalPrior
+	}
+	starts, err := mirrorRigs(views, times, focal)
+	if err != nil {
+		return nil, math.Inf(1), err
+	}
+	a, cost, err := bestPlacement(p.ctx, views, starts, times, p.stature)
+	if err == nil && p.focal == 0 {
+		a, cost = lens(p.ctx, views, a, cost, times, p.stature)
+		p.focal = a.cameras[0].focal
+	}
+	return a, cost, err
 }
 
 // poor tells that the pictures do not fit together, whatever the reason.

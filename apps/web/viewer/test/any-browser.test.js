@@ -495,7 +495,10 @@ test('leaving in the middle of a recording asks, because its pictures are in mem
   assert.match(await page.textContent('#ask-text'), /recording will be lost/);
   await page.click('#ask-no');
   assert.equal(await page.getAttribute('#camera', 'data-phase'), 'recording');
+  // Asked once more before the browser has told that the first question is closed.
   await page.goBack();
+  await page.waitForSelector('#ask[open]');
+  await page.evaluate(() => { history.pushState = () => {}; document.querySelector('#ask').close('no'); dispatchEvent(new PopStateEvent('popstate')); delete history.pushState; });
   await page.click('#ask-yes');
   await shown(page, 'how');
   await page.goBack();

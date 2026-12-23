@@ -36,8 +36,8 @@ test('halves of bodies and somebody who walks past are left out', () => {
 });
 
 test('without anybody there is nobody', () => {
-  assert.deepEqual(followTwo([{ time: 0, people: [] }, { time: 1, people: [] }]), { person: [null, null], reflection: [null, null] });
-  assert.deepEqual(followTwo([]), { person: [], reflection: [] });
+  assert.deepEqual(followTwo([{ time: 0, people: [] }, { time: 1, people: [] }]), { person: [null, null], reflection: [null, null], sure: 1 });
+  assert.deepEqual(followTwo([]), { person: [], reflection: [], sure: 1 });
 });
 
 test('the live picture tells them apart too, and calls somebody alone the person', () => {
@@ -51,10 +51,10 @@ test('the live picture tells them apart too, and calls somebody alone the person
 });
 
 /** A body that stands upright as a phone sees it from the origin, looking along y. Metres. */
+const HEIGHTS = [1.6, 1.55, 1.35, 1.35, 1.1, 1.1, 0.9, 0.9, 0.8, 0.8, 0.9, 0.9, 0.5, 0.5, 0.08, 0.08, 0.03, 0.03, 0.02, 0.02];
+const SIDES = [0, 0, 0.16, -0.16, 0.2, -0.2, 0.22, -0.22, 0.22, -0.22, 0.1, -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, -0.1, 0.12, -0.12];
 function standing(x, y, focal = 1024, width = 1280, height = 720) {
-  const height_ = [1.6, 1.55, 1.35, 1.35, 1.1, 1.1, 0.9, 0.9, 0.8, 0.8, 0.9, 0.9, 0.5, 0.5, 0.08, 0.08, 0.03, 0.03, 0.02, 0.02];
-  const side = [0, 0, 0.16, -0.16, 0.2, -0.2, 0.22, -0.22, 0.22, -0.22, 0.1, -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, -0.1, 0.12, -0.12];
-  return height_.map((z, j) => [width / 2 + focal * (x + side[j]) / y, height / 2 - focal * (z - 0.9) / y, 0.9]);
+  return HEIGHTS.map((z, j) => [width / 2 + focal * (x + SIDES[j]) / y, height / 2 - focal * (z - 0.9) / y, 0.9]);
 }
 /** Person and reflection from a phone that is apart metres from the wall, aside metres beside the person, and looks halfway between the two. */
 function scene(near, apart, aside) {
@@ -62,6 +62,48 @@ function scene(near, apart, aside) {
   return places.map(([x, y]) => standing(x * Math.cos(middle) - y * Math.sin(middle), x * Math.sin(middle) + y * Math.cos(middle)));
 }
 const angle = (near, apart, aside) => (Math.atan2(apart - near, aside) + Math.atan2(apart + near, aside)) * 180 / Math.PI;
+
+/**
+ * Somebody who goes from one place to another and back while a phone, 3 m from the
+ * wall and 3 m to the side, films it: [person, reflection] for each picture. Arms
+ * are stretched towards the phone and knees bent now and then, so that the phone
+ * sees a narrow person and a wide reflection. Where the two are nearly on top of
+ * each other a detector finds only one of them.
+ */
+function walk(from, to, pictures = 240) {
+  const middle = [2, 4].map(y => Math.atan2(-3, y)).reduce((a, b) => a + b) / 2, sin = Math.sin(middle), cos = Math.cos(middle);
+  let seed = 7;
+  const chance = () => (seed = seed * 48271 % 2147483647) / 2147483647, off = () => (chance() + chance() + chance() - 1.5) * 4;
+  return Array.from({ length: pictures }, (_, i) => {
+    const near = to + (from - to) * (0.5 + 0.5 * Math.cos(2 * Math.PI * i / pictures)), low = Math.max(0, Math.sin(i / 15)), wide = 0.75 * low, tall = 1 - 0.45 * low;
+    const pair = [-1, 1].map(side => HEIGHTS.map((z, j) => {
+      const arm = j > 3 && j < 10 ? wide * (j > 5 ? 1 : 0.5) * (j % 2 ? 1 : -1) : 0, height = arm ? 1.35 * tall : z * tall;
+      const x = -3 + SIDES[j] + 0.3 * Math.sin(i / 20) - 0.83 * arm, y = 3 + side * (near - 0.55 * arm);
+      const across = x * cos - y * sin, deep = x * sin + y * cos;
+      return [640 + 1024 * across / deep + off(), 360 - 1024 * (height - 0.9) / deep + off(), 0.9];
+    }));
+    return { time: at(i), pair, people: together(...pair) ? [pair[i % 2]] : i % 2 ? pair : [pair[1], pair[0]] };
+  });
+}
+const together = (a, b) => { const [p, q] = [a, b].map(boxOf); return Math.hypot(p.x - q.x, p.y - q.y) < 0.3 * p.size; };
+const mixed = (frames, answer) => frames.filter(({ pair }, i) => answer.person[i] === pair[1] || answer.reflection[i] === pair[0]).length;
+
+test('somebody who goes up to the mirror and away again does not come back as the reflection', () => {
+  for (const lost of [false, true]) {
+    // In a third of the pictures one of the two is not found, sometimes nobody.
+    const frames = walk(1.2, 0.3).map((frame, i) => lost ? { ...frame, people: i % 9 < 3 ? frame.pair.filter((_, k) => k === (i / 9 & 1)) : i % 31 < 2 ? [] : frame.people } : frame), answer = followTwo(frames);
+    assert.equal(mixed(frames, answer), 0);
+    assert.ok(answer.person.filter(Boolean).length > (lost ? 0.75 : 0.95) * frames.length);
+    assert.ok(answer.sure > 0.95, `${answer.sure}`);
+  }
+});
+
+test('whoever is seen where both could be is nobody, and that is said', () => {
+  const frames = walk(1, 0.15), answer = followTwo(frames), met = frames.filter(({ people }) => people.length < 2).length;
+  assert.ok(met > 50, `they meet in ${met} pictures`);
+  assert.equal(mixed(frames, answer), 0);
+  assert.ok(answer.sure < 0.9, `${answer.sure}`);
+});
 
 test('the angle between the two views follows from the picture', () => {
   for (const place of [[1, 3, 3], [0.8, 3, 2], [1.5, 3, 4.5], [1.5, 4.5, 1], [0.7, 1.2, 4]]) {

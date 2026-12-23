@@ -30,6 +30,10 @@ var Moves = []Move{Run, Jump, Throw, Cartwheel}
 // tells two of them apart. They begin after two seconds.
 const Squats Move = "squats"
 
+// Stand is not one of them either: somebody who hardly moves shows the same
+// errors of a detector all the time, and nothing averages them out.
+const Stand Move = "stand"
+
 // Athlete is deterministic: the same seed gives the same body and style.
 type Athlete struct {
 	Move    Move
@@ -105,6 +109,14 @@ type limbs struct {
 
 func (a *Athlete) limbs(t float64) limbs {
 	p, s := a.phase, a.style
+	if a.Move == Stand {
+		// The first moment of a throw, with a little sway.
+		held := *a
+		held.Move = Throw
+		l := held.limbs(0.2 + 0.02*math.Sin(2*t))
+		l.root = add(l.root, vec{0.01 * math.Sin(t), 0.01 * math.Cos(1.3*t), 0})
+		return l
+	}
 	l := limbs{body: rz(0), chest: rz(0), head: rz(0)}
 	stride := 2 * math.Pi * 1.35 * s[0]
 	run := func(amount float64) {

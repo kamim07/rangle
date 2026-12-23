@@ -191,7 +191,8 @@ function sure(question, yes, no = 'app.cancel') {
   say($('ask-no'), t(no));
   $('ask').returnValue = 'no';
   $('ask').showModal();
-  return new Promise(resolve => $('ask').addEventListener('close', () => resolve($('ask').returnValue === 'yes'), { once: true }));
+  // The event of an earlier question can arrive while this one is already open.
+  return new Promise(resolve => $('ask').onclose = () => { if (!$('ask').open) resolve($('ask').returnValue === 'yes'); });
 }
 /** What would be lost with this page: a recording whose joints are not found yet, words that are being written, and what this device could not store. */
 addEventListener('beforeunload', event => {

@@ -156,6 +156,8 @@ export const words = Object.freeze({
   'note.cut': 'O corpo inteiro não apareceu o tempo todo.',
   'note.unused': 'A gravação do celular {n} não foi usada.',
   'note.crowd': 'Havia mais alguém na imagem. Confira se esta é a pessoa que você queria gravar.',
+  'note.mixed': 'A pessoa e o reflexo ficaram muito próximos na imagem por algum tempo. Confira se este é o movimento da pessoa.',
+  'note.unwatched': 'Este celular não consegue medir se foi movido durante a gravação. Se foi, grave de novo.',
 
   // ---- opening
   'open.title': 'Abrir arquivo ou link',
@@ -383,7 +385,10 @@ export const words = Object.freeze({
   'reason.mirror_along': 'O celular olha ao longo do espelho, e o reflexo mostra quase o mesmo lado da pessoa. Afaste o celular da parede do espelho até ver o espelho na diagonal: a cerca de 3 m do espelho e, para o lado, a cerca de 3 m da pessoa.',
   'reason.mirror_angle': 'O celular olha ao longo do espelho ou bem de frente para ele, então a profundidade é menos precisa.',
   'reason.mirror_exchanged': 'A pessoa e o reflexo chegaram na ordem inversa e foram trocados.',
+  'reason.mirror_flipped': 'O reflexo não parece um reflexo. Evite cantos onde dois espelhos se encontram. Um programa deve passar as imagens e as posições como são, sem invertê-las.',
+  'reason.mirror_mixed': 'Em uma parte da gravação, o reflexo chegou no lugar da pessoa e a pessoa no lugar do reflexo. Essa parte foi posta em ordem.',
   'reason.mirror_order': 'A pessoa está perto demais do espelho para ser distinguida do reflexo. Fique a pelo menos um passo do espelho.',
+  'reason.mirror_short': 'A gravação é curta demais. Grave pelo menos três segundos com a pessoa e o reflexo na imagem.',
   'reason.mirror_sides': 'Não dá para distinguir a esquerda da direita. Não deixe mais ninguém na imagem, fique a pelo menos um passo do espelho e leve o celular para onde veja a pessoa ou o reflexo de frente ou de costas.',
   'reason.mirror_straight': 'O celular olha bem de frente para o espelho, então não dá para medir a profundidade. Mova o celular para o lado até ver o espelho na diagonal: a cerca de 3 m do espelho e, para o lado, a cerca de 3 m da pessoa.',
   'reason.mirror_unfit': 'O reflexo não corresponde à pessoa. Confira se o espelho é plano, se o celular não se moveu e se não há mais ninguém na imagem.',

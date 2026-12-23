@@ -15,10 +15,14 @@ The height of a dancer is not published; it is estimated from the reference.
 
 With --mirror, two cameras stand for one phone and a mirror: a flat mirror
 halfway between them shows the first camera what the second one sees. That takes
-no new detections, only a change of coordinates (see reflection below). The
-person has to be in front of that mirror, so pairs are used in which the dancer
-is nearer to the first camera. The same two cameras are then solved as two
-phones, for comparison.
+no new detections, only a change of coordinates (see reflection below). Nobody
+can walk or reach through a mirror, so only pairs are used in which all joints
+stay in front of it all the time, and the hips by at least 0.15 m. A mirror is
+never late either, so the second camera is read at the instants of the first;
+cameras that are off by more than a tenth of a second are left out.
+The same two cameras are then solved as two phones, for comparison, and the
+recording at the mirror is spoiled in the ways that a tracker, a class or a
+forgotten option spoil it.
 
 With --free-clocks no phone has compared its clock with another: every phone
 starts and stops at a random moment, up to 8 s apart and with at least 4 s in
@@ -219,10 +223,11 @@ def reflection(points, first, second):
     return out[..., sides, :]
 
 
-def mirrors(cameras, hips):
+def mirrors(cameras, joints):
     """Pairs of cameras that can stand for a phone and a mirror: the angle between
-    them in degrees, and how far the person is in front of the mirror."""
-    out = []
+    them in degrees, how far the hips are in front of the mirror at least and most
+    of the time, and the same for the joint that comes closest."""
+    out, hips = [], (joints[:, 10] + joints[:, 11]) / 2
     centres = {c: placed(cameras[c])[1] for c in "12345678"}
     for a, first in centres.items():
         for b, second in centres.items():
@@ -230,9 +235,10 @@ def mirrors(cameras, hips):
                 continue
             u, v = first - np.nanmedian(hips, 0), second - np.nanmedian(hips, 0)
             angle = np.degrees(np.arccos(u[:2] @ v[:2] / np.linalg.norm(u[:2]) / np.linalg.norm(v[:2])))
-            before = np.nanmedian(((hips - second) ** 2).sum(1) - ((hips - first) ** 2).sum(1)) / 2 / np.linalg.norm(second - first)
+            towards = (second - first) / np.linalg.norm(second - first)
+            before, all_ = ((first + second) / 2 - hips) @ towards, ((first + second) / 2 - joints) @ towards
             if 40 < angle < 140:
-                out.append((a + b, angle, before))
+                out.append((a + b, angle, np.nanmin(before), np.nanmedian(before), np.nanmin(all_)))
     return out
 
 
@@ -268,59 +274,130 @@ def bends(p, q):
 
 
 def solve(solver, result, files, height, *flags):
-    """Solves tracks and returns the movement, the report and the code of a refusal."""
+    """Solves tracks and returns the movement, the report and the reason of a refusal."""
     run = subprocess.run([solver, "solve", "-partial", *flags, "-stature", f"{height:.4f}", "-o", result, *files], capture_output=True, text=True)
     if run.returncode:
-        return None, None, json.loads(run.stderr.splitlines()[-1]).get("code") or "failed"
+        said = json.loads(run.stderr.splitlines()[-1])
+        return None, None, said.get("reason") or said.get("code") or "failed"
     motion = subprocess.run([solver, "export", "-format", "json", result], capture_output=True, text=True, check=True).stdout
     return json.loads(motion), json.loads(run.stdout), ""
 
 
+def sampled(points, frames):
+    """Detections between two pictures."""
+    first = frames.astype(int)
+    share = (frames - first)[:, None, None]
+    out = points[first] * (1 - share) + points[first + 1] * share
+    out[..., 2] = np.minimum(points[first][..., 2], points[first + 1][..., 2])
+    return out
+
+
+SPOILED = {"tenth": "exchanged for a tenth of the take", "third": "exchanged for a third", "often": "exchanged again and again, a quarter in all",
+           "other": "reflection of another dancer in step", "flipped": "reflection flipped already", "forgotten": "without -mirror"}
+
+
+def spoiled(way, person, reflection, other, width, random):
+    """The two tracks as somebody may hand them over by mistake."""
+    one, two, count = person.copy(), reflection.copy(), len(person)
+    wrong = np.zeros(count, bool)
+    if way in ("tenth", "third"):
+        length = count // {"tenth": 10, "third": 3}[way]
+        start = int(random.integers(count // 10, count * 9 // 10 - length))
+        wrong[start:start + length] = True
+    while way == "often" and wrong.mean() < 0.25:
+        start = int(random.integers(0, count))
+        wrong[start:start + int(random.integers(2, 13))] = True
+    one[wrong], two[wrong] = reflection[wrong], person[wrong]
+    if way == "other":
+        two = other
+    if way == "flipped":
+        two = reflection[:, [0, 1] + [j ^ 1 for j in range(2, 20)]]
+        two[..., 0] = width - two[..., 0]
+    return one, two
+
+
 def measure_mirrors(options, solver, recordings, chosen):
-    def take(name):
+    # The same choreography to the same music, by another dancer.
+    same = {}
+    for name in recordings.names:
+        genre, kind, _, _, music, steps = name.split("_")
+        if kind == "sBM":
+            same.setdefault((genre, music, steps), []).append(name)
+
+    def aligned(name):
+        """Detections, reference, cameras, and by how many pictures each camera is ahead, if it fits the reference and is not far off."""
         seen, truth, cameras = recordings.get(name)
+        ahead = {c: skew(cameras[c], seen[int(c) - 1], truth) for c in "12345678"}
+        return seen, truth, cameras, {c: at for c, (at, misses) in ahead.items() if misses <= 10 and abs(at) <= RATE / 10}
+
+    def read(seen, camera, frames):
+        return sampled(seen[int(camera) - 1], frames) if frames[0] >= 0 and frames[-1] < seen.shape[1] - 1 else None
+
+    def take(name):
+        seen, truth, cameras, ahead = aligned(name)
         height, random, rows = stature(truth), np.random.default_rng(sum(map(ord, name))), []
         start = RATE + int(random.integers(0, options.every))
         kept = np.arange(start, min(start + int(options.seconds * RATE), seen.shape[1]), options.every)
-        pairs = [p for p in mirrors(cameras, (truth[kept, 10] + truth[kept, 11]) / 2) if p[2] >= options.before]
+        pairs = [p for p in mirrors(cameras, truth[kept]) if p[2] >= options.before and p[4] >= 0 and set(p[0]) <= set(ahead)]
+        partner = next((n for n in same.get((name.split("_")[0], *name.split("_")[4:]), []) if n.split("_")[3] != name.split("_")[3]), None)
         for low, high in ((40, 70), (70, 110), (110, 140)):
             fitting = [p for p in pairs if low <= p[1] < high]
             if not fitting:
                 continue
-            pair, angle, before = fitting[int(random.integers(0, len(fitting)))]
+            pair, angle, least, before, _ = fitting[int(random.integers(0, len(fitting)))]
             first, second = (cameras[c] for c in pair)
+            theirs = [seen[int(pair[0]) - 1, kept], read(seen, pair[1], kept + ahead[pair[0]] - ahead[pair[1]])]
+            if theirs[1] is None:
+                continue
             ups = [placed(c)[0] @ np.array([0, 0, 1.0]) + random.normal(size=3) * 0.017 for c in (first, second)]
             ups = [up / np.linalg.norm(up) for up in ups]
             clocks = [kept / RATE + random.uniform(-0.05, 0.05) for _ in pair]
-            theirs = [seen[int(c) - 1, kept] for c in pair]
-            stem = options.work / f"{name}-{pair}"
-            files = {kind: stem.with_name(f"{stem.name}-{kind}.rgk") for kind in ("person", "reflection", "phone")}
-            files["person"].write_bytes(track(theirs[0], *first["size"], clocks[0], ups[0]))
-            files["reflection"].write_bytes(track(reflection(theirs[1], first, second), *first["size"], clocks[0], ups[0]))
-            files["phone"].write_bytes(track(theirs[1], *second["size"], clocks[1], ups[1]))
-            for way, names, flags in (("mirror", ("person", "reflection"), ["-mirror"]), ("two phones", ("person", "phone"), [])):
-                motion, report, refused = solve(solver, stem.with_name(f"{stem.name}-{way[:3]}.rgm"), [files[n] for n in names], height, *flags)
-                row = {"name": name, "layout": pair, "way": way, "angle": angle, "before": before, "refused": refused, "stature": height}
+            shown = reflection(theirs[1], first, second)
+            takes = {"mirror": ((theirs[0], shown), ["-mirror"]), "two phones": (theirs, [])}
+            other = None
+            if partner:
+                their_seen, _, _, their_ahead = aligned(partner)
+                if pair[1] in their_ahead:
+                    other = read(their_seen, pair[1], kept + ahead[pair[0]] - their_ahead[pair[1]])
+            for way in SPOILED:
+                if way != "other" or other is not None:
+                    tracks = spoiled(way, theirs[0], shown, other if other is None else reflection(other, first, second), first["size"][0], random)
+                    takes[way] = tracks, [] if way == "forgotten" else ["-mirror"]
+            for way, (tracks, flags) in takes.items():
+                stem, files = options.work / f"{name}-{pair}-{way.split()[0]}", []
+                for k, points in enumerate(tracks):
+                    phones = way == "two phones" and k == 1
+                    files.append(stem.with_name(f"{stem.name}-{k}.rgk"))
+                    files[-1].write_bytes(track(points, *(second if phones else first)["size"], clocks[1 if phones else 0], ups[1 if phones else 0]))
+                motion, report, refused = solve(solver, stem.with_name(stem.name + ".rgm"), files, height, *flags)
+                row = {"name": name, "layout": pair, "way": way, "angle": angle, "least": least, "before": before, "refused": refused, "stature": height}
                 if motion:
-                    row["claimed"], row["notes"] = report["error_mm"], report["notes"]
-                    row["error"], row["p95"], _ = compare(motion, truth, RATE)
+                    row["claimed"], row["notes"], row["fit"] = report["error_mm"], report["notes"], [c["fit_pixels"] for c in report["cameras"]]
+                    row["error"], row["p95"], _ = compare(motion, truth, RATE + round(ahead[pair[0]]))
                 rows.append(row)
         return rows
 
     with ThreadPoolExecutor(options.parallel) as pool:
         rows = sum(pool.map(take, chosen), [])
     (options.work / "results-mirror.json").write_text(json.dumps(rows, indent=1))
-    print(f"{len({r['name'] for r in rows})} recordings of {len({r['name'].split('_')[3] for r in rows})} dancers, {options.seconds:g} s each, {RATE // options.every} pictures a second, hips at least {options.before:g} m from the mirror\n")
+    print(f"{len({r['name'] for r in rows})} of {len(chosen)} recordings, {len({r['name'].split('_')[3] for r in rows})} dancers, {options.seconds:g} s each, {RATE // options.every} pictures a second, no joint ever behind the mirror and the hips at least {options.before:g} m before it\n")
     print("| takes | n | refused | median mm | 90 % below | worst | claimed | above 1.5 x claim | above 2 x |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+
+    def line(label, part):
+        error, claim = (np.array([r[k] for r in part if not r["refused"]]) for k in ("error", "claimed"))
+        if len(error):
+            print(f"| {label} | {len(part)} | {len(part) - len(error)} | {np.median(error):.0f} | {np.percentile(error, 90):.0f} | {error.max():.0f} | {np.median(claim):.0f} | {(error > 1.5 * claim).sum()} | {(error > 2 * claim).sum()} |")
+        elif part:
+            print(f"| {label} | {len(part)} | {len(part)} | - | - | - | - | - | - |")
+
     for low, high, label in ((40, 140, "all"), (40, 70, "45 degrees"), (70, 110, "90 degrees"), (110, 140, "135 degrees")):
         for way in ("mirror", "two phones"):
-            part = [r for r in rows if r["way"] == way and low <= r["angle"] < high]
-            error, claim = (np.array([r[k] for r in part if not r["refused"]]) for k in ("error", "claimed"))
-            if len(error):
-                print(f"| {way}, {label} | {len(part)} | {len(part) - len(error)} | {np.median(error):.0f} | {np.percentile(error, 90):.0f} | {error.max():.0f} | {np.median(claim):.0f} | {(error > 1.5 * claim).sum()} | {(error > 2 * claim).sum()} |")
-    print("\nperson taken for the reflection:", sum("mirror_exchanged" in r.get("notes", []) for r in rows))
-    for way in ("mirror", "two phones"):
-        print(f"\nrefusals, {way}:", dict(Counter(r["refused"] for r in rows if r["refused"] and r["way"] == way)))
+            line(f"{way}, {label}", [r for r in rows if r["way"] == way and low <= r["angle"] < high])
+    for way, label in SPOILED.items():
+        line(f"mirror, {label}", [r for r in rows if r["way"] == way])
+    for way in ("mirror", "two phones", *SPOILED):
+        part = [r for r in rows if r["way"] == way]
+        print(f"\n{way}: refused {dict(Counter(r['refused'] for r in part if r['refused']))}, notes {dict(Counter(n for r in part for n in r.get('notes', [])))}")
 
 
 def skew(camera, seen, truth):
@@ -370,17 +447,21 @@ def main():
     parser.add_argument("--every", type=int, default=4, help="use every n-th picture of 60 a second")
     parser.add_argument("--wrong-phone", action="store_true", help="let the second phone of three or four film another dancer all the time")
     parser.add_argument("--mirror", action="store_true", help="let one camera and a mirror stand for two cameras")
-    parser.add_argument("--before", type=float, default=0.3, help="with --mirror: least distance in metres between the hips and the mirror")
+    parser.add_argument("--before", type=float, default=0.15, help="with --mirror: distance in metres that the hips keep to the mirror all the time")
+    parser.add_argument("--draw", type=int, default=7, help="which recordings are chosen at random")
+    parser.add_argument("--without", type=Path, nargs="*", default=[], help="files results*.json of earlier runs, whose recordings are not chosen again")
     parser.add_argument("--free-clocks", action="store_true", help="phones that never compared their clocks")
     parser.add_argument("--parallel", type=int, default=4)
     options = parser.parse_args()
+    options.work = options.work.resolve()
     options.work.mkdir(parents=True, exist_ok=True)
     solver = options.work / "rangle-motion"
     subprocess.run(["go", "build", "-o", solver, "./cmd/rangle-motion"], cwd=REPOSITORY, check=True)
     recordings, chosen = Recordings(options.work), []
+    before = {row["name"] for file in options.without for row in json.loads(file.read_text())}
     for genre in GENRES:
-        names = [name for name in recordings.names if name.startswith(genre)]
-        chosen += [str(name) for name in np.random.default_rng(7).choice(names, min(options.per_genre, len(names)), replace=False)]
+        names = [name for name in recordings.names if name.startswith(genre) and name not in before]
+        chosen += [str(name) for name in np.random.default_rng(options.draw).choice(names, min(options.per_genre, len(names)), replace=False)]
 
     def take(name):
         seen, truth, cameras = recordings.get(name)

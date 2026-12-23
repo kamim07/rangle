@@ -13,6 +13,16 @@ const STANDARD = 9.81, SPREAD = 1.2; // m/s²
 const UPRIGHT = 0.35; // least share of "up" along the picture's height, or along the body of the athlete
 const KEEP = 20000; // milliseconds of turning that are remembered, longer than any recording
 const DRIFT = 0.2; // degrees per second that a gyroscope at rest may report
+const LASTING = 300; // milliseconds; a phone that swings back sooner has spoiled a few pictures only
+
+/**
+ * Degrees by which a phone that stands still may appear to move. With several
+ * phones 2 degrees are hardly seen in the result. At a mirror both views come
+ * from the one phone, so its turn moves everything: 1 degree stays within the
+ * error that the solver states, 2 degrees are far above it, and nothing in the
+ * joints tells (docs/motion-mirror.md).
+ */
+export const STILL = Object.freeze({ phones: { tilted: 3, turned: 2, lasting: 0 }, mirror: { tilted: 1.5, turned: 1, lasting: LASTING } });
 
 /**
  * The line along which gravity runs through the picture, or null. samples are
@@ -71,9 +81,10 @@ export function angleBetween(a, b) {
 /**
  * How far a phone turned away from its first direction, in degrees, or null when
  * the readings do not tell. rows are [x, y, z, time]: degrees per second about
- * the three axes, and milliseconds.
+ * the three axes, and milliseconds. With lasting only that counts which it was
+ * away for at least so many milliseconds.
  */
-export function turning(rows) {
+export function turning(rows, lasting = 0) {
   if (rows.length < FEWEST || rows.some((row, i) => i && row[3] - rows[i - 1][3] > 500)) return null;
   // What it reports at rest: usual among averages of short times, because steps on
   // the floor cancel out within each and a push spoils only one or two of them.
@@ -84,14 +95,32 @@ export function turning(rows) {
     averages.sort((a, b) => a - b);
     return Math.max(-DRIFT, Math.min(DRIFT, averages[averages.length >> 1]));
   });
-  const sum = [0, 0, 0];
-  let far = 0;
+  const sum = [0, 0, 0], away = [0];
   for (let i = 1; i < rows.length; i++) {
     const seconds = (rows[i][3] - rows[i - 1][3]) / 1000;
     for (let k = 0; k < 3; k++) sum[k] += ((rows[i][k] + rows[i - 1][k]) / 2 - rest[k]) * seconds;
-    far = Math.max(far, Math.hypot(...sum));
+    away.push(Math.hypot(...sum));
   }
-  return far;
+  if (!lasting) return Math.max(...away);
+  let far = 0;
+  for (let i = 0, end = 0; i < rows.length; i++) {
+    // What came just before the end of the recording may have lasted.
+    while (end < rows.length && rows[end][3] < rows[i][3] + lasting) end++;
+    if (end === rows.length && i) break;
+    far = Math.max(far, Math.min(...away.slice(i, end)));
+  }
+  return Math.max(far, Math.min(...away.slice(-3)));
+}
+
+/**
+ * What the sensors say about a recording: "moved", "still", or "unknown" when
+ * nothing would have told. before and after are lines of gravity, and turned is
+ * the answer of turning(). Gravity alone does not see a phone that turns to the
+ * side, which is why it cannot vouch for one that stood still.
+ */
+export function stood(before, after, turned, limit) {
+  if (before && after && angleBetween(before, after) > limit.tilted || turned > limit.turned) return 'moved';
+  return turned === null ? 'unknown' : 'still';
 }
 
 const KNOWN = 6, MOST = 30; // votes about the sign
@@ -132,7 +161,7 @@ export class GravitySensor {
   }
 
   /** How far the phone turned between two moments, in degrees, or null. */
-  turned(from, to) { return turning(this.turns.filter(row => row[3] >= from && row[3] <= to)); }
+  turned(from, to, lasting) { return turning(this.turns.filter(row => row[3] >= from && row[3] <= to), lasting); }
 
   /** The line of gravity during the last second, or null. */
   line(now = performance.now()) {
