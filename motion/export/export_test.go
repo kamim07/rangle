@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"slices"
@@ -1046,5 +1047,18 @@ func TestViewerFileRestsInAPose(t *testing.T) {
 func TestUnknownFormat(t *testing.T) {
 	if err := Write(&bytes.Buffer{}, load(t, "throw-standard.rgm"), "fbx"); err == nil {
 		t.Error("accepted")
+	}
+}
+
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("no space left") }
+
+func TestAFullDiskIsNoticed(t *testing.T) {
+	m := load(t, "throw-standard.rgm")
+	for _, format := range Formats {
+		if Write(fullDisk{}, m, format) == nil {
+			t.Errorf("%s: nobody is told that the file is not there", format)
+		}
 	}
 }
