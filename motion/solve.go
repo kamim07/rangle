@@ -566,7 +566,7 @@ func (p *placer) withoutOne(suspect int) (*adjustment, []*view) {
 	var place camera
 	for c := range 4 {
 		turn(c)
-		if placed, spread, ok := attach(v, levelled(v.up), base, best.times); ok && spread < closest {
+		if placed, spread := attach(v, levelled(v.up), base, best.times); spread < closest {
 			choice, closest, place = c, spread, placed
 		}
 		turn(c)

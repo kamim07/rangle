@@ -164,32 +164,37 @@ func median(values []float64) float64 {
 	if len(values) == 0 {
 		return math.NaN()
 	}
-	k, lo, hi := len(values)/2, 0, len(values)-1
-	for lo < hi {
-		pivot := values[lo+(hi-lo)/2]
-		i, j := lo, hi
-		for i <= j {
-			for values[i] < pivot {
-				i++
-			}
-			for pivot < values[j] {
-				j--
-			}
-			if i <= j {
-				values[i], values[j] = values[j], values[i]
-				i++
-				j--
+	k := len(values) / 2 // place of the answer among those that are left
+	for {
+		pivot := values[len(values)/2]
+		below := partition(values, pivot)
+		if below == 0 { // leave out those that equal the least one
+			below = partition(values, math.Nextafter(pivot, math.Inf(1)))
+			if k < below || below == 0 {
+				return pivot
 			}
 		}
-		if k <= j {
-			hi = j
-		} else if k >= i {
-			lo = i
+		if k < below {
+			values = values[:below]
 		} else {
-			break
+			values, k = values[below:], k-below
 		}
 	}
-	return values[k]
+}
+
+// partition moves the values below a limit to the front and counts them. It
+// adds 0 or 1 where a processor would guess a branch wrong half of the time.
+func partition(values []float64, limit float64) int {
+	below := 0
+	for i, v := range values {
+		values[i], values[below] = values[below], v
+		small := 0
+		if v < limit {
+			small = 1
+		}
+		below += small
+	}
+	return below
 }
 
 // quantile expects sorted values.
