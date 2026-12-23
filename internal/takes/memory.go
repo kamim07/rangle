@@ -160,9 +160,11 @@ func (s *MemoryStore) Change(_ context.Context, account publisher.ID, id string,
 	if err := edit(changed); err != nil {
 		return err
 	}
-	s.remove(s.account(account), t)
-	s.accounts[account].takes[id] = changed
-	maps.Copy(s.keys, changed.keys())
+	for key := range t.keys() {
+		delete(s.keys, key)
+	}
+	t.Viewers, t.Notes = changed.Viewers, changed.Notes
+	maps.Copy(s.keys, t.keys())
 	return nil
 }
 

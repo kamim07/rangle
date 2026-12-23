@@ -111,6 +111,10 @@ func storeContract(t *testing.T, store Store) {
 		if err := s.Change(ctx, "club", take.ID, now, func(t *Take) error { t.Notes["x"] = second; return errInvalid }); !errors.Is(err, errInvalid) {
 			t.Fatal("a change that failed half way", err) // it must not show up below
 		}
+		must(s.Change(ctx, "club", take.ID, now, func(t *Take) error { t.Label = "changed"; return nil }))
+		if got, err := s.Take(ctx, "club", take.ID, now); err != nil || got.Label != take.Label {
+			t.Fatal("a change stored more than links and notes", got, err)
+		}
 
 		must(s.CountOpen(ctx, "club", take.ID, "coach", now))
 		must(s.CountOpen(ctx, "club", take.ID, "coach", now.Add(time.Hour)))
