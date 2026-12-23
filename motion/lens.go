@@ -126,7 +126,7 @@ func (a *adjustment) comesCloser() bool {
 // of the view, so every camera is turned until the other one is where it was, or
 // the mirror until its normal is.
 func refocused(cameras []camera, by float64, mirror bool) []camera {
-	moved := func(v vec3) vec3 { return vec3{v[0] / by, v[1] / by, v[2]}.unit(v) }
+	moved := func(v vec3) vec3 { return vec3{v.x / by, v.y / by, v.z}.unit(v) }
 	out := append([]camera(nil), cameras...)
 	if mirror {
 		normal, distance := mirrorOf(cameras)

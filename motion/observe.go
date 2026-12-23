@@ -58,7 +58,7 @@ func raw(t *Track, origin float64) *view {
 		v.exchanged[half], v.smooth[half] = make([]bool, len(t.Frames)), make([]bool, len(t.Frames))
 	}
 	if t.Up != [3]float64{} {
-		v.up, v.level = vec3(t.Up).unit(v.up), true
+		v.up, v.level = vecOf(t.Up).unit(v.up), true
 	}
 	for i := range t.Frames {
 		f := &t.Frames[i]
@@ -122,7 +122,7 @@ func (c *camera) centre() vec3 { return c.r.transpose().apply(c.t).mul(-1) }
 // project returns image coordinates and depth.
 func (c *camera) project(p vec3) (x, y, depth float64) {
 	q := c.r.apply(p).add(c.t)
-	return c.focal * q[0] / q[2], c.focal * q[1] / q[2], q[2]
+	return c.focal * q.x / q.z, c.focal * q.y / q.z, q.z
 }
 
 // ray is the world direction through an image point.
@@ -135,7 +135,7 @@ func (c *camera) ray(xy [2]float64) vec3 {
 // rotation about the vertical is what has to be searched for.
 func levelled(up vec3) mat3 {
 	forward := vec3{0, 0, 1}
-	forward = forward.sub(up.mul(forward.dot(up))).unit(vec3{1, 0, 0}.sub(up.mul(up[0])).unit(vec3{0, 0, 1}))
+	forward = forward.sub(up.mul(forward.dot(up))).unit(vec3{1, 0, 0}.sub(up.mul(up.x)).unit(vec3{0, 0, 1}))
 	left := up.cross(forward)
 	return rows3(forward, left, up)
 }
@@ -149,7 +149,7 @@ func nearestPoint(origins, directions []vec3, weights []float64) (vec3, bool) {
 		if w == 0 {
 			continue
 		}
-		p := mat3{1 - d[0]*d[0], -d[0] * d[1], -d[0] * d[2], -d[1] * d[0], 1 - d[1]*d[1], -d[1] * d[2], -d[2] * d[0], -d[2] * d[1], 1 - d[2]*d[2]}
+		p := mat3{1 - d.x*d.x, -d.x * d.y, -d.x * d.z, -d.y * d.x, 1 - d.y*d.y, -d.y * d.z, -d.z * d.x, -d.z * d.y, 1 - d.z*d.z}
 		for k := range m {
 			m[k] += w * p[k]
 		}

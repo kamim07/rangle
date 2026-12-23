@@ -148,8 +148,8 @@ func (a *adjustment) cost(cameras []camera, points [][Joints]vec3) float64 {
 					continue
 				}
 				q := cam.r.apply(points[i][j]).add(cam.t)
-				z := max(q[2], 0.05)
-				dx, dy := s.xy[j][0]-cam.focal*q[0]/z, s.xy[j][1]-cam.focal*q[1]/z
+				z := max(q.z, 0.05)
+				dx, dy := s.xy[j][0]-cam.focal*q.x/z, s.xy[j][1]-cam.focal*q.y/z
 				value, _ := robust((dx*dx+dy*dy)/(sightingSigma*sightingSigma), sightingKnee/sightingSigma)
 				total += s.conf[j] * value
 			}
@@ -185,16 +185,16 @@ func (a *adjustment) linearise(hc [][cameraParams * cameraParams]float64, gc [][
 				}
 				spun := cam.r.apply(a.points[i][j])
 				q := spun.add(cam.t)
-				z := max(q[2], 0.05)
-				x, y, f := q[0]/z, q[1]/z, cam.focal
+				z := max(q.z, 0.05)
+				x, y, f := q.x/z, q.y/z, cam.focal
 				r := [2]float64{s.xy[j][0] - f*x, s.xy[j][1] - f*y}
 				_, w := robust((r[0]*r[0]+r[1]*r[1])*whiten, sightingKnee/sightingSigma)
 				w *= s.conf[j] * whiten
 				// d(image)/d(camera point)
 				jp := [2]vec3{{f / z, 0, -f * x / z}, {0, f / z, -f * y / z}}
-				var jx [2]vec3
+				var jx [2][3]float64
 				for k := range 2 {
-					jx[k] = cam.r.transpose().apply(jp[k])
+					jx[k] = cam.r.transpose().apply(jp[k]).array()
 				}
 				at := 3 * slot[j]
 				for p := range 3 {
@@ -209,7 +209,7 @@ func (a *adjustment) linearise(hc [][cameraParams * cameraParams]float64, gc [][
 				var jc [2][cameraParams]float64
 				for k := range 2 {
 					turn := spun.cross(jp[k]) // jp · (ω × spun) = ω · (spun × jp)
-					jc[k] = [cameraParams]float64{turn[0], turn[1], turn[2], jp[k][0], jp[k][1], jp[k][2], 0, -s.velocity[j][k]}
+					jc[k] = [cameraParams]float64{turn.x, turn.y, turn.z, jp[k].x, jp[k].y, jp[k].z, 0, -s.velocity[j][k]}
 				}
 				jc[0][6], jc[1][6] = f*x, f*y
 				for p := range cameraParams {
@@ -237,11 +237,11 @@ func (a *adjustment) linearise(hc [][cameraParams * cameraParams]float64, gc [][
 		up := cam.r.apply(vec3{0, 0, 1})
 		w := 1 / (sigma * sigma)
 		// d(r·up)/dω = -[up]×, so the gradient is up × residual.
-		g := up.cross(level)
+		g, u := up.cross(level).array(), up.array()
 		for p := range 3 {
 			gc[c][p] += w * g[p]
 			for q := range 3 {
-				d := -up[p] * up[q]
+				d := -u[p] * u[q]
 				if p == q {
 					d += 1
 				}
@@ -258,12 +258,12 @@ func (a *adjustment) linearise(hc [][cameraParams * cameraParams]float64, gc [][
 func (a *adjustment) linkTerms(i int, b *poseBlock) {
 	for _, l := range links {
 		p, q := l.ends(func(j int) vec3 { return a.points[i][j] })
-		d := p.sub(q)
-		n := d.norm()
+		along := p.sub(q)
+		n := along.norm()
 		if n < 1e-6 {
 			continue
 		}
-		d = d.mul(1 / n)
+		d := along.mul(1 / n).array()
 		s := linkSigma[l.segment]
 		e := (n - a.body[l.segment]) / s
 		_, w := robust(e*e, 3)

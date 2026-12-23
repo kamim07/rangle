@@ -72,11 +72,11 @@ func lowest(p *[Joints]vec3, states *[Joints]State) (float64, bool) {
 			if states[heel] == Missing && states[toe] == Missing {
 				drop = ankleHeight
 			}
-			z = min(z, p[ankle][2]-drop)
+			z = min(z, p[ankle].z-drop)
 		}
 		for _, j := range foot[1:] {
 			if states[j] != Missing {
-				z = min(z, p[j][2])
+				z = min(z, p[j].z)
 			}
 		}
 	}

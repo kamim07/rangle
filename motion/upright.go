@@ -40,7 +40,7 @@ func (l leaning) moves(poses [][Joints]vec3, states [][Joints]State) float64 {
 	middle = middle.mul(1 / n)
 	each(func(p vec3) {
 		q := p.sub(middle)
-		sum += (l.xx+l.yy)*q[2]*q[2] + l.xx*q[1]*q[1] + l.yy*q[0]*q[0] - 2*l.xy*q[0]*q[1]
+		sum += (l.xx+l.yy)*q.z*q.z + l.xx*q.y*q.y + l.yy*q.x*q.x - 2*l.xy*q.x*q.y
 	})
 	return math.Sqrt(sum / n)
 }
@@ -56,8 +56,8 @@ func (a *adjustment) stance(seen [][Joints]bool) (vec3, bool) {
 			upper := levels[k+1]
 			if s[lower[0]] && s[lower[1]] && s[upper[0]] && s[upper[1]] {
 				d := p[upper[0]].mid(p[upper[1]]).sub(p[lower[0]].mid(p[lower[1]])).unit(vec3{})
-				for n := range axes {
-					axes[n] = append(axes[n], d[n])
+				for n, v := range d.array() {
+					axes[n] = append(axes[n], v)
 				}
 			}
 		}
@@ -70,7 +70,7 @@ func (a *adjustment) stance(seen [][Joints]bool) (vec3, bool) {
 
 // tip turns the whole scene so that up points to the z axis.
 func (a *adjustment) tip(up vec3) {
-	turn := rotation(up.cross(vec3{0, 0, 1}).unit(vec3{1, 0, 0}).mul(math.Acos(min(up[2], 1))))
+	turn := rotation(up.cross(vec3{0, 0, 1}).unit(vec3{1, 0, 0}).mul(math.Acos(min(up.z, 1))))
 	for i := range a.points {
 		for j := range a.points[i] {
 			a.points[i][j] = turn.apply(a.points[i][j])
@@ -86,7 +86,7 @@ func (a *adjustment) tip(up vec3) {
 func (a *adjustment) standUp() (leaning, error) {
 	seen := a.sharedJoints()
 	up, ok := a.stance(seen)
-	if ok && up[2] < -0.5 { // more than somebody who lies on the floor
+	if ok && up.z < -0.5 { // more than somebody who lies on the floor
 		return leaning{}, problem("upside_down")
 	}
 	for _, v := range a.views {
@@ -95,7 +95,7 @@ func (a *adjustment) standUp() (leaning, error) {
 		}
 	}
 	doubt := unlevelSigma
-	if ok && math.Acos(min(up[2], 1)) < stanceLimit {
+	if ok && math.Acos(min(up.z, 1)) < stanceLimit {
 		trust := unlevelSigma * unlevelSigma / (unlevelSigma*unlevelSigma + stanceSigma*stanceSigma)
 		a.tip(vec3{0, 0, 1}.mul(1 - trust).add(up.mul(trust)).unit(vec3{0, 0, 1}))
 		doubt = stanceSigma
@@ -113,9 +113,9 @@ func (a *adjustment) level(seen [][Joints]bool, doubt float64) leaning {
 			for j := LeftAnkle; j <= RightToe; j++ {
 				p := a.points[i][j]
 				if j <= RightAnkle {
-					p[2] -= ankleHeight
+					p.z -= ankleHeight
 				}
-				if seen[i][j] && (!found || p[2] < low[2]) {
+				if seen[i][j] && (!found || p.z < low.z) {
 					low, found = p, true
 				}
 			}
@@ -129,18 +129,18 @@ func (a *adjustment) level(seen [][Joints]bool, doubt float64) leaning {
 	var fit vec3
 	known := mat3{}
 	for range 8 {
-		m, b := mat3{1e-6, 0, 0, 0, 1 / (doubt * doubt), 0, 0, 0, 1 / (doubt * doubt)}, vec3{}
+		m, b := mat3{1e-6, 0, 0, 0, 1 / (doubt * doubt), 0, 0, 0, 1 / (doubt * doubt)}, [3]float64{}
 		for _, p := range steps {
-			row, off := vec3{1, p[0], p[1]}, p[2]-fit[0]-fit[1]*p[0]-fit[2]*p[1]
+			row, off := [3]float64{1, p.x, p.y}, p.z-fit.x-fit.y*p.x-fit.z*p.y
 			weight := 1 / (1 + off*off/(4*stepSigma*stepSigma)) / (stepSigma * stepSigma)
 			for r := range 3 {
-				b[r] += weight * row[r] * p[2]
+				b[r] += weight * row[r] * p.z
 				for c := range 3 {
 					m[3*r+c] += weight * row[r] * row[c]
 				}
 			}
 		}
-		x, ok := solve3(m, b)
+		x, ok := solve3(m, vecOf(b))
 		if !ok {
 			break
 		}
@@ -150,9 +150,9 @@ func (a *adjustment) level(seen [][Joints]bool, doubt float64) leaning {
 	if x, okx := solve3(known, vec3{0, 1, 0}); okx {
 		if y, oky := solve3(known, vec3{0, 0, 1}); oky {
 			// A slope along x is a turn about y.
-			left = leaning{xx: y[2], yy: x[1], xy: -x[2]}
+			left = leaning{xx: y.z, yy: x.y, xy: -x.z}
 		}
 	}
-	a.tip(vec3{-fit[1], -fit[2], 1}.unit(vec3{0, 0, 1}))
+	a.tip(vec3{-fit.y, -fit.z, 1}.unit(vec3{0, 0, 1}))
 	return left
 }

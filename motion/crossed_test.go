@@ -11,15 +11,13 @@ import (
 func walked(before func(i int) float64, n int) (rows []moment, normal vec3, distance float64) {
 	r := rand.New(rand.NewPCG(1, 2))
 	normal, distance = vec3{math.Sin(0.7), 0, math.Cos(0.7)}, 3
-	along := vec3{normal[2], 0, -normal[0]}
+	along := vec3{normal.z, 0, -normal.x}
 	for i := range n {
 		m := moment{at: float64(i) / 30, frame: [2]int{i, i}, known: true}
 		var distances []float64
 		for k := range middles {
 			at := normal.mul(distance - before(i)).add(along.mul(0.4*math.Sin(float64(i)/20) + 0.1*float64(k%3))).add(vec3{0, 0.15 * float64(k), 0})
-			for axis := range 3 {
-				at[axis] += 0.03 * r.NormFloat64()
-			}
+			at = at.add(vec3{r.NormFloat64(), r.NormFloat64(), r.NormFloat64()}.mul(0.03))
 			m.place[k], m.seen[k] = at, true
 			distances = append(distances, distance-normal.dot(at))
 		}

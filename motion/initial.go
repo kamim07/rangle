@@ -99,12 +99,12 @@ func (s *pairSearch) score(heading float64, passes int) (spread float64, move ve
 				r := s.errs[i] / (2 * spread)
 				w = 1 / (1 + r*r)
 			}
-			m[0] += w * n[0] * n[0]
-			m[1] += w * n[0] * n[1]
-			m[2] += w * n[0] * n[2]
-			m[4] += w * n[1] * n[1]
-			m[5] += w * n[1] * n[2]
-			m[8] += w * n[2] * n[2]
+			m[0] += w * n.x * n.x
+			m[1] += w * n.x * n.y
+			m[2] += w * n.x * n.z
+			m[4] += w * n.y * n.y
+			m[5] += w * n.y * n.z
+			m[8] += w * n.z * n.z
 		}
 		m[3], m[6], m[7] = m[1], m[2], m[5]
 		move = smallestAxis(m)
@@ -161,7 +161,7 @@ func searchPair(views []*view, level []mat3, a, b int, times []float64) []guess 
 func alike(a, b *view, levelA, levelB mat3, times []float64) float64 {
 	angles := func(level mat3, xy [2]float64) [2]float64 {
 		d := level.apply(vec3{xy[0] / focalPrior, xy[1] / focalPrior, 1}).unit(vec3{})
-		return [2]float64{math.Atan2(d[1], d[0]), math.Asin(d[2])}
+		return [2]float64{math.Atan2(d.y, d.x), math.Asin(d.z)}
 	}
 	best := math.Inf(1)
 	var first, second sighting
@@ -525,14 +525,14 @@ func attach(v *view, level mat3, base *rig, times []float64) (camera, float64, b
 	errs := make([]float64, growSamples)
 	sorted := make([]float64, 0, growSamples)
 	rays := make([]vec3, growSamples)
-	var rows [][2]vec3 // solved point, levelled ray
+	var rows []struct{ point, ray vec3 } // solved, levelled
 	gather := func(clock float64) bool {
 		rows = rows[:0]
 		for i, time := range times {
 			v.at(time+clock, &s)
 			for j := range Joints {
 				if base.seen[i][j] && s.conf[j] > 0.4 {
-					rows = append(rows, [2]vec3{base.points[i][j], level.apply(vec3{s.xy[j][0] / focalPrior, s.xy[j][1] / focalPrior, 1}).unit(vec3{})})
+					rows = append(rows, struct{ point, ray vec3 }{base.points[i][j], level.apply(vec3{s.xy[j][0] / focalPrior, s.xy[j][1] / focalPrior, 1}).unit(vec3{})})
 				}
 			}
 		}
@@ -546,34 +546,28 @@ func attach(v *view, level mat3, base *rig, times []float64) (camera, float64, b
 		var centre vec3
 		front := 0
 		for i, row := range rows {
-			rays[i] = turn.apply(row[1])
+			rays[i] = turn.apply(row.ray)
 		}
 		for pass := range 3 {
-			var m mat3
-			var b vec3
+			var mx, my, mz, b vec3
 			for i, row := range rows {
 				w := 1.0
 				if pass > 0 {
 					r := errs[i] / (2 * spread)
 					w = 1 / (1 + r*r)
 				}
-				d, point := rays[i], row[0]
-				along := d.dot(point)
-				for p := range 3 {
-					for q := range 3 {
-						m[3*p+q] -= w * d[p] * d[q]
-					}
-					m[4*p] += w
-					b[p] += w * (point[p] - d[p]*along)
-				}
+				d := rays[i]
+				mx, my, mz = mx.sub(d.mul(w*d.x)), my.sub(d.mul(w*d.y)), mz.sub(d.mul(w*d.z))
+				mx.x, my.y, mz.z = mx.x+w, my.y+w, mz.z+w
+				b = b.add(row.point.sub(d.mul(d.dot(row.point))).mul(w))
 			}
 			var ok bool
-			if centre, ok = solve3(m, b); !ok {
+			if centre, ok = solve3(rows3(mx, my, mz), b); !ok {
 				return
 			}
 			sorted, front = sorted[:0], 0
 			for i, row := range rows {
-				to := row[0].sub(centre)
+				to := row.point.sub(centre)
 				errs[i] = rays[i].cross(to).norm() / (to.norm() + 1e-9)
 				if rays[i].dot(to) > 0 {
 					front++

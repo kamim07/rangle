@@ -199,7 +199,7 @@ func (m *Motion) unlikelyLink() string {
 				pose[l.to[0]].State == Missing || pose[l.to[1]].State == Missing {
 				continue
 			}
-			a, b := l.ends(func(j int) vec3 { return pose[j].Position })
+			a, b := l.ends(func(j int) vec3 { return vecOf(pose[j].Position) })
 			d, usual := a.distance(b), body[l.segment]
 			likely := d <= 2.2*usual+longestLink && 0.3*usual-shortestLink <= d
 			if m.Standard {

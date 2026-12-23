@@ -89,7 +89,7 @@ func (t *Track) validate() error {
 	if !(t.ClockSigma >= 0 && t.ClockSigma <= maxOwnClock) {
 		return trackError("clock uncertainty is outside 0..%g s", maxOwnClock)
 	}
-	if n := vec3(t.Up).norm(); n != 0 && !(math.Abs(n-1) < 1e-3) {
+	if n := vecOf(t.Up).norm(); n != 0 && !(math.Abs(n-1) < 1e-3) {
 		return trackError("up direction is not a unit vector")
 	}
 	first := t.Frames[0].Time

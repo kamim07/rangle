@@ -36,7 +36,7 @@ const (
 func passes(normal vec3, focal float64, person, reflection [2]float64) float64 {
 	p, q := vec3{person[0] / focal, person[1] / focal, 1}, vec3{-reflection[0] / focal, reflection[1] / focal, 1}
 	u, v := normal.cross(q), normal.cross(p)
-	return focal * p.dot(u) / math.Sqrt(u[0]*u[0]+u[1]*u[1]+v[0]*v[0]+v[1]*v[1]+1e-12)
+	return focal * p.dot(u) / math.Sqrt(u.x*u.x+u.y*u.y+v.x*v.x+v.y*v.y+1e-12)
 }
 
 // strange tells whether the reflection is that of somebody else.

@@ -56,7 +56,7 @@ func otherSide(j int) int {
 // mirrored tells that the second view is the reflection seen by the first.
 func mirrored(views []*view) bool { return len(views) == 2 && views[1].reflection }
 
-func flip(v vec3) vec3 { return vec3{-v[0], v[1], v[2]} }
+func flip(v vec3) vec3 { return vec3{-v.x, v.y, v.z} }
 
 // reflect mirrors a direction in a plane with this unit normal.
 func reflect(v, normal vec3) vec3 { return v.sub(normal.mul(2 * v.dot(normal))) }
@@ -68,7 +68,7 @@ func behind(phone camera, normal vec3, distance float64) camera {
 	for k := range 3 {
 		// The columns of a rotation are the world's axes as the phone sees them.
 		axis := flip(reflect(vec3{phone.r[k], phone.r[3+k], phone.r[6+k]}, normal))
-		out.r[k], out.r[3+k], out.r[6+k] = axis[0], axis[1], axis[2]
+		out.r[k], out.r[3+k], out.r[6+k] = axis.x, axis.y, axis.z
 	}
 	out.t = flip(normal.mul(2 * distance))
 	return out
@@ -187,20 +187,18 @@ func opposite(r *rig) bool {
 func moves(cameras []camera) (rows [cameraPair][mirrorParams]float64) {
 	normal, distance := mirrorOf(cameras)
 	set := func(at, unknown int, v vec3) {
-		for k := range 3 {
-			rows[at+k][unknown] = v[k]
+		for k, value := range v.array() {
+			rows[at+k][unknown] = value
 		}
 	}
 	const reflection, translation = cameraParams, 3
-	for k := range 3 {
-		var axis vec3
-		axis[k] = 1
+	for k, axis := range [3]vec3{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}} {
 		set(0, k, axis)
 		set(reflection, k, flip(reflect(axis, normal)))
 	}
 	rows[6][3], rows[reflection+6][3] = 1, 1
 	across := normal.cross(vec3{1, 0, 0})
-	if math.Abs(normal[0]) > 0.7 {
+	if math.Abs(normal.x) > 0.7 {
 		across = normal.cross(vec3{0, 1, 0})
 	}
 	across = across.unit(vec3{})
@@ -219,9 +217,7 @@ func lean(cameras []camera) (value float64, change [mirrorParams]float64) {
 	up := cameras[0].r.apply(vec3{0, 0, 1})
 	turn := up.cross(normal)
 	rows := moves(cameras)
-	for k := range 3 {
-		change[k] = turn[k]
-	}
+	change[0], change[1], change[2] = turn.x, turn.y, turn.z
 	for k := 4; k < 6; k++ {
 		// Rows of the reflection's turn hold -2F times the axis.
 		axis := flip(vec3{rows[cameraParams][k], rows[cameraParams+1][k], rows[cameraParams+2][k]}).mul(-0.5)

@@ -94,8 +94,8 @@ func (a *adjustment) shapeChange(moves [][Joints]vec3) float64 {
 	for i := range moves {
 		for j := range Joints {
 			p, d := a.points[i][j].sub(middle), moves[i][j].sub(shift)
-			turn += p[0]*d[1] - p[1]*d[0]
-			size += p[0]*p[0] + p[1]*p[1]
+			turn += p.x*d.y - p.y*d.x
+			size += p.x*p.x + p.y*p.y
 		}
 	}
 	turn /= max(size, 1e-9)
@@ -103,7 +103,7 @@ func (a *adjustment) shapeChange(moves [][Joints]vec3) float64 {
 	for i := range moves {
 		for j := range Joints {
 			p, d := a.points[i][j].sub(middle), moves[i][j].sub(shift)
-			d = d.sub(vec3{-p[1] * turn, p[0] * turn, 0})
+			d = d.sub(vec3{-p.y * turn, p.x * turn, 0})
 			sum += d.dot(d)
 		}
 	}

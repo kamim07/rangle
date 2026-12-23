@@ -93,20 +93,14 @@ func (d demand) met(rival, cost float64) bool {
 	return rival >= max(d.least, 0.5+d.slope*cost)
 }
 
-// square holds the products of the coordinates of a ray in the order of
-// squareOf. It is zero for a joint that was not seen.
+// square holds the products of the coordinates of a ray; placeOf tells where the
+// one of two axes is. It is zero for a joint that was not seen.
 type square [6]float64
 
-var (
-	squareOf = [6][2]int{{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}}
-	placeOf  = [3][3]int{{0, 3, 4}, {3, 1, 5}, {4, 5, 2}}
-)
+var placeOf = [3][3]int{{0, 3, 4}, {3, 1, 5}, {4, 5, 2}}
 
-func squareRay(r vec3) (s square) {
-	for k, p := range squareOf {
-		s[k] = r[p[0]] * r[p[1]]
-	}
-	return s
+func squareRay(r vec3) square {
+	return square{r.x * r.x, r.y * r.y, r.z * r.z, r.x * r.y, r.x * r.z, r.y * r.z}
 }
 
 // moments sums the products of the squares of two rays to the same joint. No

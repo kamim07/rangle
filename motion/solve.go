@@ -704,8 +704,8 @@ func figureGap(p, q [][Joints]vec3) float64 {
 	for i := range p {
 		for j := range Joints {
 			a, b := p[i][j].sub(pm), q[i][j].sub(qm)
-			cos += a[0]*b[0] + a[1]*b[1]
-			sin += a[0]*b[1] - a[1]*b[0]
+			cos += a.x*b.x + a.y*b.y
+			sin += a.x*b.y - a.y*b.x
 		}
 	}
 	turn := yaw(math.Atan2(sin, cos))
@@ -1083,7 +1083,7 @@ func build(poses [][Joints]vec3, states [][Joints]State, own lengths, options Op
 			continue
 		}
 		middle := p[LeftHip].mid(p[RightHip])
-		middleX, middleY = append(middleX, middle[0]), append(middleY, middle[1])
+		middleX, middleY = append(middleX, middle.x), append(middleY, middle.y)
 		if heading == (vec3{}) {
 			heading = p[LeftHip].sub(p[RightHip]).cross(vec3{0, 0, 1}).unit(vec3{})
 		}
@@ -1093,7 +1093,7 @@ func build(poses [][Joints]vec3, states [][Joints]State, own lengths, options Op
 	}
 	sort.Float64s(ground)
 	origin := vec3{median(middleX), median(middleY), quantile(ground, 0.03)}
-	turn := yaw(-math.Atan2(heading[1], heading[0]))
+	turn := yaw(-math.Atan2(heading.y, heading.x))
 	place := func(p vec3) vec3 { return turn.apply(p.sub(origin)) }
 
 	m := &Motion{FrameRate: rate, Standard: options.Standard, Cameras: len(cameras),
@@ -1123,8 +1123,8 @@ func build(poses [][Joints]vec3, states [][Joints]State, own lengths, options Op
 	}
 	for c := range cameras {
 		back := cameras[c].r.transpose()
-		report.Cameras[c].Position = place(cameras[c].centre())
-		report.Cameras[c].Forward = turn.apply(back.apply(vec3{0, 0, 1}))
+		report.Cameras[c].Position = place(cameras[c].centre()).array()
+		report.Cameras[c].Forward = turn.apply(back.apply(vec3{0, 0, 1})).array()
 	}
 	return m
 }
