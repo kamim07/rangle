@@ -174,6 +174,7 @@ export const words = Object.freeze({
   'pair.aboutExample': 'Pada suatu saat dalam rentang ini, contoh berlangsung sekitar {seconds} lebih lama. Langkah-langkahnya terlalu mirip untuk mengetahui kapan.',
   'pair.aboutAttempt': 'Pada suatu saat dalam rentang ini, gerakan yang dibandingkan berlangsung sekitar {seconds} lebih lama. Langkah-langkahnya terlalu mirip untuk mengetahui kapan.',
   'pair.judge': 'Perbedaan bukan berarti kesalahan. Perlu diubah atau tidak, gurulah yang menentukan.',
+  'pair.part': 'Jika hanya satu bagian yang dilatih, bandingkan dengan contoh yang hanya berisi bagian itu.',
   'pair.tempo': 'Kecepatan dibandingkan dengan contoh',
   'pair.unseen': 'Tidak cukup terukur untuk dibandingkan: {joints}',
   'pair.refused': 'Kedua gerakan ini tidak dapat dibandingkan',

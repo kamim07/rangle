@@ -310,6 +310,7 @@ test('what only one of the two does, the pace, and what the comparison is silent
   await page.click('#only-list button');
   // The player begins where the stretch does.
   await page.waitForFunction(() => document.querySelector('#pair-player').shadowRoot.querySelector('input').getAttribute('aria-valuetext') === '0.67 seconds');
+  assert.ok(await page.isVisible('[data-t="pair.part"]'));
   await leave(page);
   page = await compare({ notes: ['little_compared', 'body_unseen'] });
   assert.doesNotMatch(await page.innerText('#pair-found'), /No difference|no difference/);
