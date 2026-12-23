@@ -65,7 +65,7 @@ func lay(a, b *pose) overlap {
 // tried when the movements do not fit at the same tempo. A path bridges what lies
 // between them. Practising at a third of the speed is nothing unusual, and nor is
 // a teacher who shows it slowly.
-var tempos = [...]float64{1.6, 1 / 1.6, 2.5, 1 / 2.5, 4, 1.0 / 4}
+var tempos = [...]float64{1.6, 1 / 1.6, 2.5, 1 / 2.5, longestTime, 1 / longestTime}
 
 // sampled is the movement at equal distances in time.
 func (p *person) sampled(every float64) []pose {
@@ -90,20 +90,23 @@ func (p path) last() [2]int  { return p.pairs[len(p.pairs)-1] }
 // alignment is what two movements have in common, in the order of time. main is
 // the stretch that says most for it.
 type alignment struct {
-	path         // main
-	paths []path // all of them
-	tempo float64
-	steps [2]float64 // seconds of a step of the teacher and of the learner
+	path          // main
+	paths  []path // all of them
+	tempo  float64
+	steps  [2]float64 // seconds of a step of the teacher and of the learner
+	near   distances
+	moving float64 // gain of the main stretch without the rests
 }
 
 // distances says for every pair of instants how far the bodies are apart.
 type distances struct {
-	of   []float32
-	n, m int
+	of    []float32
+	n, m  int
+	still [2][]bool // whether the teacher and the learner stand still at each of their instants
 }
 
 func distancesOf(p, q []pose) distances {
-	d := distances{make([]float32, len(p)*len(q)), len(p), len(q)}
+	d := distances{of: make([]float32, len(p)*len(q)), n: len(p), m: len(q)}
 	// Along a diagonal both go on together, so only the overlaps of one stretch
 	// have to be kept.
 	const long = 2*stretch + 1
@@ -161,12 +164,16 @@ func (d *distances) best(from, to [2]int) path {
 		for j := range m {
 			at := i*m + j
 			here := float32(max(alike-float64(row[j]), -alike))
-			gain[goes][at] = max(here, 0)
+			both := here
+			if d.still[0][from[0]+i] != d.still[1][from[1]+j] {
+				both -= detour // to move a little is not like standing still
+			}
+			gain[goes][at] = max(both, 0)
 			for k, move := range moves {
 				if i < move[0] || j < move[1] {
 					continue
 				}
-				price := here*float32(move[0]+move[1])/2 - float32(k&1|k>>1)*detour
+				price := both*float32(move[0]+move[1])/2 - float32(k&1|k>>1)*detour
 				for w := range ways {
 					if total := gain[w][at-move[0]*m-move[1]] + price; total > gain[goes][at] {
 						gain[goes][at], way[goes][at] = total, int8(1+k*ways+w)
@@ -182,8 +189,15 @@ func (d *distances) best(from, to [2]int) path {
 				if w == teacherGoes && i == 0 || w == learnerGoes && j == 0 {
 					continue
 				}
+				// Whoever passes a rest while the other one waits does nothing that the
+				// other one could be like or unlike. Only to begin a wait has its price, or
+				// a path would skip rests wherever that makes it a little more alike.
+				price := here/2 - detour
+				if w == teacherGoes && d.still[0][from[0]+i] || w == learnerGoes && d.still[1][from[1]+j] {
+					price = 0
+				}
 				for last := range ways {
-					total := gain[last][before] + here/2 - detour
+					total := gain[last][before] + price
 					if last != w {
 						total -= stopping
 					}
@@ -258,8 +272,25 @@ func (p path) enough() bool {
 func align(a, b *person, tempo float64) alignment {
 	out := alignment{tempo: tempo, steps: [2]float64{step * max(1/tempo, 1), step * max(tempo, 1)}}
 	d := distancesOf(a.sampled(out.steps[0]), b.sampled(out.steps[1]))
-	out.path = d.best([2]int{}, [2]int{d.n, d.m})
+	for i := range d.n {
+		d.still[0] = append(d.still[0], a.still(float64(i)*out.steps[0]))
+	}
+	for i := range d.m {
+		d.still[1] = append(d.still[1], b.still(float64(i)*out.steps[1]))
+	}
+	out.near, out.path = d, d.best([2]int{}, [2]int{d.n, d.m})
 	out.paths = d.again(out.path, [2]int{}, [2]int{d.n, d.m}, folds)
+	for i := 1; i < len(out.pairs); i++ {
+		if out.idle(i, d.still) {
+			continue
+		}
+		pair, before := out.pairs[i], out.pairs[i-1]
+		mine, theirs := pair[0]-before[0], pair[1]-before[1]
+		out.moving += max(alike-float64(d.of[pair[0]*d.m+pair[1]]), -alike) * float64(mine+theirs) / 2
+		if mine != theirs {
+			out.moving -= detour
+		}
+	}
 	return out
 }
 
@@ -280,36 +311,37 @@ func (a alignment) comparable(p, q *person) bool {
 }
 
 const (
-	sameKind   = 0.14 // metres between matched poses on average
-	commonPart = 0.33 // of the shorter movement
-	mirrorGain = 1.25 // how much more alike the mirror image has to be
-	tempoGain  = 1.10 // and how much more alike the movements have to be at another tempo
-	shortest   = 1.0  // seconds
-	longest    = 60.5 // seconds, more than any phone records
-	fewest     = 10   // poses per second
+	sameKind    = 0.14 // metres between matched poses on average
+	commonPart  = 0.33 // of the shorter movement
+	mirrorGain  = 1.25 // how much more alike the mirror image has to be
+	longestTime = 4.0  // times as long as the other one that either may take
+	shortest    = 1.0  // seconds
+	longest     = 60.5 // seconds, more than any phone records
+	fewest      = 10   // poses per second
 )
 
-// atBestTempo tries other tempos unless the movements fit well as they are. It
-// takes one that makes them more alike, or as alike and closer to how fast the
-// path really goes.
+// atBestTempo tries other tempos unless the movements fit well as they are, and
+// takes the one in which they are most alike. Poses that are held fit at every
+// tempo, so only the movement between them counts: whoever holds them for half as
+// long is not twice as fast.
 func atBestTempo(a, b *person) alignment {
 	out := align(a, b, 1)
 	if out.mean < surely && out.common() >= whole*max(a.seconds(), b.seconds())/step {
 		return out
 	}
-	for _, tempo := range tempos {
-		off := func(tempo float64) float64 { return math.Abs(math.Log(out.slope() / tempo)) }
-		if other := align(a, b, tempo); other.gain > tempoGain*out.gain || other.gain > out.gain/tempoGain && off(tempo) < off(out.tempo) {
+	try := func(tempo float64) {
+		if other := align(a, b, tempo); other.moving > out.moving {
 			out = other
 		}
 	}
+	for _, tempo := range tempos {
+		try(tempo)
+	}
+	// Whoever does everything evenly slower, rests as well, is just as much slower
+	// from the beginning to the end.
+	first, last := out.first(), out.last()
+	try(min(max(float64(last[1]-first[1])*out.steps[1]/max(float64(last[0]-first[0])*out.steps[0], step), 1/longestTime), longestTime))
 	return out
-}
-
-// slope is how many seconds the learner takes for one of the teacher on the way.
-func (a alignment) slope() float64 {
-	first, last := a.first(), a.last()
-	return max(float64(last[1]-first[1]), 1) * a.steps[1] / (max(float64(last[0]-first[0]), 1) * a.steps[0])
 }
 
 // pathOf lays the movements side by side if that can be done.
@@ -331,7 +363,7 @@ func pathOf(a, b *person) (alignment, error) {
 func (a alignment) stretches() [][][2]int {
 	var out [][][2]int
 	for _, p := range a.paths {
-		out = append(out, p.stretches()...)
+		out = append(out, p.gathered(a.near.still).stretches()...)
 	}
 	return out
 }

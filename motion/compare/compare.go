@@ -31,12 +31,13 @@ type Result struct {
 	Turns []int `json:"turns"`
 	// Findings are the differences that can be told, the clearest first.
 	Findings []Finding `json:"findings"`
-	// Pace is there when the learner is faster or slower for most of the time.
+	// Pace is there when the learner moves faster or slower for most of the time.
 	Pace *Pace `json:"pace,omitempty"`
 	// Tempo has the parts in which the learner is faster or slower than that, in
 	// time order.
 	Tempo []Tempo `json:"tempo"`
-	// Only has what one of the two does and the other does not, in time order.
+	// Only has what one of the two does and the other one, who was seen meanwhile,
+	// does not, in time order.
 	Only []Only `json:"only"`
 	// Limits tell for every joint how much of it was compared and how large a
 	// difference had to be, so that silence about a joint can be understood.
@@ -82,23 +83,25 @@ type Only struct {
 	Learner [2]int `json:"learner"`
 }
 
-// Pace is how much faster (positive) or slower the learner is, in percent of the
-// teacher's tempo.
+// Pace is how much faster (positive) or slower the learner moves, in percent of
+// the teacher's tempo. How long poses are held is not in it.
 type Pace struct {
 	Percent int `json:"percent"`
 	Limit   int `json:"limit"`
 }
 
 // Tempo is a part in which the learner is faster (positive) or slower, compared
-// with Pace if there is one, or a moment at which one of the two waits and the
-// other does not. Whoever waits stands still.
+// with Pace if there is one, or a rest that one of the two holds for longer.
+// Whoever waits stands still: every joint and the hips stay where they are.
 type Tempo struct {
 	Teacher [2]int `json:"teacher"`
 	Learner [2]int `json:"learner"`
 	Percent int    `json:"percent"`
 	Limit   int    `json:"limit"`
 	// Wait is by how many milliseconds longer the learner waits; negative where
-	// the teacher does. Percent and Limit are 0 then.
+	// the teacher does. Percent and Limit are 0 then, and Teacher and Learner reach
+	// from the beginning to the end of the rest in either, which may be one instant.
+	// What the pace explains is not in it.
 	Wait int `json:"wait,omitempty"`
 }
 
@@ -144,7 +147,12 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 	}
 	dt := 1 / a.rate
 	r := &Result{Tempo: []Tempo{}, Only: []Only{}}
-	everything := r.gaps(found, a, b, rough.tempo)
+	pace, limit := usualPace(found, dt)
+	rests := pace // at which the learner may rest as well without waiting
+	if pace == 1 {
+		rests = rough.tempo
+	}
+	everything := r.gaps(found, a, b, rough, rests)
 	all := differences(found)
 	scale := strictness(a, b, found, rough.tempo)
 	var events []event
@@ -153,14 +161,13 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 	}
 	r.Findings = grouped(events, found, b.rate)
 	r.Limits = told(all, dt, scale)
-	r.tempo(found, dt, b.rate)
-	r.Notes = r.notes(found, everything)
+	r.tempo(found, dt, b.rate, pace, limit)
+	r.Notes = r.notes(found, dt, everything)
 	return r, nil
 }
 
 // tempo adds the pace and the parts of another tempo, all in the order of time.
-func (r *Result) tempo(found []match, dt, rate float64) {
-	pace, limit := usualPace(found, dt)
+func (r *Result) tempo(found []match, dt, rate, pace, limit float64) {
 	if pace != 1 {
 		r.Pace = &Pace{int(math.Round(100 * (1/pace - 1))), int(math.Ceil(limit))}
 	}
@@ -177,7 +184,7 @@ func (r *Result) tempo(found []match, dt, rate float64) {
 const enough = 50
 
 // notes says what silence means: how much of the body and of the time it covers.
-func (r *Result) notes(found []match, everything bool) []string {
+func (r *Result) notes(found []match, dt float64, everything bool) []string {
 	sum, bodies, ends := 0, false, false
 	for _, l := range r.Limits {
 		switch part := l.Joint[strings.Index(l.Joint, "_")+1:]; part {
@@ -188,12 +195,16 @@ func (r *Result) notes(found []match, everything bool) []string {
 			ends = ends || l.Percent < enough
 		}
 	}
-	seen := 0
+	// In a stretch without one of the two, something could have been done that
+	// would have been told had it been seen.
+	seen, away, longest := 0, 0, 0
 	for i := range found {
-		if found[i].a.here() && found[i].b.here() {
-			seen++
+		if away++; found[i].a.here() && found[i].b.here() {
+			seen, away = seen+1, 0
 		}
+		longest = max(longest, away)
 	}
+	unseen := float64(seen) < whole*float64(len(found)) || float64(longest)*dt > partly
 	notes := []string{}
 	add := func(note string, so bool) {
 		if so {
@@ -202,9 +213,9 @@ func (r *Result) notes(found []match, everything bool) []string {
 	}
 	little := sum < 10*enough // ten joints
 	add("little_compared", little)
-	add("nothing_larger", everything && !little && len(r.Findings)+len(r.Tempo)+len(r.Only) == 0 && r.Pace == nil)
+	add("nothing_larger", everything && !little && !unseen && len(r.Findings)+len(r.Tempo)+len(r.Only) == 0 && r.Pace == nil)
 	add("part_only", !everything)
-	add("body_unseen", float64(seen) < whole*float64(len(found)))
+	add("body_unseen", unseen)
 	add("joints_unseen", bodies)
 	add("ends_unseen", ends)
 	return notes

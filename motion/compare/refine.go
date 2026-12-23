@@ -16,6 +16,9 @@ type match struct {
 	a, b  pose    // b is turned as a
 	turn  float64 // that was needed for it, radians
 	fresh bool    // what is common begins here, or begins again after a gap
+	rest  bool    // both stand still
+
+	all, moving elapsed // see wind
 }
 
 const (
@@ -44,6 +47,10 @@ func refine(a, b *person, rough alignment) []match {
 		}
 		out = append(out, part...)
 	}
+	for i := range out {
+		out[i].rest = a.still(out[i].at) && b.still(out[i].time)
+	}
+	wind(out)
 	return out
 }
 

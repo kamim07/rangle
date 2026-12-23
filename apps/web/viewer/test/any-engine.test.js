@@ -69,8 +69,8 @@ test('what only one of the two does is found among the steps, and so is the pace
   assert.deepEqual(only, [{ from: 2, to: 12, example: true, frames: 10 }, { from: 15, to: 25, example: false, frames: 10 }]);
   assert.deepEqual(only.map(part => onlyWords(en, part, [10, 20]).replace(/\s/g, ' ')), ['Only in the example, for 1.0 s', 'Only in the movement to compare, for 0.5 s']);
   assert.equal(timeWords(en, only[0], matches, 20).replace(/\s/g, ' '), 'At 0.1 s');
-  assert.equal(paceWords(en, pace).replace(/\s/g, ' '), 'All of it is 60% slower');
-  assert.equal(paceWords(ja, { percent: 25 }), '全体に25%速い');
+  assert.equal(paceWords(en, pace).replace(/\s/g, ' '), 'The whole movement is 60% slower');
+  assert.equal(paceWords(ja, { percent: 25 }), '動き全体が25%速い');
   // A solver of an older version tells neither.
   const { only: none, pace: unknown } = comparisonOf({ matches: [[0, 0]], turns: [0], findings: [], tempo: [], limits: [], notes: [] });
   assert.deepEqual([none, unknown], [[], null]);

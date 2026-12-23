@@ -299,8 +299,8 @@ func TestDancersFalse(t *testing.T) {
 				for _, key := range slices.Sorted(maps.Keys(count)) {
 					c := count[key]
 					good := float64(max(c.n-c.refused, 1))
-					t.Logf("%-30s %4d comparisons of %.1f s, %2d refused, %3d show something (%.1f %%): %2d in tempo, %d something only one does, %d findings; %d say that little was compared, %d that a part was not; %v",
-						key, c.n, c.seconds/good, c.refused, c.any, 100*float64(c.any)/good, c.tempo, c.only, c.findings, c.silent, c.unclear, c.size)
+					t.Logf("%-30s %4d comparisons of %.1f s, %2d refused, %3d show something (%.1f %%): %2d in tempo, %d something only one does, %d findings; %d (%.0f %%) say that little was compared, %d that a part was not; %v",
+						key, c.n, c.seconds/good, c.refused, c.any, 100*float64(c.any)/good, c.tempo, c.only, c.findings, c.silent, 100*float64(c.silent)/good, c.unclear, c.size)
 					line := ""
 					for _, joint := range []string{"shoulder", "elbow", "wrist", "hips", "knee", "ankle"} {
 						line += fmt.Sprintf("  %s %.0f %%", joint, c.seen[joint]/good)
