@@ -239,3 +239,39 @@ func TestAPartHasALength(t *testing.T) {
 		t.Errorf("%d parts: %+v", len(parts), parts)
 	}
 }
+
+func TestAnErrorOfOneInstantIsNoTempo(t *testing.T) {
+	// For a third of a second the instants are off by 60 ms. A window that ends just
+	// there shows 6 %, but the part around its middle has the same tempo.
+	const dt = 1.0 / 30
+	found := make([]match, 200)
+	for i := range found {
+		off := 0.06 * max(1-math.Abs(float64(i-100))/5, 0)
+		found[i] = match{at: float64(i) * dt, time: float64(i)*dt + off, doubt: 1e-6, fresh: i == 0}
+	}
+	wind(found)
+	if parts := tempo(found, dt, 1); len(parts) > 0 {
+		t.Errorf("%+v", parts)
+	}
+}
+
+func TestStandingBeforeTheBeginningIsNoWait(t *testing.T) {
+	// Both stand, and one recording was started a second later. In the middle of a
+	// recording the same second is a wait.
+	still := func(float64) figure { return squat(0) }
+	a, b := newPerson(taken(30, 5, 1, still)), newPerson(taken(30, 5, 2, still))
+	for _, moved := range []int{0, 5} {
+		found := make([]match, 60)
+		for i := range found {
+			at := float64(i) / 30
+			found[i] = match{frame: i, at: at, time: at, doubt: 1e-6, fresh: i == 0 || i == 30, rest: i >= moved && i < len(found)-moved}
+			if i >= 30 {
+				found[i].time++
+			}
+		}
+		r := &Result{}
+		if !r.wait(found, 30, a, b, 1) || len(r.Tempo) != min(moved, 1) {
+			t.Errorf("with %d moments of movement on either side: %+v", moved, r.Tempo)
+		}
+	}
+}

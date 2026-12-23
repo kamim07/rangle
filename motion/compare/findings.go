@@ -121,9 +121,9 @@ func tempo(found []match, dt, usual float64) []event {
 		e := &out[i]
 		p, q := &found[e.from], &found[e.to]
 		part := passed((*match).movingTime, p, q)
-		if e.to-e.from < e.half || 2*part.mine < q.at-p.at {
-			// Too short, or too much of it a rest, to work it out again: the part is
-			// the window that showed it.
+		if e.to == e.from || 2*part.mine < q.at-p.at {
+			// An instant, or mostly a rest, has no tempo of its own: the part is the
+			// window that showed it.
 			e.from, e.to = max(e.peak-e.half, 0), min(e.peak+e.half, len(found)-1)
 			part = passed((*match).movingTime, &found[e.from], &found[e.to])
 		}

@@ -233,6 +233,9 @@ func (r *Result) wait(found []match, gap int, a, b *person, pace float64) bool {
 		to++
 	}
 	p, q := &found[from], &found[to]
+	if from == 0 && p.rest || to == len(found)-1 && q.rest {
+		return true // how long that lasts depends on when they were recorded
+	}
 	teacher, learner := q.at-p.at, q.time-p.time
 	longer := learner - teacher
 	if paced := learner - pace*teacher; paced*longer <= 0 {
