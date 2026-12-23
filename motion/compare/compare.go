@@ -31,12 +31,13 @@ type Result struct {
 	Turns []int `json:"turns"`
 	// Findings are the differences that can be told, the clearest first.
 	Findings []Finding `json:"findings"`
-	// Pace is there when the learner is faster or slower for most of the time.
+	// Pace is there when the learner moves faster or slower for most of the time.
 	Pace *Pace `json:"pace,omitempty"`
 	// Tempo has the parts in which the learner is faster or slower than that, in
 	// time order.
 	Tempo []Tempo `json:"tempo"`
-	// Only has what one of the two does and the other does not, in time order.
+	// Only has what one of the two does and the other one, who was seen meanwhile,
+	// does not, in time order.
 	Only []Only `json:"only"`
 	// Limits tell for every joint how much of it was compared and how large a
 	// difference had to be, so that silence about a joint can be understood.
@@ -82,23 +83,25 @@ type Only struct {
 	Learner [2]int `json:"learner"`
 }
 
-// Pace is how much faster (positive) or slower the learner is, in percent of the
-// teacher's tempo.
+// Pace is how much faster (positive) or slower the learner moves, in percent of
+// the teacher's tempo. How long poses are held is not in it.
 type Pace struct {
 	Percent int `json:"percent"`
 	Limit   int `json:"limit"`
 }
 
 // Tempo is a part in which the learner is faster (positive) or slower, compared
-// with Pace if there is one, or a moment at which one of the two waits and the
-// other does not. Whoever waits stands still.
+// with Pace if there is one, or a rest that one of the two holds for longer.
+// Whoever waits stands still: every joint and the hips stay where they are.
 type Tempo struct {
 	Teacher [2]int `json:"teacher"`
 	Learner [2]int `json:"learner"`
 	Percent int    `json:"percent"`
 	Limit   int    `json:"limit"`
 	// Wait is by how many milliseconds longer the learner waits; negative where
-	// the teacher does. Percent and Limit are 0 then.
+	// the teacher does. Percent and Limit are 0 then, and Teacher and Learner reach
+	// from the beginning to the end of the rest in either, which may be one instant.
+	// What the pace explains is not in it.
 	Wait int `json:"wait,omitempty"`
 }
 

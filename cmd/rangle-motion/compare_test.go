@@ -77,7 +77,7 @@ func TestSummaryNamesWhatIsMissing(t *testing.T) {
 		Limits:  []compare.Limit{{Joint: "left_elbow", Percent: 12}, {Joint: "right_elbow", Percent: 50}},
 		Notes:   []string{"joints_unseen"},
 	}, 30, 60)
-	for _, want := range []string{"compared: 1.0-2.0 s", "all of it 50% slower (limit 5 %)", "0.0-1.0 s  only the teacher", "only the learner does what is at 1.0-2.0 s there", "less than half of the time: left elbow 12 %\n"} {
+	for _, want := range []string{"compared: 1.0-2.0 s", "the whole movement 50% slower (limit 5 %)", "0.0-1.0 s  only the teacher", "only the learner does what is at 1.0-2.0 s there", "less than half of the time: left elbow 12 %\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%q is not in\n%s", want, text)
 		}

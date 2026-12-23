@@ -119,10 +119,14 @@ func tempo(found []match, dt, usual float64) []event {
 	})
 	for i := range out {
 		e := &out[i]
-		if e.to-e.from < e.half { // one window alone showed it, so that is the part
+		p, q := &found[e.from], &found[e.to]
+		part := passed((*match).movingTime, p, q)
+		if e.to-e.from < e.half || 2*part.mine < q.at-p.at {
+			// Too short, or too much of it a rest, to work it out again: the part is
+			// the window that showed it.
 			e.from, e.to = max(e.peak-e.half, 0), min(e.peak+e.half, len(found)-1)
+			part = passed((*match).movingTime, &found[e.from], &found[e.to])
 		}
-		part := passed((*match).movingTime, &found[e.from], &found[e.to])
 		e.size[0] = 100 * (part.mine*usual/max(part.theirs, dt*usual) - 1)
 	}
 	out = slices.DeleteFunc(out, func(e event) bool { return math.Abs(e.size[0]) < e.limit })

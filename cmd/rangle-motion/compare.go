@@ -61,7 +61,7 @@ func summary(r *compare.Result, rate, learner float64) string {
 	}
 	fmt.Fprintf(&b, "compared: %.1f-%.1f s\n", at(first[0]), at(last[0]))
 	if r.Pace != nil {
-		fmt.Fprintf(&b, "all of it %s (limit %d %%)", either(r.Pace.Percent, "% faster", "% slower"), r.Pace.Limit)
+		fmt.Fprintf(&b, "the whole movement %s (limit %d %%)", either(r.Pace.Percent, "% faster", "% slower"), r.Pace.Limit)
 		if len(r.Tempo) > 0 {
 			b.WriteString(", its parts compared with that:")
 		}
