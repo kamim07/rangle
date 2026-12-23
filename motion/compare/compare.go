@@ -84,7 +84,8 @@ type Only struct {
 	Learner [2]int `json:"learner"`
 	// About is there when steps repeat and nobody can tell which of them it was.
 	// Then somewhere between these frames of both, one of the two goes on for about so
-	// many milliseconds longer, positive the learner, besides the waits that are told.
+	// many milliseconds of their own longer, positive the learner, besides the pace and
+	// the waits that are told.
 	About int `json:"about,omitempty"`
 }
 
@@ -156,7 +157,7 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 	r := &Result{Tempo: []Tempo{}, Only: []Only{}}
 	pace, limit := usualPace(found, dt)
 	everything := r.gaps(found, a, b, pace)
-	everything = r.somewhere(found, a, b, rough.tempo) && everything
+	everything = r.somewhere(found, a, b, pace, rough.tempo) && everything
 	all := differences(found)
 	scale := strictness(a, b, found, rough.tempo)
 	r.Limits = told(all, dt, scale)

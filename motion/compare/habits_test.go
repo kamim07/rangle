@@ -232,6 +232,21 @@ func TestTenSquatsAreTheSameTen(t *testing.T) {
 	}
 }
 
+func TestSquatsMoreOrFewerAtAnotherPace(t *testing.T) {
+	// The pace is told by itself, so what is said to be longer must not count it again.
+	for _, c := range []struct {
+		done  int
+		speed float64
+		about int // milliseconds of whoever does more
+	}{{9, 0.9, 2200}, {7, 0.9, -2000}, {9, 1.12, 1800}, {5, 0.7, -6000}} {
+		learner := func(t float64) figure { return squats(c.done)(t * c.speed) }
+		r := compared(t, taken(30, 17, 1, squats(8)), taken(30, float64(2*c.done+1)/c.speed, 2, learner))
+		if r.Pace == nil || len(r.Only) != 1 || math.Abs(float64(r.Only[0].About-c.about)) > 300 {
+			t.Errorf("%d of 8 squats at %.2f of the speed: pace %+v, only %+v", c.done, c.speed, r.Pace, r.Only)
+		}
+	}
+}
+
 func TestWhoeverDoesEverythingLeavesNothingOut(t *testing.T) {
 	// The steps resemble the ones 2.4 s before, and the learner does all of them,
 	// slowly and in a style of their own.

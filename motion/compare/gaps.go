@@ -279,8 +279,11 @@ func (r *Result) wait(found []match, gap int, a, b *person, pace float64) bool {
 // moment of the teacher. Certain are only the moments on both sides, and with them
 // by how much longer one of the two goes on in between, if neither the tempo nor a
 // wait explains it. It returns false if anything was not compared.
-func (r *Result) somewhere(found []match, a, b *person, tempo float64) bool {
+func (r *Result) somewhere(found []match, a, b *person, pace, tempo float64) bool {
 	everything := true
+	if pace != 1 {
+		tempo = pace // or no pace is told, and what the tempo of the paths explains is no difference
+	}
 	for i := 0; i < len(found); i++ {
 		p, q, from := r.Matches[0], r.Matches[len(r.Matches)-1], i
 		if i > 0 {
@@ -292,20 +295,24 @@ func (r *Result) somewhere(found []match, a, b *person, tempo float64) bool {
 		if i < len(found) {
 			q = found[i].frames(b.rate)
 		}
-		long := float64(i-from) / a.rate
-		everything = everything && long <= partly
-		if long <= blurred {
+		undecided := float64(i-from) / a.rate
+		everything = everything && undecided <= partly
+		if undecided <= blurred {
 			continue // nowhere, or only where something else begins or ends
 		}
 		inside := func(teacher, learner [2]int) bool {
 			return p[0] <= teacher[0] && teacher[1] <= q[0] && p[1] <= learner[0] && learner[1] <= q[1]
 		}
 		r.Only = slices.DeleteFunc(r.Only, func(o Only) bool { return inside(o.Teacher, o.Learner) })
-		longer := float64(q[1]-p[1])/b.rate - tempo*float64(q[0]-p[0])/a.rate
+		long, longer := float64(q[0]-p[0])/a.rate, float64(q[1]-p[1])/b.rate
 		for _, o := range r.Tempo {
 			if inside(o.Teacher, o.Learner) {
 				longer -= float64(o.Wait) / 1000
 			}
+		}
+		longer -= min(max(longer, long*min(pace, tempo)), long*max(pace, tempo))
+		if longer < 0 {
+			longer /= min(pace, tempo) // seconds of the teacher
 		}
 		if math.Abs(longer) > partly && i-from < len(found) { // or it could be anywhere
 			r.Only = append(r.Only, Only{Teacher: [2]int{p[0], q[0]}, Learner: [2]int{p[1], q[1]}, About: int(math.Round(longer * 1000))})
