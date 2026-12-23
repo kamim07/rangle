@@ -1,7 +1,6 @@
 package compare
 
 import (
-	"maps"
 	"math"
 	"slices"
 
@@ -66,7 +65,7 @@ func lay(a, b *pose) overlap {
 // tried when the movements do not fit at the same tempo. A path bridges what lies
 // between them. Practising at a third of the speed is nothing unusual, and nor is
 // a teacher who shows it slowly.
-var tempos = [...]float64{1.6, 1 / 1.6, 2.5, 1 / 2.5, 4, 1.0 / 4}
+var tempos = [...]float64{1.6, 1 / 1.6, 2.5, 1 / 2.5, longestTime, 1 / longestTime}
 
 // sampled is the movement at equal distances in time.
 func (p *person) sampled(every float64) []pose {
@@ -91,14 +90,12 @@ func (p path) last() [2]int  { return p.pairs[len(p.pairs)-1] }
 // alignment is what two movements have in common, in the order of time. main is
 // the stretch that says most for it.
 type alignment struct {
-	path         // main
-	paths []path // all of them
-	tempo float64
-	steps [2]float64 // seconds of a step of the teacher and of the learner
-	near  distances
-	// What the main stretch says about the tempo, without the rests: the gain, and
-	// how many seconds the learner takes for one of the teacher.
-	moving, slope float64
+	path          // main
+	paths  []path // all of them
+	tempo  float64
+	steps  [2]float64 // seconds of a step of the teacher and of the learner
+	near   distances
+	moving float64 // gain of the main stretch without the rests
 }
 
 // distances says for every pair of instants how far the bodies are apart.
@@ -283,20 +280,17 @@ func align(a, b *person, tempo float64) alignment {
 	}
 	out.near, out.path = d, d.best([2]int{}, [2]int{d.n, d.m})
 	out.paths = d.again(out.path, [2]int{}, [2]int{d.n, d.m}, folds)
-	var way [2]int
 	for i := 1; i < len(out.pairs); i++ {
 		if out.idle(i, d.still) {
 			continue
 		}
 		pair, before := out.pairs[i], out.pairs[i-1]
 		mine, theirs := pair[0]-before[0], pair[1]-before[1]
-		way[0], way[1] = way[0]+mine, way[1]+theirs
 		out.moving += max(alike-float64(d.of[pair[0]*d.m+pair[1]]), -alike) * float64(mine+theirs) / 2
 		if mine != theirs {
 			out.moving -= detour
 		}
 	}
-	out.slope = float64(max(way[1], 1)) * out.steps[1] / (float64(max(way[0], 1)) * out.steps[0])
 	return out
 }
 
@@ -317,29 +311,26 @@ func (a alignment) comparable(p, q *person) bool {
 }
 
 const (
-	sameKind   = 0.14 // metres between matched poses on average
-	commonPart = 0.33 // of the shorter movement
-	mirrorGain = 1.25 // how much more alike the mirror image has to be
-	tempoGain  = 1.10 // up to which two tempos make the movements about as alike
-	shortest   = 1.0  // seconds
-	longest    = 60.5 // seconds, more than any phone records
-	fewest     = 10   // poses per second
+	sameKind    = 0.14 // metres between matched poses on average
+	commonPart  = 0.33 // of the shorter movement
+	mirrorGain  = 1.25 // how much more alike the mirror image has to be
+	longestTime = 4.0  // times as long as the other one that either may take
+	shortest    = 1.0  // seconds
+	longest     = 60.5 // seconds, more than any phone records
+	fewest      = 10   // poses per second
 )
 
-// atBestTempo tries other tempos unless the movements fit well as they are. It
-// takes the one that makes them most alike, or one that makes them about as alike
-// and is closer to how fast that path really goes. Poses that are held fit at
-// every tempo, so only the movement between them counts: whoever holds them for
-// half as long is not twice as fast.
+// atBestTempo tries other tempos unless the movements fit well as they are, and
+// takes the one in which they are most alike. Poses that are held fit at every
+// tempo, so only the movement between them counts: whoever holds them for half as
+// long is not twice as fast.
 func atBestTempo(a, b *person) alignment {
 	out := align(a, b, 1)
 	if out.mean < surely && out.common() >= whole*max(a.seconds(), b.seconds())/step {
 		return out
 	}
-	tried := map[float64]float64{1: out.moving}
 	try := func(tempo float64) {
-		other := align(a, b, tempo)
-		if tried[tempo] = other.moving; other.moving > out.moving {
+		if other := align(a, b, tempo); other.moving > out.moving {
 			out = other
 		}
 	}
@@ -349,19 +340,7 @@ func atBestTempo(a, b *person) alignment {
 	// Whoever does everything evenly slower, rests as well, is just as much slower
 	// from the beginning to the end.
 	first, last := out.first(), out.last()
-	if even := float64(last[1]-first[1]) * out.steps[1] / max(float64(last[0]-first[0])*out.steps[0], step); even > tempos[5] && even < tempos[4] {
-		try(even)
-	}
-	off := func(tempo float64) float64 { return math.Abs(math.Log(out.slope / tempo)) }
-	closest := out.tempo
-	for _, tempo := range slices.Sorted(maps.Keys(tried)) {
-		if tried[tempo] > out.moving/tempoGain && off(tempo) < off(closest) {
-			closest = tempo
-		}
-	}
-	if closest != out.tempo {
-		return align(a, b, closest)
-	}
+	try(min(max(float64(last[1]-first[1])*out.steps[1]/max(float64(last[0]-first[0])*out.steps[0], step), 1/longestTime), longestTime))
 	return out
 }
 

@@ -52,7 +52,7 @@ func TestDancersStops(t *testing.T) {
 }
 
 func stops(t *testing.T, kind string, held bool) {
-	type tally struct{ n, refused, posture, only, tempo, told, noted, silent int }
+	type tally struct{ n, refused, posture, only, tempo, wrong, told, noted, silent int }
 	names := []string{"a stop at any place", "a stop at any place, arms sinking", "a stop near an end", "a stop near an end, arms sinking", "2 s unseen at the end", "2 s unseen at any place"}
 	count := map[string]*tally{}
 	for _, name := range names {
@@ -117,7 +117,7 @@ func stops(t *testing.T, kind string, held bool) {
 			for _, what := range []struct {
 				n  *int
 				so bool
-			}{{&c.posture, posture}, {&c.only, only}, {&c.tempo, tempo}, {&c.told, told},
+			}{{&c.posture, posture}, {&c.only, only}, {&c.tempo, tempo}, {&c.wrong, posture || only || tempo}, {&c.told, told},
 				{&c.noted, !told && (slices.Contains(r.Notes, "part_only") || slices.Contains(r.Notes, "body_unseen"))}, {&c.silent, slices.Contains(r.Notes, "nothing_larger")}} {
 				if what.so {
 					*what.n++
@@ -127,7 +127,7 @@ func stops(t *testing.T, kind string, held bool) {
 	}
 	for _, name := range names {
 		c := count[name]
-		t.Logf("%-36s %3d, refused %d: a false difference of posture in %d, something only one does in %d, another tempo or wait in %d; the stop is told in %d and else noted in %d; nothing larger in %d",
-			name, c.n, c.refused, c.posture, c.only, c.tempo, c.told, c.noted, c.silent)
+		t.Logf("%-36s %3d, refused %d: a false difference of posture in %d, something only one does in %d, another tempo or wait in %d, any of them in %d; the stop is told in %d and else noted in %d; nothing larger in %d",
+			name, c.n, c.refused, c.posture, c.only, c.tempo, c.wrong, c.told, c.noted, c.silent)
 	}
 }
