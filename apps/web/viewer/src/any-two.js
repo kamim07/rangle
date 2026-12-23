@@ -263,7 +263,8 @@ export function viewsApart(person, reflection, width, height) {
   return Math.acos(Math.min(Math.max(dot / Math.hypot(...there) / Math.hypot(...turned), -1), 1)) * 180 / Math.PI;
 }
 
-const FAINT = 0.16; // a reflection may be smaller than a person, see flawOf
+/** The same for a reflection, which is farther away and may be smaller. */
+export const flawOfReflection = (body, width, height) => flawOf(body, width, height, 0.16);
 
 /**
  * The one thing to put right now, as a key of any-words.js behind "live.", or
@@ -273,7 +274,7 @@ export function advice(person, reflection, width, height, mirror) {
   const own = flawOf(person, width, height);
   if (own) return `person.${own}`;
   if (!mirror) return null;
-  const other = flawOf(reflection, width, height, FAINT);
+  const other = flawOfReflection(reflection, width, height);
   if (other) return `mirror.${other}`;
   const apart = viewsApart(person, reflection, width, height);
   return apart === null ? null : apart < MIRROR.along ? 'mirror.along' : apart > MIRROR.straight ? 'mirror.straight' : null;

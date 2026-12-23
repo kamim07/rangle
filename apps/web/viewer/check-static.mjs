@@ -61,17 +61,18 @@ const root = `http://127.0.0.1:${server.address().port}${PLACE}`;
 
 // ---- what three phones would send ---------------------------------------------
 
-function film(motion, bearing) {
+/** The movement from one side. Two phones never take their pictures at the same moments, and the solver refuses tracks in which they do. */
+function film(motion, bearing, phone) {
   const angle = bearing * Math.PI / 180, place = [4.5 * Math.cos(angle), 4.5 * Math.sin(angle), 1.3];
   const forward = unit([-place[0], -place[1], -0.3]), right = unit(cross(forward, [0, 0, 1])), down = cross(forward, right);
-  const frames = Array.from({ length: motion.frames }, (_, i) => ({ time: i / motion.frameRate, points: Array.from({ length: JOINTS }, (_, j) => {
+  const frames = Array.from({ length: motion.frames }, (_, i) => ({ time: phone / 300 + i / motion.frameRate, points: Array.from({ length: JOINTS }, (_, j) => {
     if (!motion.state[i * JOINTS + j]) return null;
     const p = motion.at(i, j).map((v, k) => v - place[k]), z = dot(p, forward);
     return [640 + 1000 * dot(p, right) / z, 360 + 1000 * dot(p, down) / z, 0.9];
   }) }));
   return [...encodeTrack({ width: 1280, height: 720, up: [right[2], down[2], forward[2]], clockSigma: 0.02, frames })];
 }
-const sample = parseCompact(await readFile(join(folder, 'motion-sample.rgm'))), tracks = [0, 80, 200].map(bearing => film(sample, bearing));
+const sample = parseCompact(await readFile(join(folder, 'motion-sample.rgm'))), tracks = [0, 80, 200].map((bearing, phone) => film(sample, bearing, phone));
 
 // ---- the browser ---------------------------------------------------------------
 

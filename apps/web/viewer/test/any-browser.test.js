@@ -167,7 +167,11 @@ test('recording says what it sees, and an error leaves the camera ready', option
   await page.click('#height .main');
   await page.waitForFunction(() => document.querySelector('#advice').textContent === '全身が見えています');
   assert.deepEqual(await page.$$eval('.chip', chips => chips.map(chip => chip.dataset.state)), ['yes', 'yes']);
-  await page.evaluate(() => { globalThis.noMirror = true; });
+  // A reflection is farther away than the person. As long as it is large enough, its sign says so as well.
+  await page.evaluate(() => { globalThis.farMirror = true; globalThis.looks.length = 0; });
+  await page.waitForFunction(() => globalThis.looks.length > 60 && document.querySelector('#advice').textContent === '全身が見えています');
+  assert.deepEqual(await page.$$eval('.chip', chips => chips.map(chip => chip.dataset.state)), ['yes', 'yes']);
+  await page.evaluate(() => { globalThis.farMirror = false; globalThis.noMirror = true; });
   await page.waitForFunction(() => document.querySelector('#advice').textContent .startsWith('鏡の像が見えません。スマホから遠いほうの'));
   assert.deepEqual(await page.$$eval('.chip', chips => chips.map(chip => chip.dataset.state)), ['yes', 'none']);
   await page.evaluate(() => { document.querySelector('#delay').append(new Option('', 0.4, true, true)); document.querySelector('#length').append(new Option('', 1.5, true, true)); });
