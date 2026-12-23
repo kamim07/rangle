@@ -36,6 +36,10 @@ test('the page asks for no key that is not there, and no key waits in vain', () 
   assert.deepEqual(Object.keys(WORDS).filter(key => !used.has(key)), []);
 });
 
+test('no phone gets the notes for translators and a second language', () => {
+  assert.doesNotMatch(sources, /from '\.\/any-words\.js'/, 'words come from any-languages.js and any-words-en.js, which the build makes small');
+});
+
 test('the players get every word they have, in every language', () => {
   for (const code of Object.keys(LANGUAGES)) {
     const words = new Speech(code), one = words.player(), two = words.player(true);
