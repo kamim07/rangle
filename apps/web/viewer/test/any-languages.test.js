@@ -1,46 +1,53 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import test, { after, before } from 'node:test';
+import { LANGUAGES, learn, learned, LOADED } from '../src/any-languages.js';
 import { fragmentOf } from '../src/any-pack.js';
-import { learn, learned, MORE } from '../src/any-languages.js';
-import { LANGUAGES, languageFor, Speech, table } from '../src/any-words.js';
+import { Speech } from '../src/any-speech.js';
+import { table } from '../src/any-words.js';
 import { findChromium, flat, serve } from './any-fixture.js';
 
-// What any-words.test.js asks of the keys, this asks of the languages themselves:
-// that a phone finds its own, that no sentence breaks when it is filled in, and that
-// the words fit on a small phone. The last one is skipped without a browser.
+// What any-words.test.js asks of the keys, this asks of the languages themselves: that
+// none lacks a word, that no sentence breaks when it is filled in or says more than the
+// English one, that a page loads the one of its reader, and that the words fit on a
+// small phone. The last two are skipped without a browser.
 
-const codes = Object.keys(MORE), all = table();
-for (const code of codes) await learn(code);
+const all = table(), others = LOADED.filter(code => code !== 'ja');
+for (const code of LOADED) await learn(code);
+const braces = text => [...text.matchAll(/\{(\w+)\}/g)].map(([, name]) => name).sort();
 
-test('a phone finds its language by whatever name it has for it', () => {
-  // As phones name them. Without its own words a region gets those of the language.
-  const wanted = { 'zh-CN': 'zh', 'zh-Hans-CN': 'zh', 'zh-SG': 'zh', 'hi-IN': 'hi', 'ar-EG': 'ar', 'ar-MA': 'ar', ar: 'ar', 'id-ID': 'id' };
-  for (const [tag, code] of Object.entries(wanted)) assert.equal(languageFor([tag, 'en']), code, tag);
+test('every language in the list has its file, and every file is in the list', async () => {
+  const files = (await readdir(new URL('../src/', import.meta.url))).flatMap(name => /^any-words-([\w-]+)\.js$/.exec(name)?.[1] ?? []);
+  assert.deepEqual(files.sort(), Object.keys(LANGUAGES).sort());
+  for (const [code, name] of Object.entries(LANGUAGES)) assert.ok(name, code);
 });
 
-test('nothing in braces is left over, and no language falls back to English', () => {
-  for (const code of codes) {
-    const speech = new Speech(code);
-    for (const [key, { en }] of Object.entries(all)) {
-      const names = [...en.matchAll(/\{(\w+)\}/g)].map(([, name]) => name);
-      const said = speech.say(key, Object.fromEntries(names.map((name, i) => [name, i + 2])));
-      assert.doesNotMatch(said, /[{}]/, `${code} ${key}`);
-      assert.equal(said.trim(), said, `${code} ${key}`);
+test('other languages have the same keys and braces', () => {
+  for (const code of others) {
+    const words = learned[code];
+    // A solver that is newer than this page may have more reasons; their words may be here already.
+    assert.deepEqual(Object.keys(words).filter(key => !all[key] && !key.startsWith('reason.')), [], `${code} has keys that nobody asks for`);
+    assert.deepEqual(Object.keys(all).filter(key => !words[key]), [], `${code} lacks words`);
+    for (const [key, text] of Object.entries(words)) {
+      assert.deepEqual(braces(text), braces(all[key]?.en ?? ''), `${code} ${key}`);
+      assert.equal(text.trim(), text, `${code} ${key}`);
     }
-    assert.deepEqual(Object.keys(all).filter(key => learned[code][key] === undefined), [], code);
   }
 });
 
-test('Arabic keeps what is written from left to right in one piece, and has the digits of the country', () => {
-  assert.match(learned.ar['trouble.trackWanted'], /\u2066\.rgk\u2069/);
-  assert.match(new Speech('ar', ['ar-EG']).say('mark.full', { n: 20 }), /٢٠/);
-  assert.match(new Speech('ar', ['ar-MA']).say('mark.full', { n: 20 }), /20/);
-});
-
-test('a difference is called a mistake nowhere but where it is said to be none', () => {
-  const mistake = { zh: /错/, hi: /ग़लत|गलत/, ar: /غلط|أخطاء/, id: /\bsalah\b(?! satu)|kesalahan|keliru/i };
-  for (const [code, word] of Object.entries(mistake)) assert.deepEqual(Object.entries(learned[code]).filter(([, text]) => word.test(text)).map(([key]) => key), ['pair.judge'], code);
+test('no language judges, promises or hides more than the English words do', () => {
+  const never = {
+    es: /anónim|puntuaci|puntaje|incorrect|equivoc|\bmal\b|mejor|salud|lesi[oó]n|perfect/i,
+    fr: /anonym|\bscore|\bnote\b|incorrect|\bfaux\b|\bfausse|amélior|santé|bless|parfait/i,
+    pt: /an[ôó]nim|pontua|incorret|errad|melhor|saúde|les(ão|ões)|perfeit/i,
+    zh: /匿名|世界首|得分|分数|评分|进步|健康|受伤/, hi: /गुमनाम|अनाम|स्कोर|बेहतर|सेहत|स्वास्थ्य|चोट/, ar: /مجهول|نقاط|تحسين|صحة|إصابة/, id: /anonim|skor|nilai|meningkat|kesehatan|cedera/i,
+  };
+  // The word for a mistake stands only where the page says that a difference is none. What a measurement lacks has another name.
+  const mistake = { es: /\berror(es)?\b/i, fr: /\berreurs?\b/i, pt: /\berros?\b/i, zh: /错/, hi: /ग़लत|गलत/, ar: /غلط|أخطاء/, id: /\bsalah\b(?! satu)|kesalahan|keliru/i };
+  for (const code of others) {
+    for (const [key, text] of Object.entries(learned[code])) assert.doesNotMatch(text, never[code], `${code} ${key}`);
+    assert.deepEqual(Object.keys(learned[code]).filter(key => mistake[code].test(learned[code][key])), ['pair.judge'], code);
+  }
 });
 
 test('whoever reads or hears that something is lower also reads than what', () => {
@@ -54,9 +61,25 @@ test('marks belong to nobody in particular, because anybody can write a link', (
   for (const code of Object.keys(LANGUAGES)) for (const key of Object.keys(all).filter(key => key.startsWith('mark.'))) assert.doesNotMatch(new Speech(code).say(key, { n: 1, time: '2' }), teacher[code], `${code} ${key}`);
 });
 
-test('nothing promises or hides more than the English words do', () => {
-  const never = { zh: /匿名|世界首|得分|分数|评分|进步|健康|受伤/, hi: /गुमनाम|अनाम|स्कोर|बेहतर|सेहत|स्वास्थ्य|चोट/, ar: /مجهول|نقاط|تحسين|صحة|إصابة/, id: /anonim|skor|nilai|meningkat|kesehatan|cedera/i };
-  for (const [code, words] of Object.entries(never)) for (const [key, text] of Object.entries(learned[code])) assert.doesNotMatch(text, words, `${code} ${key}`);
+test('left stays left', () => {
+  const sides = { es: [/izq/i, /\bder(\.|ech)/i], fr: [/\bg(au)?che/i, /\bd(te|roite?)\b/i], pt: [/\besq/i, /\bdir(\.|eit)/i] };
+  const left = /^(player\.(left|seeLeft|legendLeft)|diff\.(left|turnedLeft))/, right = /^(player\.(right|seeRight|legendRight)|diff\.(right|turnedRight))/;
+  for (const code of Object.keys(sides)) for (const [key, text] of Object.entries(learned[code])) {
+    if (left.test(key)) assert.ok(sides[code][0].test(text) && !sides[code][1].test(text), `${code} ${key}`);
+    if (right.test(key)) assert.ok(sides[code][1].test(text) && !sides[code][0].test(text), `${code} ${key}`);
+  }
+  // "Su izquierda" and "sua esquerda" would also be that of the reader.
+  for (const code of ['es', 'pt']) for (const key of ['diff.turnedLeft', 'diff.turnedRight']) assert.match(learned[code][key], /propia|própria/);
+});
+
+test('no French line ends before a colon or a question mark', () => {
+  for (const [key, text] of Object.entries(learned.fr)) assert.doesNotMatch(text, / [:;?!»]|« /, key);
+});
+
+test('Arabic keeps what is written from left to right in one piece, and has the digits of the country', () => {
+  assert.match(learned.ar['trouble.trackWanted'], /\u2066\.rgk\u2069/);
+  assert.match(new Speech('ar', ['ar-EG']).say('mark.full', { n: 20 }), /٢٠/);
+  assert.match(new Speech('ar', ['ar-MA']).say('mark.full', { n: 20 }), /20/);
 });
 
 const chromium = findChromium(), options = { skip: chromium ? false : 'needs Playwright with Chromium', timeout: 240_000 };
@@ -70,6 +93,33 @@ before(async () => {
 after(async () => {
   await browser?.close();
   site?.close();
+});
+async function visit(locale, prepare = () => {}) {
+  const page = await (await browser.newContext({ locale, viewport: { width: 390, height: 844 } })).newPage();
+  await page.addInitScript(flat);
+  await prepare(page);
+  site.asked.length = 0;
+  await page.goto(site.home);
+  await page.waitForSelector('#start:not([hidden])');
+  return page;
+}
+const loaded = () => site.asked.filter(url => /any-words-/.test(url)).map(url => url.split('/').at(-1)).filter(name => name !== 'any-words-en.js');
+
+test('a page loads the language of its reader and no other one', options, async () => {
+  const page = await visit('pt-BR');
+  assert.equal(await page.textContent('#start h1'), learned.pt['app.title']);
+  assert.equal(await page.getAttribute('html', 'lang'), 'pt-BR');
+  assert.deepEqual(loaded(), ['any-words-pt.js']);
+  await page.selectOption('#language', 'es');
+  await page.waitForFunction(title => document.querySelector('#start h1').textContent === title, learned.es['app.title']);
+  assert.deepEqual(loaded(), ['any-words-pt.js', 'any-words-es.js']);
+  await page.context().close();
+});
+
+test('without its words the page speaks English', options, async () => {
+  const page = await visit('fr-CA', page => page.route('**/any-words-fr.js', route => route.abort()));
+  assert.equal(await page.textContent('#start h1'), 'Movement, anywhere');
+  await page.context().close();
 });
 
 test('the words of every language fit on small phones', options, async () => {

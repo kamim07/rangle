@@ -1,15 +1,15 @@
 import { BODIES, drawMirror, drawPhones, sign, thumbnail } from './any-draw.js';
 import { AnyEngine, stopped, unanswered } from './any-engine.js';
 import { differenceWords, onlyWords, paceWords, tempoWords, timeWords, unseenJoints } from './any-findings.js';
-import { learn } from './any-languages.js';
+import { LANGUAGES, learn } from './any-languages.js';
 import { Marks } from './any-marks.js';
 import { parseMovement, readFile, readText } from './any-pack.js';
 import { nextMinute, Recorder } from './any-record.js';
 import { copyLink, giveTrack, keepTracks, Sender } from './any-send.js';
+import { languageFor, Speech } from './any-speech.js';
 import { forgetAll, onForgotten, recall, remember, Shelf } from './any-store.js';
 import { Trouble } from './any-trouble.js';
 import { MIRROR } from './any-two.js';
-import { LANGUAGES, languageFor, Speech } from './any-words.js';
 import { $, make, say } from './capture-dom.js';
 import { MEGABYTES } from './capture-files.js';
 import { readTrack } from './capture-take.js';

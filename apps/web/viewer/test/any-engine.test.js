@@ -3,12 +3,14 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { AnyEngine, comparisonOf, jointNumber } from '../src/any-engine.js';
 import { differenceKey, differenceWords, onlyWords, paceWords, tempoWords, timeWords, unseenJoints } from '../src/any-findings.js';
-import { Speech } from '../src/any-words.js';
+import { learn } from '../src/any-languages.js';
+import { Speech } from '../src/any-speech.js';
 import { EngineError } from '../src/engine.js';
 
 // Recorded from motion/compare: the right elbow is 20 cm lower for a while, the left knee
 // straighter, and a part of the movement slower.
 const recorded = JSON.parse(await readFile(new URL('any/comparison.json', import.meta.url)));
+await learn('ja');
 const ja = new Speech('ja'), en = new Speech('en');
 
 test('a comparison is counted in steps of the player', () => {

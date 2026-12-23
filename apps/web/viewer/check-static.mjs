@@ -46,7 +46,8 @@ const change = (name, text) => changed.set(name, Buffer.from(text));
 const read = name => changed.has(name) ? changed.get(name) : readFile(join(folder, name));
 /** Publishes the folder with the changed files, as a new build would. */
 async function publish() {
-  const list = await listFiles(folder, { ...GROUPS, pages: ['index.html', ...GROUPS.pages] });
+  // check.html stands for a page of somebody's own, which adds the parts that it uses.
+  const list = await listFiles(folder, { ...GROUPS, pages: ['index.html', ...GROUPS.pages, 'viewer/engine.js', 'viewer/offline.js'] });
   for (const [name, data] of changed) if (name !== 'motion-offline.js') list[name] = entry(list[name]?.[0] ?? 'pages', data);
   change('motion-offline.js', await offlineWorker(list));
   return list;

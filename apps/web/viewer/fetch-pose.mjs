@@ -17,13 +17,14 @@ export const MODELS = [
   released('pose_landmarker_heavy', 30664242, '64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b'),
   released('pose_landmarker_full', 9398198, '5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1'),
 ];
+export const fileOf = model => model.url.split('/').at(-1);
 const FOLDER = new URL('../web/viewer/pose/', import.meta.url);
 
 export const genuine = (data, { bytes, sha256 }) => data.length === bytes && createHash('sha256').update(data).digest('hex') === sha256;
 
 /** Returns "present" or "fetched"; throws when the right bytes cannot be had. */
 export async function fetchPose(model, { folder = FOLDER, get = fetch } = {}) {
-  const target = new URL(model.url.split('/').at(-1), folder);
+  const target = new URL(fileOf(model), folder);
   const there = await readFile(target).catch(() => null);
   if (there && genuine(there, model)) return 'present';
   // A wrong file must not stay where the server would hand it out.
@@ -42,5 +43,5 @@ export async function fetchPose(model, { folder = FOLDER, get = fetch } = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  for (const model of MODELS) console.log(`${model.url.split('/').at(-1)} ${await fetchPose(model)}: ${model.bytes} bytes, SHA-256 ${model.sha256}`);
+  for (const model of MODELS) console.log(`${fileOf(model)} ${await fetchPose(model)}: ${model.bytes} bytes, SHA-256 ${model.sha256}`);
 }

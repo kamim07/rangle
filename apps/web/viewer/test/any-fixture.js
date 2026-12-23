@@ -10,9 +10,9 @@ import { join } from 'node:path';
  * artificial athlete at a mirror, a detector that knows where the joints are,
  * and a solver with prepared answers (test/any). Everything between them is real.
  */
-const WEB = new URL('../../web/', import.meta.url), SOURCES = new URL('../src/', import.meta.url), PREPARED = new URL('any/', import.meta.url);
+const WEB = new URL('../../web/', import.meta.url), SOURCES = new URL('../src/', import.meta.url), PREPARED = new URL('any/', import.meta.url), SENTENCES = new URL('../../../../testdata/motion/', import.meta.url);
 const INSTEAD = { 'capture-camera.js': 'fake-camera.js', 'capture-detector.js': 'fake-detector.js', 'engine-worker.js': 'fake-engine.js' };
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript' };
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', json: 'application/json' };
 
 export function findChromium() {
   for (const place of [() => import.meta.url, () => join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), 'x.js')]) {
@@ -27,7 +27,7 @@ export async function serve() {
   const asked = [], server = createServer(async (request, response) => {
     asked.push(request.url);
     const name = new URL(request.url, 'http://x').pathname.split('/').at(-1);
-    const from = /\.(html|rgm)$/.test(name) && !/^(example|attempt)/.test(name) ? new URL(name, WEB) : INSTEAD[name] ? new URL(INSTEAD[name], PREPARED) : /\.(rgk|rgm|json)$/.test(name) ? new URL(name, PREPARED) : new URL(name, SOURCES);
+    const from = /\.(html|rgm)$/.test(name) && !/^(example|attempt)/.test(name) ? new URL(name, WEB) : INSTEAD[name] ? new URL(INSTEAD[name], PREPARED) : name.endsWith('reasons.json') ? new URL(name, SENTENCES) : /\.(rgk|rgm|json)$/.test(name) ? new URL(name, PREPARED) : new URL(name, SOURCES);
     try {
       const data = await readFile(from);
       response.writeHead(200, { 'Content-Type': TYPES[name.split('.').at(-1)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
