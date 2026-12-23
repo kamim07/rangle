@@ -649,6 +649,31 @@ test('the drawing has the distances in the digits of the reader', any.options, a
   await leave(page);
 });
 
+test('the figure on the start screen turns until somebody takes hold of it, and never for people who want less motion', any.options, async () => {
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    const page = await visit('', { drawn: true, reducedMotion });
+    await page.waitForFunction(() => document.querySelector('#hero').shadowRoot?.querySelector('canvas'));
+    await page.evaluate(async () => {
+      const { OrbitCamera } = await import('./viewer/motion-camera.js'), { turn } = OrbitCamera.prototype;
+      globalThis.turns = 0;
+      OrbitCamera.prototype.turn = function (...by) { globalThis.turns++; return turn.apply(this, by); };
+    });
+    const turns = () => page.evaluate(async () => { for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame); return globalThis.turns; });
+    if (reducedMotion === 'reduce') {
+      // Whoever works with keys can let the figure move all the same. The room around it stands still.
+      await page.evaluate(() => document.querySelector('#hero').shadowRoot.querySelector('canvas').focus());
+      await page.keyboard.press(' ');
+      await page.waitForFunction(() => document.querySelector('#hero').shadowRoot.querySelector('input').value > 5);
+      assert.equal(await turns(), 0);
+    } else {
+      await page.waitForFunction(() => globalThis.turns > 3);
+      await page.click('#hero');
+      assert.equal(await turns(), await turns());
+    }
+    await leave(page);
+  }
+});
+
 test('inside a page of another origin only a way out is shown', any.options, async () => {
   const link = `${address()}#${fragmentOf([example])}`, page = await (await any.browser.newContext()).newPage();
   const other = createServer((_, response) => { response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<iframe src="${link}" style="width:400px;height:700px"></iframe>`); });

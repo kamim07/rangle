@@ -229,8 +229,8 @@ $('working-stop').addEventListener('click', () => { void stop(); });
 class Hero extends MotionPlayer {
   static style = `${STYLE}.bar,.views,.key{display:none!important}:host{background:none}`;
   static trails = false;
-  held = false;
-  /** Turns by itself until somebody takes hold of it. */
+  /** Turns by itself until somebody takes hold of it, and never for people who asked for less motion, even if they press "play". */
+  held = this.calm;
   advance(now) {
     if (this.playing && !this.held && this.before !== null) this.camera.turn((now - this.before) / 1000 * 0.35, 0);
     super.advance(now);
