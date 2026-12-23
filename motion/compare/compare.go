@@ -150,11 +150,7 @@ func Movements(teacher, learner *motion.Motion) (*Result, error) {
 	dt := 1 / a.rate
 	r := &Result{Tempo: []Tempo{}, Only: []Only{}}
 	pace, limit := usualPace(found, dt)
-	rests := pace // at which the learner may rest as well without waiting
-	if pace == 1 {
-		rests = rough.tempo
-	}
-	everything := r.gaps(found, a, b, rests)
+	everything := r.gaps(found, a, b, pace)
 	all := differences(found)
 	scale := strictness(a, b, found, rough.tempo)
 	var events []event

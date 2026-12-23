@@ -79,7 +79,7 @@ type elapsed struct{ mine, theirs, loose float64 }
 // wind sets two clocks for every instant. Neither counts a gap, and the second
 // one counts only while somebody moves: not while both rest.
 func wind(found []match) {
-	paused := false
+	paused := found[0].rest
 	for i := 1; i < len(found); i++ {
 		p, q := &found[i-1], &found[i]
 		q.all, q.moving = p.all, p.moving
