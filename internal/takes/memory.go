@@ -64,8 +64,8 @@ func (s *MemoryStore) account(id publisher.ID) *memoryAccount {
 }
 
 func (s *MemoryStore) remove(a *memoryAccount, t *Take) {
-	for _, v := range t.Viewers {
-		delete(s.keys, v.Key)
+	for key := range t.keys() {
+		delete(s.keys, key)
 	}
 	delete(a.takes, t.ID)
 }
@@ -74,11 +74,11 @@ func (s *MemoryStore) remove(a *memoryAccount, t *Take) {
 func (s *MemoryStore) live(account publisher.ID, id string, now time.Time) (*Take, error) {
 	a := s.account(account)
 	t := a.takes[id]
-	if t != nil && t.expired(now) {
-		s.remove(a, t)
-		t = nil
-	}
 	if t == nil {
+		return nil, ErrNotFound
+	}
+	if t.expired(now) {
+		s.remove(a, t)
 		return nil, ErrNotFound
 	}
 	return t, nil
@@ -149,49 +149,21 @@ func (s *MemoryStore) bury(a *memoryAccount, id, actor string, now time.Time) bo
 	return true
 }
 
-func (s *MemoryStore) AddViewer(_ context.Context, account publisher.ID, id string, v Viewer, now time.Time) (Viewer, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t, err := s.live(account, id, now)
-	if err != nil {
-		return Viewer{}, err
-	}
-	v, dropped, err := t.addViewer(v, now)
-	if err != nil {
-		return Viewer{}, err
-	}
-	for _, old := range dropped {
-		delete(s.keys, old.Key)
-	}
-	s.keys[v.Key] = link{Account: account, Take: id, Viewer: v.ID, ExpiresAt: v.ExpiresAt}
-	return v, nil
-}
-
-func (s *MemoryStore) RevokeViewer(_ context.Context, account publisher.ID, id, viewer string, now time.Time) error {
+func (s *MemoryStore) Change(_ context.Context, account publisher.ID, id string, now time.Time, edit func(*Take) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, err := s.live(account, id, now)
 	if err != nil {
 		return err
 	}
-	v, ok := t.Viewers[viewer]
-	if !ok {
-		return ErrNotFound
+	changed := t.clone()
+	if err := edit(changed); err != nil {
+		return err
 	}
-	delete(s.keys, v.Key)
-	v.Revoked = true
-	t.Viewers[viewer] = v
+	s.remove(s.account(account), t)
+	s.accounts[account].takes[id] = changed
+	maps.Copy(s.keys, changed.keys())
 	return nil
-}
-
-func (s *MemoryStore) AddNote(_ context.Context, account publisher.ID, id string, n Note, now time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t, err := s.live(account, id, now)
-	if err != nil {
-		return err
-	}
-	return t.addNote(n, now)
 }
 
 func (s *MemoryStore) Link(_ context.Context, key string, now time.Time) (*Take, Viewer, error) {

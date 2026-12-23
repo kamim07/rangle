@@ -347,7 +347,7 @@ func TestOpensAreCountedBeforeTheEnd(t *testing.T) {
 		token, key := newToken()
 		v := linkFor(fmt.Sprint(i), Coach, now, 5)
 		v.Key = key
-		if _, err := store.AddViewer(ctx, "club", take.ID, v, now); err != nil {
+		if _, err := (changing{store}).AddViewer(ctx, "club", take.ID, v, now); err != nil {
 			t.Fatal(err)
 		}
 		r := httptest.NewRequest("GET", "https://rangle.test"+publicRoot+"/view", nil)

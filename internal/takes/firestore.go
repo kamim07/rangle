@@ -194,8 +194,8 @@ func (s *FirestoreStore) end(ctx context.Context, account publisher.ID, id strin
 		if err != nil {
 			return err
 		}
-		for _, v := range t.Viewers {
-			if err := tx.Delete(s.key(v.Key)); err != nil {
+		for key := range t.keys() {
+			if err := tx.Delete(s.key(key)); err != nil {
 				return err
 			}
 		}
@@ -218,8 +218,9 @@ func (s *FirestoreStore) Delete(ctx context.Context, account publisher.ID, id, a
 		&Tombstone{ID: id, Account: account, DeletedAt: stamp(now), DeletedBy: actor})
 }
 
-// change applies the writes that edit adds for a take that still works.
-func (s *FirestoreStore) change(ctx context.Context, account publisher.ID, id string, now time.Time, edit func(*firestore.Transaction, *firestore.DocumentRef, *Take) error) error {
+// Change writes the viewers and the notes as a whole. That is safe because the
+// transaction fails and starts over when the take changes meanwhile.
+func (s *FirestoreStore) Change(ctx context.Context, account publisher.ID, id string, now time.Time, edit func(*Take) error) error {
 	doc := s.take(account, id)
 	return s.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		snapshot, err := tx.Get(doc)
@@ -230,55 +231,26 @@ func (s *FirestoreStore) change(ctx context.Context, account publisher.ID, id st
 		if t.expired(now) {
 			return ErrNotFound
 		}
-		return edit(tx, doc, t)
-	})
-}
-
-func (s *FirestoreStore) AddViewer(ctx context.Context, account publisher.ID, id string, v Viewer, now time.Time) (Viewer, error) {
-	var stored Viewer
-	err := s.change(ctx, account, id, now, func(tx *firestore.Transaction, doc *firestore.DocumentRef, t *Take) error {
-		added, dropped, err := t.addViewer(v, now)
-		if err != nil {
+		before := t.keys()
+		if err := edit(t); err != nil {
 			return err
 		}
-		stored = added
-		if err := tx.Create(s.key(v.Key), link{Account: account, Take: id, Viewer: v.ID, ExpiresAt: stored.ExpiresAt}); err != nil {
-			return err
-		}
-		updates := []firestore.Update{{FieldPath: firestore.FieldPath{"viewers", v.ID}, Value: stored}}
-		for _, old := range dropped {
-			if err := tx.Delete(s.key(old.Key)); err != nil {
-				return err
+		after := t.keys()
+		for key, to := range after {
+			if _, known := before[key]; !known {
+				if err := tx.Create(s.key(key), to); err != nil {
+					return err
+				}
 			}
-			updates = append(updates, firestore.Update{FieldPath: firestore.FieldPath{"viewers", old.ID}, Value: firestore.Delete})
 		}
-		return tx.Update(doc, updates)
-	})
-	if err != nil {
-		return Viewer{}, err
-	}
-	return stored, nil
-}
-
-func (s *FirestoreStore) RevokeViewer(ctx context.Context, account publisher.ID, id, viewer string, now time.Time) error {
-	return s.change(ctx, account, id, now, func(tx *firestore.Transaction, doc *firestore.DocumentRef, t *Take) error {
-		v, ok := t.Viewers[viewer]
-		if !ok {
-			return ErrNotFound
+		for key := range before {
+			if _, kept := after[key]; !kept {
+				if err := tx.Delete(s.key(key)); err != nil {
+					return err
+				}
+			}
 		}
-		if err := tx.Delete(s.key(v.Key)); err != nil {
-			return err
-		}
-		return tx.Update(doc, []firestore.Update{{FieldPath: firestore.FieldPath{"viewers", viewer, "revoked"}, Value: true}})
-	})
-}
-
-func (s *FirestoreStore) AddNote(ctx context.Context, account publisher.ID, id string, n Note, now time.Time) error {
-	return s.change(ctx, account, id, now, func(tx *firestore.Transaction, doc *firestore.DocumentRef, t *Take) error {
-		if err := t.addNote(n, now); err != nil {
-			return err
-		}
-		return tx.Update(doc, []firestore.Update{{FieldPath: firestore.FieldPath{"notes", n.ID}, Value: n}})
+		return tx.Update(doc, []firestore.Update{{Path: "viewers", Value: t.Viewers}, {Path: "notes", Value: t.Notes}})
 	})
 }
 

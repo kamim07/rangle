@@ -289,6 +289,11 @@ func (h *Handler) asStaff(permission publisher.Permission, next func(http.Respon
 		if !staff.Account.Allows(staff.Principal, staff.Member, permission) {
 			return errDenied
 		}
+		for _, name := range []string{"take", "viewer"} {
+			if id := r.PathValue(name); id != "" && !validID(id) {
+				return ErrNotFound
+			}
+		}
 		return next(w, r, staff)
 	}
 }

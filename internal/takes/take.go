@@ -206,26 +206,46 @@ func (t *Take) viewer(id, key string, now time.Time) (Viewer, error) {
 	return v, nil
 }
 
+// keys are the tokens, by hash, that a store has to know for this take.
+func (t *Take) keys() map[string]link {
+	out := map[string]link{}
+	for _, v := range t.Viewers {
+		if !v.Revoked {
+			out[v.Key] = link{Account: t.Account, Take: t.ID, Viewer: v.ID, ExpiresAt: v.ExpiresAt}
+		}
+	}
+	return out
+}
+
 // addViewer returns the link as stored: it never outlives the take. When there
 // is no space left, the oldest links that ended make room, and their names go.
-func (t *Take) addViewer(v Viewer, now time.Time) (stored Viewer, dropped []Viewer, err error) {
+func (t *Take) addViewer(v Viewer, now time.Time) (Viewer, error) {
 	if !t.Adult && v.Role != Guardian && !t.guarded(now) {
-		return Viewer{}, nil, errGuardianLink
+		return Viewer{}, errGuardianLink
 	}
 	for _, old := range t.sortedViewers() {
 		if len(t.Viewers) >= maxViewers && !old.live(now) {
 			delete(t.Viewers, old.ID)
-			dropped = append(dropped, old)
 		}
 	}
 	if len(t.Viewers) >= maxViewers {
-		return Viewer{}, nil, errViewerLimit
+		return Viewer{}, errViewerLimit
 	}
 	if v.ExpiresAt.After(t.ExpiresAt) {
 		v.ExpiresAt = t.ExpiresAt
 	}
 	t.Viewers[v.ID] = v
-	return v, dropped, nil
+	return v, nil
+}
+
+func (t *Take) revokeViewer(id string) error {
+	v, ok := t.Viewers[id]
+	if !ok {
+		return ErrNotFound
+	}
+	v.Revoked = true
+	t.Viewers[id] = v
+	return nil
 }
 
 // addNote checks a link once more, because it may have been revoked since the

@@ -20,9 +20,26 @@ func fullTake(account publisher.ID, number int, at time.Time, days int) *Take {
 		Viewers: map[string]Viewer{}, Notes: map[string]Note{}}
 }
 
+// changing gives a store the changes that requests ask for.
+type changing struct{ Store }
+
+func (s changing) AddViewer(ctx context.Context, account publisher.ID, id string, v Viewer, now time.Time) (Viewer, error) {
+	err := s.Change(ctx, account, id, now, func(t *Take) (err error) { v, err = t.addViewer(v, now); return err })
+	return v, err
+}
+
+func (s changing) RevokeViewer(ctx context.Context, account publisher.ID, id, viewer string, now time.Time) error {
+	return s.Change(ctx, account, id, now, func(t *Take) error { return t.revokeViewer(viewer) })
+}
+
+func (s changing) AddNote(ctx context.Context, account publisher.ID, id string, n Note, now time.Time) error {
+	return s.Change(ctx, account, id, now, func(t *Take) error { return t.addNote(n, now) })
+}
+
 // storeContract holds for every store. Times are exact to the microsecond, as
 // in Firestore.
-func storeContract(t *testing.T, s Store) {
+func storeContract(t *testing.T, store Store) {
+	s := changing{store}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	must := func(err error) {
@@ -91,6 +108,9 @@ func storeContract(t *testing.T, s Store) {
 			t.Fatal("note on a missing frame", err)
 		}
 		missing("note on another organisation's take", s.AddNote(ctx, "other", take.ID, second, now))
+		if err := s.Change(ctx, "club", take.ID, now, func(t *Take) error { t.Notes["x"] = second; return errInvalid }); !errors.Is(err, errInvalid) {
+			t.Fatal("a change that failed half way", err) // it must not show up below
+		}
 
 		must(s.CountOpen(ctx, "club", take.ID, "coach", now))
 		must(s.CountOpen(ctx, "club", take.ID, "coach", now.Add(time.Hour)))
@@ -314,6 +334,27 @@ func storeContract(t *testing.T, s Store) {
 		got, err := s.Take(ctx, "busy", take.ID, now)
 		if err != nil || len(got.Notes) != 5 || got.Viewers["busy"].Opens != 5 {
 			t.Fatalf("lost a note or an open: %d notes, %+v, %v", len(got.Notes), got.Viewers, err)
+		}
+		// Whatever was counted has to survive a note that is written at the same time.
+		counted := got.Viewers["busy"].Opens
+		var work sync.WaitGroup
+		for range 5 {
+			work.Go(func() {
+				if err := s.AddNote(ctx, "busy", take.ID, Note{ID: newID(), Viewer: "busy", At: now, Text: "x"}, now); err != nil {
+					t.Error(err)
+				}
+			})
+			work.Go(func() {
+				if s.CountOpen(ctx, "busy", take.ID, "busy", now) == nil {
+					mu.Lock()
+					defer mu.Unlock()
+					counted++
+				}
+			})
+		}
+		work.Wait()
+		if got, err := s.Take(ctx, "busy", take.ID, now); err != nil || len(got.Notes) != 10 || got.Viewers["busy"].Opens != counted {
+			t.Fatalf("%d notes, %d opens, want 10 and %d, %v", len(got.Notes), got.Viewers["busy"].Opens, counted, err)
 		}
 	})
 }
