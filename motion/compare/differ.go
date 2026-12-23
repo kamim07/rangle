@@ -171,7 +171,7 @@ var limbs = map[string]string{"head": "trunk", "nose": "trunk", "shoulder": "tru
 // legs, so both feet have to be seen. A floor that was found slightly tilted is
 // another one at the other end.
 func floorGaps(found []match, dt float64) (floor []float64, told bool) {
-	gaps := make([]float64, len(found))
+	gaps, feet := make([]float64, len(found)), 0
 	var all []float64
 	for i := range found {
 		m := &found[i]
@@ -182,9 +182,12 @@ func floorGaps(found []match, dt float64) (floor []float64, told bool) {
 			}
 		}
 		gaps[i] = math.NaN()
-		if seen[0] && seen[1] && max(lowA, lowB) < standing {
-			gaps[i] = lowB - lowA
-			all = append(all, gaps[i])
+		if seen[0] && seen[1] {
+			feet++
+			if max(lowA, lowB) < standing {
+				gaps[i] = lowB - lowA
+				all = append(all, gaps[i])
+			}
 		}
 	}
 	reach := int(nearby / dt)
@@ -202,7 +205,7 @@ func floorGaps(found []match, dt float64) (floor []float64, told bool) {
 			out[i] = median(part)
 		}
 	}
-	return out, len(all) > 0
+	return out, 2*len(all) > feet // else one of the floors was found wrongly
 }
 
 // headings are sine and cosine of the way the teacher faces, taken from hips and
