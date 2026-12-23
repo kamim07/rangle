@@ -23,19 +23,16 @@ stopped and started. Needs Python with numpy, and Go. Nothing it writes belongs
 in Git.
 """
 import argparse
-import importlib.util
+import importlib
 import random
-import struct
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("dancers", HERE / "check-motion-dancers.py")
-dancers = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(dancers)
+from motion_reference import build_solver, rgm, solve, track
+
+dancers = importlib.import_module("check-motion-dancers")
 
 LAYOUTS = {"short": ["137", "248", "1357", "13", "28"], "long": ["137", "248", "13", "28"], "clocks": ["f137", "f248", "f13", "f28"]}
 SECONDS = {"short": 15, "long": 29.5, "mirror": 15, "clocks": 15}
@@ -59,18 +56,9 @@ def reference(points):
         length = np.linalg.norm(points[:, a] - points[:, b], axis=1)
         with np.errstate(invalid="ignore"):
             known[np.abs(np.log(length / np.nanmedian(length))) > 0.5] = False
-    points[~known] = -32.768
-    out = b"RANGLEM1" + struct.pack("<HBBfHBB", len(points), 20, 0, 30, 0, 9, int(known.mean() * 100))
-    out += np.round(points * 1000).astype("<i2").tobytes()
-    for row in known:
-        out += int(sum(1 << j for j, k in enumerate(row) if k)).to_bytes(3, "little")
-    return out
-
-
-def level(camera, chance):
-    """What a slightly wrong sensor says about the way up."""
-    up = dancers.rotation(camera["rotation"]) @ np.array([0, 1.0, 0]) + chance.normal(size=3) * 0.017
-    return up / np.linalg.norm(up)
+    places = [[place if k else None for place, k in zip(*row)] for row in zip(points.tolist(), known)]
+    states = [[rgm.State.MEASURED if k else rgm.State.MISSING for k in row] for row in known]
+    return rgm.write_plain(rgm.Motion(30, places, states, False, 0, 9, int(known.mean() * 100)))
 
 
 def filmed(layout, seen, cameras, longest, chance):
@@ -78,8 +66,8 @@ def filmed(layout, seen, cameras, longest, chance):
     for c in layout:
         start = dancers.RATE + int(chance.integers(0, EVERY))
         kept = np.arange(start, min(start + longest, seen.shape[1]), EVERY)
-        up = level(cameras[c], chance)
-        yield dancers.track(seen[int(c) - 1, kept], *cameras[c]["size"], kept / dancers.RATE + chance.uniform(-0.05, 0.05), up)
+        up = dancers.level(cameras[c], chance)
+        yield track(seen[int(c) - 1, kept], *cameras[c]["size"], kept / dancers.RATE + chance.uniform(-0.05, 0.05), up)
 
 
 def filmed_alone(layout, seen, cameras, longest, chance):
@@ -87,16 +75,16 @@ def filmed_alone(layout, seen, cameras, longest, chance):
     for c in layout:
         start, stop = (int(late * dancers.RATE) for late in chance.uniform(0, 1.5, 2))
         kept = np.arange(dancers.RATE + start, min(dancers.RATE + longest, seen.shape[1]) - stop, chance.choice([2, 3, 4]))
-        yield dancers.track(seen[int(c) - 1, kept], *cameras[c]["size"], (kept - kept[0]) / dancers.RATE, level(cameras[c], chance))
+        yield track(seen[int(c) - 1, kept], *cameras[c]["size"], (kept - kept[0]) / dancers.RATE, dancers.level(cameras[c], chance))
 
 
 def filmed_in_mirror(pair, seen, cameras, longest, chance):
     """The first camera is the phone, the second one stands for what it sees in the mirror."""
     phone, start = cameras[pair[0]], dancers.RATE + int(chance.integers(0, EVERY))
-    kept, up = np.arange(start, min(start + longest, seen.shape[1]), EVERY), level(cameras[pair[0]], chance)
+    kept, up = np.arange(start, min(start + longest, seen.shape[1]), EVERY), dancers.level(phone, chance)
     person, other = (seen[int(c) - 1, kept] for c in pair)
     for points in (person, dancers.reflection(other, phone, cameras[pair[1]])):
-        yield dancers.track(points, *phone["size"], kept / dancers.RATE, up)
+        yield track(points, *phone["size"], kept / dancers.RATE, up)
 
 
 # Letter in front of a layout, how it is filmed, and what the solver has to be told.
@@ -105,8 +93,7 @@ WAYS = {"m": (filmed_in_mirror, ["-mirror"]), "f": (filmed_alone, ["-free-clocks
 
 def places(truth, cameras, chance):
     """Two places for a phone and a mirror and three phones, so that no camera of the first place is in the others: a few to try, in any order."""
-    hips = (truth[dancers.RATE:, 10] + truth[dancers.RATE:, 11]) / 2
-    pairs = [pair for pair, _, before in dancers.mirrors(cameras, hips) if before >= 0.3]
+    pairs = [pair for pair, _, _, before, _ in dancers.mirrors(cameras, truth[dancers.RATE:]) if before >= 0.3]
     apart = [("m" + p, "m" + q, three) for p in pairs for q in pairs for three in ("137", "248") if not set(p) & set(q + three)]
     return [apart[i] for i in chance.permutation(len(apart))[:TRIES]]
 
@@ -120,9 +107,7 @@ def main():
     parser.add_argument("--parallel", type=int, default=2)
     options = parser.parse_args()
     options.work.mkdir(parents=True, exist_ok=True)
-    solver = options.work / "rangle-motion"
-    subprocess.run(["go", "build", "-o", solver, "./cmd/rangle-motion"], cwd=dancers.REPOSITORY, check=True)
-    recordings, chosen = dancers.Recordings(options.work), []
+    solver, recordings, chosen = build_solver(options.work), dancers.Recordings(options.work), []
     for genre in dancers.GENRES:
         names = [name for name in recordings.names if name.startswith(genre)]
         for number, dancer in enumerate(sorted({name.split("_")[3] for name in names})):
@@ -146,13 +131,11 @@ def main():
             if not result.exists() and not why.exists():
                 way = layout[0] if layout[0] in WAYS else ""
                 film, flags = WAYS[way]
-                letters, chance, files = layout[len(way):], np.random.default_rng(seed + sum(map(ord, layout))), []
-                for c, track in zip(letters, film(letters, seen, cameras, int(SECONDS[kind] * dancers.RATE), chance)):
-                    files.append(stem.with_name(f"{name}-{layout}-{c}.rgk"))
-                    files[-1].write_bytes(track)
-                run = subprocess.run([solver, "solve", "-partial", "-standard", "-stature", f"{height:.4f}", *flags, "-o", result, *files], capture_output=True, text=True)
-                if run.returncode:
-                    why.write_text(run.stderr.splitlines()[-1])
+                chance = np.random.default_rng(seed + sum(map(ord, layout)))
+                tracks = film(layout[len(way):], seen, cameras, int(SECONDS[kind] * dancers.RATE), chance)
+                _, _, refused, _ = solve(solver, stem.with_name(f"{name}-{layout}"), tracks, height, "-partial", "-standard", *flags)
+                if refused:
+                    why.write_text(refused)
             tried[layout] = result.exists()
             return tried[layout]
 

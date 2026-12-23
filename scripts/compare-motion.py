@@ -23,10 +23,8 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "clients/python"))
-import rgm  # noqa: E402
+from motion_reference import angle, fit, movement, rgm
 
-J = rgm.JOINTS.index
 ANGLES = {  # the angle at the middle joint
     "knee": [(f"{s}_hip", f"{s}_knee", f"{s}_ankle") for s in ("left", "right")],
     "hip": [(f"{s}_shoulder", f"{s}_hip", f"{s}_knee") for s in ("left", "right")],
@@ -38,15 +36,6 @@ ANGLES = {  # the angle at the middle joint
 # not the middle between the ears, so it is left out.
 THEIRS = {"Nose": "nose"} | {f"{letter}{theirs}": f"{side}_{ours}" for letter, side in (("L", "left"), ("R", "right")) for theirs, ours in (
     ("Shoulder", "shoulder"), ("Elbow", "elbow"), ("Wrist", "wrist"), ("Hip", "hip"), ("Knee", "knee"), ("Ankle", "ankle"), ("Heel", "heel"), ("BigToe", "toe"))}
-
-
-def movement(path):
-    m = rgm.read_motion(Path(path).read_bytes())
-    if m.standard_body:
-        print("note: this movement is on the standard body, so differences of size count as errors", file=sys.stderr)
-    places = np.array([[p or [np.nan] * 3 for p in frame] for frame in m.positions], float)
-    measured = np.array([[s == rgm.State.MEASURED for s in frame] for frame in m.states])
-    return np.array(m.times), places, measured, m.claimed_error_mm
 
 
 def trc(path):
@@ -102,27 +91,14 @@ def at(times, places, wanted):
     return out
 
 
-def fit(p, q):
-    """Moves and turns p about the vertical onto q; returns it with the distances."""
-    ok = np.isfinite(p).all(-1) & np.isfinite(q).all(-1)
-    if ok.sum() < 60:
-        return None
-    a, b = p[ok] - p[ok].mean(0), q[ok] - q[ok].mean(0)
-    turn = np.arctan2((a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum(), (a[:, 0] * b[:, 0] + a[:, 1] * b[:, 1]).sum())
-    c, s = np.cos(turn), np.sin(turn)
-    far = np.full(ok.shape, np.nan)
-    far[ok] = np.linalg.norm(a @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]]) - b, axis=1)
-    return far, ok.sum()
-
-
 def align(times, places, theirs, truth, least):
     """Finds the time shift: every 50 ms first, then every 5 ms around the best."""
     def tried(shifts):
         best = None
         for shift in shifts:
-            found = fit(places, at(theirs, truth, times + shift))
-            if found and found[1] >= least and (best is None or np.nanmean(found[0]) < np.nanmean(best[1])):
-                best = shift, found[0]
+            far = fit(places, at(theirs, truth, times + shift))
+            if np.isfinite(far).sum() >= least and (best is None or np.nanmean(far) < np.nanmean(best[1])):
+                best = shift, far
         return best
     best = tried(np.arange(theirs[0] - times[-1], theirs[-1] - times[0], 0.05))
     if best is None:
@@ -130,33 +106,29 @@ def align(times, places, theirs, truth, least):
     return tried(best[0] + np.arange(-0.05, 0.051, 0.005))
 
 
-def bend(x, joints):
-    a, b, c = (x[:, J(name)] for name in joints)
-    u, v = a - b, c - b
-    with np.errstate(invalid="ignore"):
-        return np.degrees(np.arccos(np.clip((u * v).sum(1) / np.linalg.norm(u, axis=1) / np.linalg.norm(v, axis=1), -1, 1)))
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("movement", help="a .rgm file")
     parser.add_argument("reference", help="a .trc or .csv file")
     options = parser.parse_args()
-    times, places, measured, claimed = movement(options.movement)
+    m, places = movement(options.movement)
+    if m.standard_body:
+        print("note: this movement is on the standard body, so differences of size count as errors", file=sys.stderr)
+    times, measured = np.array(m.times), np.array(m.states) == rgm.State.MEASURED
     theirs, truth = reference(options.reference)
     common = np.isfinite(truth).all(-1).any(0)
     # At least half of the movement has to overlap, or a few alike frames would win.
-    least = np.isfinite(places[:, common]).all(-1).sum() / 2
+    least = max(60, np.isfinite(places[:, common]).all(-1).sum() / 2)
     shift, far = align(times, places, theirs, truth, least)
     q = at(theirs, truth, times + shift)
     print(f"the movement begins {shift:.3f} s after the reference's zero; {np.isfinite(far).any(1).sum()} of {len(times)} frames compared")
-    print(f"distance of the joints: mean {np.nanmean(far) * 1000:.0f} mm (claimed: {claimed} mm), median {np.nanmedian(far) * 1000:.0f} mm, 95 % below {np.nanpercentile(far, 95) * 1000:.0f} mm")
+    print(f"distance of the joints: mean {np.nanmean(far) * 1000:.0f} mm (claimed: {m.claimed_error_mm} mm), median {np.nanmedian(far) * 1000:.0f} mm, 95 % below {np.nanpercentile(far, 95) * 1000:.0f} mm")
     for label, state in (("measured", measured), ("filled in", ~measured)):
         if np.isfinite(far[state]).any():
             print(f"  joints that were {label}: mean {np.nanmean(far[state]) * 1000:.0f} mm")
     print("angles, difference in degrees: median, 95 % below")
     for name, sides in ANGLES.items():
-        gap = np.concatenate([np.abs(bend(places, s) - bend(q, s)) for s in sides])
+        gap = np.concatenate([np.abs(angle(places, *s) - angle(q, *s)) for s in sides])
         if np.isfinite(gap).any():
             print(f"  {name:6s} {np.nanmedian(gap):5.1f} {np.nanpercentile(gap, 95):5.1f}")
     print("joints, mean distance in mm")

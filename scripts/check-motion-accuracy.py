@@ -20,7 +20,6 @@ Nothing it downloads belongs in Git.
 import argparse
 import hashlib
 import json
-import struct
 import subprocess
 import urllib.request
 import xml.etree.ElementTree as ElementTree
@@ -30,7 +29,8 @@ from pathlib import Path
 
 import numpy as np
 
-REPOSITORY = Path(__file__).resolve().parent.parent
+from motion_reference import REPOSITORY, bends, between, build_solver, detected, fit, movement, rotation, solve, track
+
 SOURCE = "https://files.pythonhosted.org/packages/58/43/31b264fa2e27ace239a9a5ad0fef433459d1c6f4d671c2ba39a17dd741ce/pose2sim-0.10.51-py3-none-any.whl"
 SHA256 = "8dd638dab1d76d70a2da8590acd6317d73a3a12b03d77320e536567f747c0693"
 DEMO = "Pose2Sim/Demo_SinglePerson/"
@@ -56,15 +56,6 @@ def fetch(work):
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", work / f"cam0{c}.mp4", "-vf", "scale=-2:640:flags=area", "-q:v", "2", folder / "%03d.jpg"], check=True)
         folders.append(folder)
     return folders
-
-
-def rotation(w):
-    angle = np.linalg.norm(w)
-    if angle < 1e-12:
-        return np.eye(3)
-    k = w / angle
-    cross = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
-    return np.eye(3) + np.sin(angle) * cross + (1 - np.cos(angle)) * cross @ cross
 
 
 class Reference:
@@ -99,13 +90,7 @@ class Reference:
         self.points[4:96] = self.miss(x, np.arange(4.0, 96))[1]
 
     def at(self, camera, frames):
-        g = np.clip(frames, 0, FRAMES - 1.001)
-        i = g.astype(int)
-        u = (g - i)[:, None, None]
-        a, b = self.joints[camera][i], self.joints[camera][i + 1]
-        out = a * (1 - u) + b * u
-        out[..., 2] = np.minimum(a[..., 2], b[..., 2])
-        return out
+        return detected(self.joints[camera], np.clip(frames, 0, FRAMES - 1.001))
 
     def miss(self, x, frames):
         """Residuals in full-size pixels and the points that cause them."""
@@ -143,43 +128,15 @@ def joints_of(seen):
     return out
 
 
-def track(points, width, height, times, up, sigma):
-    out = b"RANGLEK1" + struct.pack("<HHHBB3ffd", width, height, len(points), 20, 1, *up, sigma, times[0])
-    for time, row in zip(times, points):
-        out += struct.pack("<I", round((time - times[0]) * 1e6))
-        for x, y, confidence in row:
-            level = round(min(confidence, 1) * 255)
-            seen = level > 0 and 0 <= x <= width and 0 <= y <= height
-            out += struct.pack("<HHB", *((round(x / width * 65535), round(y / height * 65535), level) if seen else (0, 0, 0)))
-    return out
-
-
-def compare(motion, rate, truth):
-    """Mean joint distance after the best shift, turn about the vertical and start time."""
-    p = np.array([[s["Position"] if s["State"] else [np.nan] * 3 for s in frame] for frame in motion["Frames"]])
+def compare(path, truth):
+    """Mean joint distance in millimetres after the best shift, turn about the vertical and start time."""
+    m, p = movement(path)
     best = np.inf
-    for lag in np.arange(0, FRAMES - 4 - (len(p) - 1) * RATE / rate, 0.25):
-        g = lag + np.arange(len(p)) * RATE / rate
-        i = np.minimum(g.astype(int), FRAMES - 2)
-        u = (g - i)[:, None, None]
-        q = truth[i] * (1 - u) + truth[i + 1] * u
-        ok = np.isfinite(p).all(-1) & np.isfinite(q).all(-1)
-        if ok.mean() < 0.8:
-            continue
-        a, b = p[ok] - p[ok].mean(0), q[ok] - q[ok].mean(0)
-        turn = np.arctan2((a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum(), (a[:, 0] * b[:, 0] + a[:, 1] * b[:, 1]).sum())
-        c, s = np.cos(turn), np.sin(turn)
-        best = min(best, np.linalg.norm(a @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]]) - b, axis=1).mean())
+    for lag in np.arange(0, FRAMES - 4 - (len(p) - 1) * RATE / m.fps, 0.25):
+        far = fit(p, between(truth, lag + np.arange(len(p)) * RATE / m.fps))
+        if np.isfinite(far).mean() >= 0.8:
+            best = min(best, np.nanmean(far))
     return best * 1000
-
-
-def bends(x):
-    """Knee and elbow angles in degrees."""
-    out = []
-    for a, b, c in ((10, 12, 14), (11, 13, 15), (2, 4, 6), (3, 5, 7)):
-        u, v = x[:, a] - x[:, b], x[:, c] - x[:, b]
-        out.append(np.degrees(np.arccos(np.clip((u * v).sum(1) / np.linalg.norm(u, axis=1) / np.linalg.norm(v, axis=1), -1, 1))))
-    return np.concatenate(out)
 
 
 def one_camera(rows, up, truth):
@@ -211,9 +168,7 @@ def main():
     options = parser.parse_args()
     options.work.mkdir(parents=True, exist_ok=True)
     folders = fetch(options.work)
-    solver = options.work / "rangle-motion"
-    subprocess.run(["go", "build", "-o", solver, "./cmd/rangle-motion"], cwd=REPOSITORY, check=True)
-    cameras = {}
+    solver, cameras = build_solver(options.work), {}
     for model in options.models:
         out = options.work / f"joints-{model}.json"
         subprocess.run(["node", REPOSITORY / "scripts/check-motion-accuracy.mjs", REPOSITORY / "apps/web/web", out, model, *folders], check=True)
@@ -225,22 +180,14 @@ def main():
 
     def trial(job):
         model, chosen, step, seed = job
-        random = np.random.default_rng(seed)
-        name = f"{model}-{''.join(map(str, chosen))}-{step}-{seed}"
-        files = []
+        random, tracks = np.random.default_rng(seed), []
         for c in chosen:
             seen, start = cameras[model][c], int(random.integers(0, step))
             kept = np.arange(start, FRAMES, step)
             up = reference.r[c] @ np.array([0, 0, 1.0]) + random.normal(size=3) * 0.017
-            files.append(options.work / f"{name}-{c}.rgk")
-            files[-1].write_bytes(track(joints_of(seen)[kept], seen["width"], seen["height"], kept / RATE + random.uniform(-0.05, 0.05), up / np.linalg.norm(up), 0.03))
-        result = options.work / f"{name}.rgm"
-        run = subprocess.run([solver, "solve", "-stature", str(STATURE), "-o", result, *files], capture_output=True, text=True)
-        if run.returncode:
-            return job, None, json.loads(run.stderr.splitlines()[-1]).get("code", "failed")
-        claimed = json.loads(run.stdout)["error_mm"]
-        motion = json.loads(subprocess.run([solver, "export", "-format", "json", result], capture_output=True, text=True, check=True).stdout)
-        return job, compare(motion, 30, reference.points), claimed
+            tracks.append(track(joints_of(seen)[kept], seen["width"], seen["height"], kept / RATE + random.uniform(-0.05, 0.05), up / np.linalg.norm(up)))
+        result, report, refused, _ = solve(solver, options.work / f"{model}-{''.join(map(str, chosen))}-{step}-{seed}", tracks, STATURE)
+        return (None, refused) if refused else (compare(result, reference.points), report["error_mm"])
 
     print("| model | cameras | frames/s | mean joint error, median (worst) | claimed | above 1.5 x claim | refused |")
     print("| --- | --- | --- | --- | --- | --- | --- |")
@@ -249,7 +196,7 @@ def main():
             for count, sets in CAMERA_SETS.items():
                 for step in (2, 4):
                     rows = list(pool.map(trial, [(model, chosen, step, seed) for chosen in sets for seed in range(options.trials)]))
-                    good = [(error, claim) for _, error, claim in rows if error is not None]
+                    good = [(error, claim) for error, claim in rows if error is not None]
                     errors, claims = np.array([e for e, _ in good]), np.array([c for _, c in good])
                     print(f"| {model} | {count} | {RATE // step} | {np.median(errors):.0f} ({errors.max():.0f}) mm | {np.median(claims):.0f} mm | {(errors > 1.5 * claims).sum()} of {len(good)} | {len(rows) - len(good)} |", flush=True)
     for model in options.models:
