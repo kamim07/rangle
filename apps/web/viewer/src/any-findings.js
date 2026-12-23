@@ -32,8 +32,14 @@ export function tempoWords(speech, { percent, wait }) {
 /** One sentence for the pace that the learner keeps all along. */
 export const paceWords = (speech, { percent }) => speech.say(percent > 0 ? 'tempo.allFaster' : 'tempo.allSlower', { percent: speech.percent(Math.abs(percent)) });
 
-/** One sentence for something that only one of the two does. rates are the frames per second of the example and of the learner. */
-export const onlyWords = (speech, { example, frames }, rates) => speech.say(example ? 'pair.onlyExample' : 'pair.onlyAttempt', { seconds: speech.seconds(frames / rates[example ? 0 : 1]) });
+/**
+ * One sentence for something that only one of the two does. rates are the frames per second of the example and of the learner.
+ * about is there if only a stretch is certain: for how many milliseconds longer one of them goes on in it. Half a second is as exact as that is.
+ */
+export function onlyWords(speech, { example, frames, about }, rates) {
+  if (about) return speech.say(example ? 'pair.aboutExample' : 'pair.aboutAttempt', { seconds: speech.seconds(Math.round(about / 500) / 2) });
+  return speech.say(example ? 'pair.onlyExample' : 'pair.onlyAttempt', { seconds: speech.seconds(frames / rates[example ? 0 : 1]) });
+}
 
 /** When it happens, in the time of the learner. rate is the frames per second of that movement. */
 export function timeWords(speech, { from, to }, matched, rate) {

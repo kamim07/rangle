@@ -66,7 +66,12 @@ export function comparisonOf({ matches, turns, findings, pace = null, tempo, onl
     // The first difference of a finding is the clearest one.
     findings: findings.map(finding => ({ ...stretch(finding), at: step(finding.at), limb: finding.limb, joint: jointNumber(finding.differences[0].joint), differences: finding.differences })),
     tempo: tempo.map(part => ({ ...stretch(part), percent: part.percent, limit: part.limit, wait: part.wait ?? 0 })),
-    // Whoever does not do it stays at one frame meanwhile.
-    only: only.map(part => { const example = part.teacher[1] > part.teacher[0], [from, to] = example ? part.teacher : part.learner; return { ...stretch(part), example, frames: to - from }; }),
+    only: only.map(part => {
+      const steps = stretch(part), example = part.teacher[1] > part.teacher[0], [from, to] = example ? part.teacher : part.learner;
+      // Both go on, and nobody can tell where one of them does so for longer. No moment in it is the clearest one, so the player begins at the first.
+      if (part.about) return { ...steps, at: steps.from, example: part.about < 0, about: Math.abs(part.about) };
+      // Whoever does not do it stays at one frame meanwhile.
+      return { ...steps, example, frames: to - from };
+    }),
   };
 }
