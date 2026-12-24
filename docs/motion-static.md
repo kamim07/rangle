@@ -22,6 +22,17 @@ node check-static.mjs  # Chromiumで一通り確かめる
 - ほかのサイトの枠（iframe）の中には表示できない。
 - 入れ替えるときは、フォルダーごと全部を入れ替える。
 
+GitHub Pagesに置くときは、リポジトリのルートで次を実行する。作業中のファイルには触れない。履歴を残さず毎回1つのコミットに置き換えるので、リポジトリは大きくならない。最初の1回だけ、GitHubの「Settings → Pages」で`gh-pages`の`/ (root)`を選ぶ。
+
+```bash
+git=$PWD/.git; export GIT_INDEX_FILE=$(mktemp -u); touch apps/web/viewer/dist-motion/.nojekyll
+git -C apps/web/viewer/dist-motion --git-dir=$git --work-tree=. add -Af .
+git push -f origin $(git commit-tree $(git write-tree) -m "pages of $(git rev-parse --short HEAD)"):refs/heads/gh-pages
+unset GIT_INDEX_FILE
+```
+
+`gh-pages`は公開専用の枝で、人が編集するものではない。同じ持ち主のほかのGitHub Pagesとアドレスを共有するので、そこに置いたページからも、保存された動きが読める。
+
 Dockerでは、`RANGLE_MOTION=true`のときだけ計算プログラムを作り、gzip版と一緒に入れる。
 
 ## ページから使う

@@ -80,7 +80,7 @@ You can use another pose detector: write its joints into the [track format](moti
 
 ## Languages
 
-The words of the page are lists in `apps/web/viewer/src`. All but the Japanese ones were written or translated by a machine and not checked by native speakers. Corrections are the easiest way to help.
+The words of the page are lists in `apps/web/viewer/src`. All of them were written by a machine, and no native speaker has checked them. Corrections are the easiest way to help.
 
 ## Licence
 
