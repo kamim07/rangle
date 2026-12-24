@@ -20,7 +20,8 @@ import numpy as np
 from motion_reference import REPOSITORY, bends, between, detected, movement, rgm, rotation, track
 
 compare, dancers, performances = (importlib.import_module(name) for name in ("compare-motion", "check-motion-dancers", "check-motion-compare"))
-importlib.import_module("check-motion-accuracy")
+for name in ("check-motion-accuracy", "check-motion-markers"):
+    importlib.import_module(name)
 THROW = REPOSITORY / "testdata/motion/throw-standard.rgm"
 
 

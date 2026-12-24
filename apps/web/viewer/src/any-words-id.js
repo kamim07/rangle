@@ -332,7 +332,7 @@ export const words = Object.freeze({
   'reason.mirror_sides': 'Kiri dan kanan tidak dapat dibedakan. Pastikan tidak ada orang lain dalam gambar, berdirilah paling sedikit satu langkah dari cermin, dan pindahkan ponsel ke tempat yang melihat orang atau pantulannya dari depan atau belakang.',
   'reason.mirror_straight': 'Ponsel melihat lurus ke cermin, jadi kedalaman tidak dapat diukur. Geser ke samping, ke tempat yang melihat cermin secara miring: sekitar 3 m dari cermin dan 3 m di samping orang.',
   'reason.mirror_unfit': 'Pantulan tidak cocok dengan orangnya. Pastikan cermin datar, ponsel tidak bergerak, dan tidak ada orang lain dalam gambar.',
-  'reason.person_cut': 'Orang kurang lama terlihat utuh. Mundurkan ponsel sampai kaki masuk dalam gambar.',
+  'reason.person_cut': 'Orang terlalu dekat dengan ponsel, atau kurang lama terlihat utuh. Letakkan ponsel sehingga kaki masuk dalam gambar, dan tetaplah berjarak minimal 2 m darinya sampai perekaman selesai.',
   'reason.reflection_cut': 'Pantulan kurang lama terlihat utuh. Gunakan cermin yang bagian bawahnya di bawah lutut, dan berdirilah di depan ujung cermin yang lebih jauh dari ponsel.',
   'reason.reflection_small': 'Pantulan terlalu kecil. Dekatkan ponsel dan orang ke cermin, atau rekam gambar yang lebih besar.',
   'reason.not_together': 'Tidak ditemukan empat detik gerakan yang direkam bersama oleh semua ponsel. Jalankan semua ponsel dahulu, bergeraklah di tempat seluruh tubuh terlihat, lalu hentikan setelahnya.',

@@ -399,7 +399,7 @@ const plain = {
   'reason.mirror_sides': 'Impossible de distinguer la gauche de la droite. Ne laissez personne d’autre dans l’image, placez-vous à au moins un pas du miroir et déplacez le téléphone là où il voit la personne ou le reflet de face ou de dos.',
   'reason.mirror_straight': 'Le téléphone regarde droit vers le miroir ; la profondeur ne peut donc pas être mesurée. Déplacez-le sur le côté jusqu’à voir le miroir de biais : à environ 3 m du miroir et, sur le côté, à environ 3 m de la personne.',
   'reason.mirror_unfit': 'Le reflet ne concorde pas avec la personne. Vérifiez que le miroir est plat, que le téléphone n’a pas bougé et qu’il n’y a personne d’autre dans l’image.',
-  'reason.person_cut': 'La personne n’a pas été visible en entier assez longtemps. Reculez le téléphone jusqu’à ce que les pieds soient dans l’image.',
+  'reason.person_cut': 'La personne s’est trop approchée d’un téléphone ou n’a pas été visible en entier assez longtemps. Placez le téléphone de sorte que les pieds soient dans l’image et restez à au moins 2 m de lui jusqu’à la fin de l’enregistrement.',
   'reason.reflection_cut': 'Le reflet n’a pas été visible en entier assez longtemps. Utilisez un miroir qui commence sous le genou et placez-vous devant le bout le plus éloigné du téléphone.',
   'reason.reflection_small': 'Le reflet est trop petit. Rapprochez le téléphone et la personne du miroir, ou filmez avec des images plus grandes.',
 

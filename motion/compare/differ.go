@@ -29,7 +29,7 @@ const (
 	quickly     = 0.5   // power by which a longer window lowers the limit of a height
 	slowly      = 0.35  // and of everything else, whose errors last longer
 	fast        = 5.0   // metres per second at which the limit doubles
-	usual       = 0.045 // metres of claimed error up to which the table holds
+	usual       = 0.045 // metres of person.error up to which the table holds, a claim of 54 mm
 	enoughTime  = 10.0  // seconds of matched movement up to which it holds
 	lengthening = 0.25  // power by which longer recordings raise the limit
 	broken      = 4.0   // growth of the limit when a joint was not measured at all around

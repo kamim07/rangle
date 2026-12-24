@@ -40,7 +40,6 @@ import itertools
 import json
 import pickle
 import threading
-import urllib.error
 import urllib.request
 import zipfile
 from collections import Counter
@@ -49,7 +48,7 @@ from pathlib import Path
 
 import numpy as np
 
-from motion_reference import bends, between, build_solver, detected, fit, movement, rotation, solve, track
+from motion_reference import Remote, bends, between, build_solver, detected, fit, movement, ours, rotation, solve, stature, track
 
 SOURCE = "https://github.com/google/aistplusplus_dataset/releases/download/v1.0/"
 RATE = 60
@@ -57,47 +56,7 @@ RATE = 60
 # numbers are the published camera names. Neighbours here are 90 to 135 degrees
 # apart, as the capture page asks for.
 LAYOUTS = {4: ["1357"], 3: ["137", "248", "257"], 2: ["13", "28"]}
-JOINTS = {1: 0, 2: 5, 3: 6, 4: 7, 5: 8, 6: 9, 7: 10, 10: 11, 11: 12, 12: 13, 13: 14, 14: 15, 15: 16}  # rangle: COCO
 GENRES = {"gBR": "break", "gHO": "house", "gJB": "ballet jazz", "gJS": "street jazz", "gKR": "krump", "gLH": "LA hip-hop", "gLO": "lock", "gMH": "middle hip-hop", "gPO": "pop", "gWA": "waack"}
-
-
-class Remote(io.RawIOBase):
-    """A published file, read in pieces."""
-
-    def __init__(self, url):
-        self.url, self.position = url, 0
-        with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=60) as response:
-            self.length = int(response.headers["Content-Length"])
-
-    def seekable(self):
-        return True
-
-    def readable(self):
-        return True
-
-    def tell(self):
-        return self.position
-
-    def seek(self, offset, whence=io.SEEK_SET):
-        self.position = offset + {io.SEEK_SET: 0, io.SEEK_CUR: self.position, io.SEEK_END: self.length}[whence]
-        return self.position
-
-    def readinto(self, buffer):
-        last = min(self.position + len(buffer), self.length) - 1
-        if last < self.position:
-            return 0
-        request = urllib.request.Request(self.url, headers={"Range": f"bytes={self.position}-{last}"})
-        for attempt in range(4):
-            try:
-                with urllib.request.urlopen(request, timeout=120) as response:
-                    data = response.read()
-                break
-            except (urllib.error.URLError, ConnectionError, TimeoutError):
-                if attempt == 3:
-                    raise
-        buffer[:len(data)] = data
-        self.position += len(data)
-        return len(data)
 
 
 class Arrays(pickle.Unpickler):
@@ -135,29 +94,6 @@ class Recordings:
         truth = np.asarray(self.load("keypoints3d", name)["keypoints3d_optim"], float) @ TURN / 100
         frames = min(seen.shape[1], len(truth))
         return ours(seen[:, :frames]), ours(truth[:frames]), {c["name"][-1]: c for c in self.load("cameras", self.setting[name])}
-
-
-def ours(points):
-    """COCO's 17 points as rangle's 20 joints: the head is the middle of the ears, hands and feet stay unknown."""
-    out = np.full(points.shape[:-2] + (20, 3), np.nan)
-    for joint, theirs in JOINTS.items():
-        out[..., joint, :] = points[..., theirs, :]
-    out[..., 0, :] = (points[..., 3, :] + points[..., 4, :]) / 2
-    if points.ndim == 4:
-        out[..., 0, 2] = np.minimum(points[..., 3, 2], points[..., 4, 2])
-    return out
-
-
-def stature(truth):
-    """The height that fits legs, trunk and neck, with the shares of motion/skeleton.go."""
-    def length(a, b):
-        return np.nanmedian(np.linalg.norm(a - b, axis=1))
-
-    def middle(a, b):
-        return (truth[:, a] + truth[:, b]) / 2
-
-    legs = sum(length(truth[:, a], truth[:, b]) for a, b in ((10, 12), (11, 13), (12, 14), (13, 15))) / 2
-    return (legs + length(middle(10, 11), middle(2, 3)) + length(middle(2, 3), truth[:, 0])) / (0.245 + 0.243 + 0.288 + 0.130)
 
 
 HOUR = 3600

@@ -396,7 +396,7 @@ export const words = Object.freeze({
   'reason.mirror_sides': 'No se distingue la izquierda de la derecha. Que no haya nadie más en la imagen; colóquese al menos a un paso del espejo y mueva el teléfono a donde vea a la persona o su reflejo de frente o de espaldas.',
   'reason.mirror_straight': 'El teléfono mira directamente hacia el espejo, así que no se puede medir la profundidad. Muévalo hacia un lado hasta que vea el espejo en diagonal: a unos 3 m del espejo y a unos 3 m de la persona, hacia un lado.',
   'reason.mirror_unfit': 'El reflejo no coincide con la persona. Compruebe que el espejo sea plano, que el teléfono no se haya movido y que no haya nadie más en la imagen.',
-  'reason.person_cut': 'La persona no se vio entera durante el tiempo suficiente. Aleje el teléfono hasta que los pies estén en la imagen.',
+  'reason.person_cut': 'La persona se acercó demasiado a un teléfono o no se vio entera durante el tiempo suficiente. Coloque el teléfono de modo que los pies estén en la imagen y quédese al menos a 2 m de él hasta que termine la grabación.',
   'reason.reflection_cut': 'El reflejo no se vio entero durante el tiempo suficiente. Use un espejo que empiece por debajo de la rodilla y colóquese ante el extremo más alejado del teléfono.',
   'reason.reflection_small': 'El reflejo es demasiado pequeño. Acerque el teléfono y la persona al espejo, o grabe con imágenes más grandes.',
 

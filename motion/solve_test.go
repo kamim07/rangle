@@ -218,6 +218,20 @@ func TestOnePhoneFilmsSomebodyElse(t *testing.T) {
 	}
 }
 
+// Two people who do the same give one figure that fits every phone a little.
+// Only what a phone sees and what the others predict tells: it was 150 mm wrong.
+func TestSomebodyElseDoesTheSame(t *testing.T) {
+	const stature, seconds, seed = 1.7, 4.2, 20
+	film := func(who uint64, phone int) *motion.Track {
+		phones := motiontest.Place([]float64{0, 95, 190}, 4.6, seed)
+		return motiontest.Film(motiontest.NewAthlete(motiontest.Run, stature, who), phones, seconds, motiontest.Typical, seed)[phone]
+	}
+	var refusal *motion.Problem
+	if _, _, err := motion.Solve([]*motion.Track{film(20, 0), film(70, 1), film(20, 2)}, motion.Options{Stature: stature}); !errors.As(err, &refusal) || refusal.Code != motion.CodeFit {
+		t.Error("a phone that followed somebody else went unnoticed:", err)
+	}
+}
+
 // Recordings that do not fit together take longest, so they must end when
 // nobody waits any more.
 func TestSolveStopsWhenAsked(t *testing.T) {
@@ -429,6 +443,7 @@ func TestSolveRefusesRatherThanGuesses(t *testing.T) {
 		"one phone":        {good[:1], []string{motion.CodeCameras}},
 		"no common time":   {[]*motion.Track{good[0], &later}, []string{motion.CodeOverlap}},
 		"side by side":     {motiontest.Film(a, motiontest.Place([]float64{20, 22}, 4.5, 1), 3, motiontest.Typical, 1), []string{motion.CodeParallax, motion.CodeGeometry, motion.CodeError}},
+		"runs past one":    {motiontest.Film(motiontest.NewAthlete(motiontest.Jump, 1.6, 1), append(motiontest.Place([]float64{20, 95}, 4.6, 1), motiontest.Place([]float64{0}, 2, 1)...), 4, motiontest.Typical, 1), []string{motion.CodeCoverage}},
 		"different people": {[]*motion.Track{good[0], stranger}, []string{motion.CodeFit, motion.CodeGeometry, motion.CodeParallax, motion.CodeCoverage, motion.CodeError}},
 	} {
 		t.Run(name, func(t *testing.T) {

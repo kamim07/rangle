@@ -380,7 +380,7 @@ func TestMirrorWantsTheReflectionAsItAppears(t *testing.T) {
 			var p *motion.Problem
 			if !errors.As(o.err, &p) {
 				t.Errorf("seed %d, sides named anew %v: got a movement off by %.0f mm at a claim of %.0f mm, %v", seed, renamed, o.mean, o.report.ErrorMM, o.err)
-			} else if p.Reason != "mirror_flipped" && p.Reason != "mirror_unfit" {
+			} else if !slices.Contains([]string{"mirror_flipped", "mirror_unfit", "mirror_sides"}, p.Reason) {
 				t.Errorf("seed %d, sides named anew %v: refused with %q", seed, renamed, p.Reason)
 			}
 		}

@@ -48,10 +48,10 @@ type Athlete struct {
 // build holds shares of the body height.
 type build struct{ hips, shoulders, trunk, neck, upperArm, forearm, thigh, shank float64 }
 
-// average is what detectors showed of 30 dancers (AIST++, medians). Every
-// athlete differs from it by up to 7 percent per part, as people do, so a solver
-// cannot profit from knowing the body it is tested with.
-var average = build{hips: 0.122, shoulders: 0.209, trunk: 0.320, neck: 0.121, upperArm: 0.168, forearm: 0.147, thigh: 0.232, shank: 0.232}
+// average is what detectors show of people (motion/skeleton.go). Every
+// athlete differs from it by up to 7 percent per part, as people do. The sum from
+// head to ankle does not differ, so these tests cannot show an error in size.
+var average = build{hips: 0.117, shoulders: 0.191, trunk: 0.290, neck: 0.117, upperArm: 0.161, forearm: 0.141, thigh: 0.232, shank: 0.227}
 
 func NewAthlete(move Move, stature float64, seed uint64) *Athlete {
 	r := rand.New(rand.NewPCG(seed, 71))

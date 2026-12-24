@@ -76,6 +76,20 @@ func TestExchangedSidesAreRepaired(t *testing.T) {
 	}
 }
 
+// Then neither the whole body as it is nor the whole body exchanged fits.
+func TestArmsAloneAreExchanged(t *testing.T) {
+	const stature, seconds = 1.6, 2.8
+	a := motiontest.NewAthlete(motiontest.Throw, stature, 1)
+	tracks := motiontest.Film(a, motiontest.Place([]float64{20, 100}, 4.6, 1), seconds, motiontest.Typical, 1)
+	for i := range tracks[1].Frames {
+		exchange(&tracks[1].Frames[i], motion.LeftShoulder)
+		exchange(&tracks[1].Frames[i], motion.LeftHip) // the legs back
+	}
+	if o := judge(a, tracks, stature, seconds); o.err != nil || o.mean > 50 {
+		t.Errorf("mean error %.0f mm: %v", o.mean, o.err)
+	}
+}
+
 // A fifth of the time every detector is wrong about the sides of the arms, the
 // legs or both, sometimes with a frame halfway between both answers.
 func TestConfusedDetectorsDoNotRuinATake(t *testing.T) {

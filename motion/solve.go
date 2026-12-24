@@ -45,8 +45,8 @@ type Report struct {
 	// Cameras are the phones that were used, in the order of the tracks.
 	Cameras []CameraReport `json:"cameras"`
 	Seconds float64        `json:"seconds"`
-	// ErrorMM is the typical joint position error predicted from the agreement
-	// between phones. It cannot see an error shared by all detectors.
+	// ErrorMM is the typical joint position error, predicted from the agreement
+	// between phones and what detectors get wrong for all phones alike.
 	ErrorMM float64 `json:"error_mm"`
 	// CrossCheckMM is the distance between a joint seen by one phone and the
 	// same joint predicted by the others; zero with fewer than three phones.
@@ -84,11 +84,17 @@ const (
 	maxClockSigma     = 0.2 // seconds; clocks further apart cannot be found by the movement
 
 	maxFit         = 20.0 // image units
-	maxErrorMM     = 90.0
-	minMeasured    = 65
+	maxErrorMM     = 95.0
+	minMeasured    = 50
 	measuredSpread = 0.07 // metres, one axis
 	filledSpread   = 0.12
-	narrowAngle    = 45 // degrees between two views, or from opposite ones
+	// nearest is how close the hips may come to a phone, in body heights, at the
+	// instants from which the phones are found. Nearer the body does not fit into
+	// the picture, and how wide the lens is matters most: 12 of 26 results for
+	// people who walked past a wide one were far worse than claimed. They came to
+	// 0.84 or nearer, people who dance or exercise to 1.08.
+	nearest     = 0.9
+	narrowAngle = 45 // degrees between two views, or from opposite ones
 
 	// Detector errors repeat from frame to frame, so agreement between phones
 	// understates them. The factors were set by comparing predictions with the
@@ -99,6 +105,12 @@ const (
 	depthInflation     = 1.4
 	filledExcess       = 3.0 // a joint that was filled in is four times as far off as a measured one
 )
+
+// SharedErrorMM is the part of Report.ErrorMM that all phones have in common.
+// Detectors place a joint a little beside the one of an anatomist, so agreement
+// between phones says nothing about it: 25 to 30 mm with three detectors, against
+// optical markers on six people (docs/motion-accuracy.md).
+const SharedErrorMM = 30.0
 
 // Solve turns joint tracks of one person into a motion. It fails with a
 // *Problem that the operator can act on rather than return a doubtful motion.
@@ -295,7 +307,7 @@ func placement(ctx context.Context, views []*view, times []float64, stature floa
 	if err == nil {
 		odd = best.oddOne()
 	}
-	if len(views) >= 3 && (err != nil || odd >= 0 || p.poor(cost)) {
+	if len(views) >= 3 && (err != nil || odd >= 0 || p.poor(cost) || crossCheck(views, best.cameras, best.times) > contradicted*best.pixelSize() && best.step() <= movedStep) {
 		// Perhaps something is wrong with one phone, and the others fit without
 		// it. If not, every picture may simply be of poor quality, and the final
 		// judgement is about the error that remains.
@@ -303,7 +315,7 @@ func placement(ctx context.Context, views []*view, times []float64, stature floa
 		named.restore()
 		if a, rest := p.withoutOne(odd); a != nil {
 			if len(rest) >= 3 && len(rest) < len(views) && p.fitsWithout(rest, a.cost(a.cameras, a.points)/p.seen(rest)) {
-				return nil, nil, errMoved
+				return nil, nil, a.moved()
 			}
 			p.views, err = rest, nil
 			best, _ = p.settle(a, a.cost(a.cameras, a.points), false)
@@ -314,7 +326,7 @@ func placement(ctx context.Context, views []*view, times []float64, stature floa
 	if err == nil && len(p.views) >= 3 && best.step() > movedStep {
 		a, rest := p.withoutMoved()
 		if a == nil {
-			return nil, nil, errMoved
+			return nil, nil, best.moved()
 		}
 		p.views = rest
 		best, _ = p.settle(a, a.cost(a.cameras, a.points), false)
@@ -682,6 +694,11 @@ const (
 	ambiguousSides = 1.2
 	// poorFit is the cost per sighting from which on something must be wrong.
 	poorFit = 0.9
+	// contradicted is how far phones may be from what the others predict, in
+	// image units, before one of them is doubted. Right answers for real dancers
+	// stay below 8, for artificial athletes below 10. One dancer with the body back
+	// to front had 13.
+	contradicted = 12.0
 	// oddFit is the median residual, in image units, that no phone shows which
 	// looks at the same person as the others. Those show two to six.
 	oddFit = 10.0
@@ -933,7 +950,7 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 			overall *= 1.5 // how one phone is tilted rests on the pictures alone
 		}
 		joints := math.Hypot(math.Hypot(median(errors)*detectorInflation/math.Sqrt(float64(len(cameras)-1)), placement), depth)
-		report.ErrorMM = math.Round(math.Hypot(overall*joints, doubt.moves(poses, states)*1000))
+		report.ErrorMM = math.Round(math.Hypot(math.Hypot(overall*joints, SharedErrorMM), doubt.moves(poses, states)*1000))
 	}
 	report.CrossCheckMM = math.Round(crossCheck(views, cameras, times))
 	for c := range cameras {
@@ -946,6 +963,9 @@ func finish(ctx context.Context, views []*view, times []float64, calibrated *adj
 		})
 	}
 	m := build(poses, states, calibrated.body, options, rate, cameras, report)
+	if calibrated.tooNear() {
+		return nil, report, problem("person_cut")
+	}
 	if err := accept(report, fits, measured*100/wanted); err != nil {
 		return nil, report, err
 	}

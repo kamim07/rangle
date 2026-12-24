@@ -8,7 +8,7 @@ This part of rangle records how one person moves, in three dimensions, with ordi
 | two to four phones, not connected to each other | record with each one and put the files together on one of them |
 | a link or a file from somebody else | look at the movement from every side, record your own and see where the two differ |
 
-**Status: a prototype.** It was tested with public recordings of fixed cameras, with artificial athletes and in Chromium on a computer. Nobody has measured it with real phones or a real mirror yet, and it was not tried in Safari or Firefox. If you do, [the procedure](motion-field-test.md) (Japanese) says how; results are welcome, also bad ones.
+**Status: a prototype.** It was tested with public recordings of fixed cameras and of two phones, partly against optical markers, with artificial athletes and in Chromium on a computer. Nobody has measured these pages on real phones or before a real mirror yet, and it was not tried in Safari or Firefox. If you do, [the procedure](motion-field-test.md) (Japanese) says how; results are welcome, also bad ones.
 
 ## Try it
 
@@ -31,14 +31,14 @@ To offer it to others, put the content of `dist-motion` on any web server with H
 - **No picture leaves the phone.** The page finds 20 joints in each picture and forgets the picture. Its security policy lets it talk to its own address only, which also stops the usage reports of the pose library.
 - **A movement is not anonymous.** People can be recognised by how they move. Ask the person before you pass a movement on, and treat it as personal data.
 - **A link contains the movement.** It stands behind the `#`, which browsers do not send to servers. Whoever has the link can see it, and it cannot be taken back.
-- **A difference is a measurement, not a mistake.** There is no score. Only differences larger than the measurement can be off are shown, and the page says what it could not measure. With another person as the learner, about one comparison in six matches wrong moments somewhere, so look at both figures before you believe it.
+- **A difference is a measurement, not a mistake.** There is no score. Only differences larger than the measurement can be off are shown, and the page says what it could not measure. With another person as the learner, about one comparison in six matched wrong moments somewhere (measured before the last change of the solver), so look at both figures before you believe it.
 - It is not a medical device, and nothing here was tested for diagnosis, for the prevention of injuries or for learning success.
 
 ## How exact it is
 
-The tables are in [accuracy](motion-accuracy.md): Japanese, with the English names of the columns at the top. They come from the detections of real dancers (AIST++) in the pictures of fixed cameras. The solver was told neither where the cameras stood nor that their clocks were wrong.
+The tables are in [accuracy](motion-accuracy.md): Japanese, with the English names of the columns at the top. They come from the joints that detectors found in public recordings: people with optical markers before two phones or four fixed cameras, and dancers (AIST++) before fixed cameras. The solver was told neither where the cameras stood nor that their clocks were wrong.
 
-A recording that cannot be trusted is refused with a reason and advice; at a mirror that was about every second one. Every result carries an estimate of its own error. More, in Japanese: [mirror](motion-mirror.md), [free clocks](motion-free-clocks.md), [comparison](motion-compare.md).
+A recording that cannot be trusted is refused with a reason and advice; with a mirror, simulated from two calibrated cameras, that was about every fifth one. Every result carries an estimate of its own error. It is an average, not a limit, and it was too small for two real phones: against optical markers the error was 51 mm in the median and 91 mm at worst, and more than 1.5 times the estimate in 5 of 43 recordings, where 5 % was the aim. Elbows always come out straighter than they were, by about 12 degrees, so do not use angles as numbers. More, in Japanese: [mirror](motion-mirror.md), [free clocks](motion-free-clocks.md), [comparison](motion-compare.md).
 
 It is made for one upright person within about 4 m. Two people in contact, floor work, objects, fingers and faces are out of scope.
 

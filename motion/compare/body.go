@@ -39,7 +39,7 @@ func both(p, q *pose, joint int) bool {
 type person struct {
 	rate  float64
 	poses []pose
-	error float64 // claimed, metres
+	error float64 // claimed, without motion.SharedErrorMM, metres
 	shown float64 // seconds in which the body was seen
 	away  float64 // longest time in seconds in which it was not
 	rests []bool  // whether they stand still, for every step
@@ -47,7 +47,9 @@ type person struct {
 
 func newPerson(m *motion.Motion) *person {
 	m = m.OnStandardBody()
-	p := &person{rate: m.FrameRate, poses: make([]pose, len(m.Frames)), error: float64(m.ErrorMM) / 1000}
+	// What detectors get wrong for everybody alike is no difference between two people.
+	own := math.Sqrt(max(float64(m.ErrorMM*m.ErrorMM)-motion.SharedErrorMM*motion.SharedErrorMM, 0))
+	p := &person{rate: m.FrameRate, poses: make([]pose, len(m.Frames)), error: own / 1000}
 	away := 0.0
 	for i := range m.Frames {
 		f, q := &m.Frames[i], &p.poses[i]

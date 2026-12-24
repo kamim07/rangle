@@ -2,7 +2,7 @@
 // Runs the capture page's own pose worker over folders of pictures and prints
 // the joints it would send. With "alone" as the last argument it prints what the
 // same model says about space from each camera by itself, for comparison.
-// Used by check-motion-accuracy.py.
+// Used by check-motion-accuracy.py and check-motion-markers.py.
 import { execFileSync } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { readdir, stat, writeFile } from 'node:fs/promises';
@@ -11,8 +11,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { followPerson } from '../apps/web/viewer/src/capture-joints.js';
 
-const [web, out, model, ...folders] = process.argv.slice(2), alone = folders.at(-1) === 'alone' && folders.pop() !== undefined;
-if (!folders.length) throw new Error('usage: check-motion-accuracy.mjs <web root> <output.json> <heavy|full> <folder of jpg>... [alone]');
+const [web, out, model, rate, ...folders] = process.argv.slice(2), alone = folders.at(-1) === 'alone' && folders.pop() !== undefined;
+if (!folders.length) throw new Error('usage: check-motion-accuracy.mjs <web root> <output.json> <heavy|full> <pictures a second> <folder of jpg>... [alone]');
 const POLICY = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self'; worker-src 'self'";
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm' };
 
@@ -58,8 +58,8 @@ try {
       worker.terminate();
       return { rows, size, each: spent / names.length };
     }, [index, names, model]);
-    // The frames are 1/60 s apart; the page follows one person in the same way.
-    const joints = followPerson(result.rows.map((people, i) => ({ time: i / 60, people })), ...result.size);
+    // The page follows one person in the same way.
+    const joints = followPerson(result.rows.map((people, i) => ({ time: i / rate, people })), ...result.size);
     return { width: result.size[0], height: result.size[1], milliseconds: result.each, joints };
   }));
   await writeFile(out, JSON.stringify(cameras));

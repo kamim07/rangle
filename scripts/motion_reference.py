@@ -1,8 +1,12 @@
 """What the scripts that compare motion/ with a reference have in common."""
+import http.client
+import io
 import json
 import os
+import re
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +14,63 @@ import numpy as np
 REPOSITORY = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPOSITORY / "clients/python"))
 import rgm  # noqa: E402
+
+# What detectors usually see of a person, as shares of the height.
+USUAL = {part: float(share) for part, share in re.findall(r'\{"(\w+)", [\d.]+, ([\d.]+)\}', (REPOSITORY / "motion/skeleton.go").read_text())}
+JOINTS = {1: 0, 2: 5, 3: 6, 4: 7, 5: 8, 6: 9, 7: 10, 10: 11, 11: 12, 12: 13, 13: 14, 14: 15, 15: 16}  # rangle: COCO
+
+
+class Remote(io.RawIOBase):
+    """A published file, read in pieces."""
+
+    def __init__(self, url):
+        self.url, self.position = url, 0
+        self.length = int(self.piece(0, 1)[1].split("/")[1])
+
+    def piece(self, first, count):
+        request = urllib.request.Request(self.url, headers={"Range": f"bytes={first}-{first + count - 1}"})
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(request, timeout=120) as response:
+                    return response.read(), response.headers["Content-Range"]
+            except (OSError, http.client.HTTPException):
+                if attempt == 3:
+                    raise
+
+    def seekable(self):
+        return True
+
+    readable = seekable
+
+    def tell(self):
+        return self.position
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        self.position = offset + (0, self.position, self.length)[whence]
+        return self.position
+
+    def readinto(self, buffer):
+        count = max(0, min(len(buffer), self.length - self.position))
+        if count:
+            buffer[:count] = self.piece(self.position, count)[0]
+        self.position += count
+        return count
+
+
+def ours(points):
+    """COCO's 17 points as rangle's 20 joints: the head is the middle of the ears, hands and feet stay unknown."""
+    out = np.full(points.shape[:-2] + (20, 3), np.nan)
+    for joint, theirs in JOINTS.items():
+        out[..., joint, :] = points[..., theirs, :]
+    out[..., 0, :] = (points[..., 3, :] + points[..., 4, :]) / 2
+    if points.ndim == 4:
+        out[..., 0, 2] = np.minimum(points[..., 3, 2], points[..., 4, 2])
+    return out
+
+
+def joints_of(seen):
+    """What check-motion-accuracy.mjs wrote about one camera, with zeros for joints it did not see."""
+    return np.array([[point or [0] * 3 for point in person or [None] * 20] for person in seen["joints"]], float)
 
 
 def rotation(w):
@@ -27,6 +88,25 @@ def between(rows, at):
     first = at.astype(int)
     share = (at - first)[:, None, None]
     return rows[first] * (1 - share) + rows[first + 1] * share
+
+
+def at(times, places, wanted):
+    """Places between two rows of the reference; nothing across holes above 0.1 s."""
+    k = np.clip(np.searchsorted(times, wanted, side="right") - 1, 0, len(times) - 2)
+    share = (wanted - times[k]) / (times[k + 1] - times[k])
+    out = places[k] * (1 - share)[:, None, None] + places[k + 1] * share[:, None, None]
+    out[(share < 0) | (share > 1) | (times[k + 1] - times[k] > 0.1)] = np.nan
+    return out
+
+
+def read_trc(path):
+    """Times and places by name, in metres and with z upwards, of a TRC file with y upwards."""
+    lines = [line.split("\t") for line in Path(path).read_text("utf-8", "replace").splitlines()]
+    scale = {"mm": 0.001, "m": 1.0}[dict(zip(lines[1], lines[2]))["Units"].strip()]
+    names = [name.strip() for name in lines[3][2:] if name.strip()]
+    rows = np.array([[float(x) if x.strip() else np.nan for x in (line + [""] * 3 * len(names))[1:2 + 3 * len(names)]] for line in lines[5:] if line[0].strip()])
+    places = rows[:, 1:].reshape(len(rows), -1, 3)[..., [0, 2, 1]] * [1, -1, 1] * scale
+    return rows[:, 0], dict(zip(names, places.swapaxes(0, 1)))
 
 
 def detected(points, at):
@@ -47,6 +127,18 @@ def track(points, width, height, times, up, clock=0.03):
 
     joints = [[sent(*joint) for joint in row] for row in points]
     return rgm.write_track(rgm.Track(width, height, times[0], clock, list(up), [time - times[0] for time in times], joints))
+
+
+def stature(truth):
+    """The height of somebody whose height nobody published: it fits legs, trunk and neck, with what detectors usually see (motion/skeleton.go)."""
+    def length(a, b):
+        return np.nanmedian(np.linalg.norm(a - b, axis=1))
+
+    def middle(a, b):
+        return (truth[:, a] + truth[:, b]) / 2
+
+    legs = sum(length(truth[:, a], truth[:, b]) for a, b in ((10, 12), (11, 13), (12, 14), (13, 15))) / 2
+    return (legs + length(middle(10, 11), middle(2, 3)) + length(middle(2, 3), truth[:, 0])) / sum(USUAL[part] for part in ("thigh", "shank", "trunk", "neck"))
 
 
 def build_solver(work):

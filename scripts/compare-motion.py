@@ -19,11 +19,10 @@ Needs Python with numpy.
 import argparse
 import csv
 import sys
-from pathlib import Path
 
 import numpy as np
 
-from motion_reference import angle, fit, movement, rgm
+from motion_reference import angle, at, fit, movement, read_trc, rgm
 
 ANGLES = {  # the angle at the middle joint
     "knee": [(f"{s}_hip", f"{s}_knee", f"{s}_ankle") for s in ("left", "right")],
@@ -39,21 +38,12 @@ THEIRS = {"Nose": "nose"} | {f"{letter}{theirs}": f"{side}_{ours}" for letter, s
 
 
 def trc(path):
-    lines = [line.rstrip("\r\n").split("\t") for line in Path(path).read_text().splitlines()]
-    head = dict(zip(lines[1], lines[2]))
-    scale = {"mm": 0.001, "m": 1.0}[head["Units"].strip()]
-    names = [name.strip() for name in lines[3][2:] if name.strip()]
-    rows = [row for row in lines[5:] if row and row[0].strip()]
-    places = np.full((len(rows), len(rgm.JOINTS), 3), np.nan)
-    for k, name in enumerate(names):
-        name = THEIRS.get(name, name)
-        if name in rgm.JOINTS:
-            for i, row in enumerate(rows):
-                cells = (row + [""] * 3 * len(names))[2 + 3 * k:5 + 3 * k]
-                if all(cell.strip() for cell in cells):
-                    x, y, z = (float(cell) * scale for cell in cells)
-                    places[i, rgm.JOINTS.index(name)] = x, -z, y
-    return np.array([float(row[1]) for row in rows]), places
+    times, named = read_trc(path)
+    places = np.full((len(times), len(rgm.JOINTS), 3), np.nan)
+    for name, rows in named.items():
+        if THEIRS.get(name, name) in rgm.JOINTS:
+            places[:, rgm.JOINTS.index(THEIRS.get(name, name))] = rows
+    return times, places
 
 
 def reference(path):
@@ -80,15 +70,6 @@ def reference(path):
     if (np.diff(times) <= 0).any():
         raise SystemExit("the times of the reference must rise")
     return times, places
-
-
-def at(times, places, wanted):
-    """Places between two rows of the reference; nothing across holes above 0.1 s."""
-    k = np.clip(np.searchsorted(times, wanted, side="right") - 1, 0, len(times) - 2)
-    share = (wanted - times[k]) / (times[k + 1] - times[k])
-    out = places[k] * (1 - share)[:, None, None] + places[k + 1] * share[:, None, None]
-    out[(share < 0) | (share > 1) | (times[k + 1] - times[k] > 0.1)] = np.nan
-    return out
 
 
 def align(times, places, theirs, truth, least):

@@ -157,8 +157,8 @@
   },
   "person_cut": {
     "code": "body_not_covered",
-    "ja": "本人の全身が映っている時間が足りません。足元まで入る位置まで端末を離してください",
-    "en": "The whole person was not seen for long enough. Move the phone back until the feet are in the picture."
+    "ja": "本人が端末に近づきすぎたか、全身が映っている時間が足りません。足元まで入る位置に端末を置き、記録が終わるまで2m以上離れていてください",
+    "en": "The person came too near to a phone, or was not seen whole for long enough. Place the phone so that the feet are in the picture, and stay at least 2 m away until the recording ends."
   },
   "phone_moved": {
     "code": "views_disagree",

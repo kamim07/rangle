@@ -29,12 +29,12 @@ from pathlib import Path
 
 import numpy as np
 
-from motion_reference import REPOSITORY, bends, between, build_solver, detected, fit, movement, rotation, solve, track
+from motion_reference import REPOSITORY, bends, between, build_solver, detected, fit, joints_of, movement, rotation, solve, stature, track
 
 SOURCE = "https://files.pythonhosted.org/packages/58/43/31b264fa2e27ace239a9a5ad0fef433459d1c6f4d671c2ba39a17dd741ce/pose2sim-0.10.51-py3-none-any.whl"
 SHA256 = "8dd638dab1d76d70a2da8590acd6317d73a3a12b03d77320e536567f747c0693"
 DEMO = "Pose2Sim/Demo_SinglePerson/"
-RATE, FRAMES, STATURE = 60, 100, 1.66  # the height is estimated from the reference; it is not published
+RATE, FRAMES = 60, 100
 CAMERA_SETS = {3: [(0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3)], 2: [(0, 1), (0, 3), (1, 2), (2, 3)]}
 
 
@@ -119,15 +119,6 @@ class Reference:
         return (np.sqrt(weight)[..., None] * errors).ravel(), points.reshape(len(frames), 20, 3)
 
 
-def joints_of(seen):
-    out = np.zeros((len(seen["joints"]), 20, 3))
-    for f, person in enumerate(seen["joints"]):
-        for j, point in enumerate(person or []):
-            if point:
-                out[f, j] = point
-    return out
-
-
 def compare(path, truth):
     """Mean joint distance in millimetres after the best shift, turn about the vertical and start time."""
     m, p = movement(path)
@@ -171,12 +162,13 @@ def main():
     solver, cameras = build_solver(options.work), {}
     for model in options.models:
         out = options.work / f"joints-{model}.json"
-        subprocess.run(["node", REPOSITORY / "scripts/check-motion-accuracy.mjs", REPOSITORY / "apps/web/web", out, model, *folders], check=True)
+        subprocess.run(["node", REPOSITORY / "scripts/check-motion-accuracy.mjs", REPOSITORY / "apps/web/web", out, model, "60", *folders], check=True)
         cameras[model] = json.loads(out.read_text())
     best = cameras[options.models[0]]
     reference = Reference(options.work / "Calib.qca.txt", best)
+    height = stature(reference.points)
     turned = np.degrees(np.linalg.norm(reference.x.reshape(4, 4)[:, :3], axis=1))
-    print(f"reference: model {options.models[0]}, cameras turned by {turned.round(2)} degrees to fit the pictures\n")
+    print(f"reference: model {options.models[0]}, cameras turned by {turned.round(2)} degrees to fit the pictures, height {height:.2f} m\n")
 
     def trial(job):
         model, chosen, step, seed = job
@@ -186,7 +178,7 @@ def main():
             kept = np.arange(start, FRAMES, step)
             up = reference.r[c] @ np.array([0, 0, 1.0]) + random.normal(size=3) * 0.017
             tracks.append(track(joints_of(seen)[kept], seen["width"], seen["height"], kept / RATE + random.uniform(-0.05, 0.05), up / np.linalg.norm(up)))
-        result, report, refused, _ = solve(solver, options.work / f"{model}-{''.join(map(str, chosen))}-{step}-{seed}", tracks, STATURE)
+        result, report, refused, _ = solve(solver, options.work / f"{model}-{''.join(map(str, chosen))}-{step}-{seed}", tracks, height)
         return (None, refused) if refused else (compare(result, reference.points), report["error_mm"])
 
     print("| model | cameras | frames/s | mean joint error, median (worst) | claimed | above 1.5 x claim | refused |")
@@ -202,7 +194,7 @@ def main():
     for model in options.models:
         print(f"\n{model}: {np.mean([c['milliseconds'] for c in cameras[model]]):.0f} ms per picture on this computer, one core")
     out = options.work / "alone.json"
-    subprocess.run(["node", REPOSITORY / "scripts/check-motion-accuracy.mjs", REPOSITORY / "apps/web/web", out, options.models[0], *folders, "alone"], check=True)
+    subprocess.run(["node", REPOSITORY / "scripts/check-motion-accuracy.mjs", REPOSITORY / "apps/web/web", out, options.models[0], "60", *folders, "alone"], check=True)
     print(f"\nOne camera, the 3D output of model {options.models[0]}: mean joint error and median knee and elbow difference")
     for c, rows in enumerate(json.loads(out.read_text())):
         up = rotation(reference.x.reshape(4, 4)[c, :3]) @ reference.r[c] @ np.array([0, 0, 1.0])

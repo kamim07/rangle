@@ -54,24 +54,24 @@ type segment struct {
 	share float64
 	// usual share in what detectors report for real people, the weak prior while
 	// solving. Detectors put hips and shoulders deeper inside the body, so they
-	// see a longer trunk and shorter legs. These are medians of 30 dancers and
-	// agree with other footage and another detector (docs/motion-accuracy.md).
+	// see shorter legs. Medians of three groups of people, two of known height,
+	// and three detectors (docs/motion-accuracy.md).
 	usual float64
 }
 
 var segments = [...]segment{
-	{"upper_arm", 0.172, 0.168},
-	{"forearm", 0.150, 0.147},
-	{"hand", 0.050, 0.050},
+	{"upper_arm", 0.172, 0.161},
+	{"forearm", 0.150, 0.141},
+	{"hand", 0.050, 0.046},
 	{"thigh", 0.245, 0.232},
-	{"shank", 0.243, 0.232},
-	{"heel", 0.040, 0.040},
-	{"foot", 0.095, 0.095},
-	{"shoulders", 0.200, 0.209},
-	{"hips", 0.115, 0.122},
-	{"trunk", 0.288, 0.320},
-	{"neck", 0.130, 0.121},
-	{"face", 0.060, 0.064},
+	{"shank", 0.243, 0.227},
+	{"heel", 0.040, 0.037},
+	{"foot", 0.095, 0.097},
+	{"shoulders", 0.200, 0.191},
+	{"hips", 0.115, 0.117},
+	{"trunk", 0.288, 0.290},
+	{"neck", 0.130, 0.117},
+	{"face", 0.060, 0.061},
 }
 
 const (

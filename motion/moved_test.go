@@ -37,6 +37,11 @@ func TestPhoneMovedDuringTheRecording(t *testing.T) {
 		if !errors.As(err, &p) || p.Code != motion.CodeFit || !strings.Contains(p.Message, "動きました") {
 			t.Errorf("%s, three phones: %v", move, err)
 		}
+		// Somebody too near to one of them is told that: it looks the same.
+		three[2] = motiontest.Film(a, motiontest.Place([]float64{175}, 1.5, 3), 4, motiontest.Typical, 3)[0]
+		if _, _, err := motion.Solve(three, motion.Options{Stature: a.Stature}); !errors.As(err, &p) || p.Reason != "person_cut" {
+			t.Errorf("%s, near to one phone: %v", move, err)
+		}
 		// The three that stood still are enough.
 		a, four := nudged(move, []float64{20, 95, 175, 270}, 4, 3)
 		m, report, err := motion.Solve(four, motion.Options{Stature: a.Stature})

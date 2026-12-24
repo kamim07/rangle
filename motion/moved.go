@@ -14,7 +14,24 @@ const (
 	movedRest = 0.6 // seconds before and after that moment, at least
 )
 
-var errMoved = problem("phone_moved")
+// tooNear tells that the hips came nearer to a phone than nearest.
+func (a *adjustment) tooNear() bool {
+	for c := range a.cameras {
+		if slices.Min(a.depths(c)) < nearest*a.stature {
+			return true
+		}
+	}
+	return false
+}
+
+// moved is the reason to give when a phone seems to have moved: somebody who comes
+// too near to one that stands still looks the same.
+func (a *adjustment) moved() error {
+	if a.tooNear() {
+		return problem("person_cut")
+	}
+	return problem("phone_moved")
+}
 
 // step returns the largest such change of any phone, in image units.
 func (a *adjustment) step() float64 {
