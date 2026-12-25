@@ -15,17 +15,18 @@ import pyarrow.parquet
 from rangle_robots import camera, hub
 
 ZEROS = np.array([0, 5, -6, 3, 4.0])
+START = np.r_[0.03, -0.02, 0.03, 0.015, -0.01, 0.03, 0.04, np.zeros(5)]  # not quite the right camera
 
 
-def recording(count=24, zeros=ZEROS):
+def recording(count=24, zeros=ZEROS, side=-0.45, bend=0.0):
     """Pictures of an arm whose joints are not where their numbers say, and the camera that took them."""
     random = np.random.default_rng(3)
     angles = np.c_[random.uniform((-60, -80, -60, -60, -30), (60, 50, 80, 80, 30), (count, 5)), np.full(count, 40)]
-    look = np.array([-0.55, -0.45, -0.7]) / np.linalg.norm([0.55, 0.45, 0.7])
+    look = np.array([-0.55, side, -0.7]) / np.linalg.norm([0.55, side, 0.7])
     right = np.cross(look, (0, 0, 1))
     right /= np.linalg.norm(right)
     turn = np.array([right, np.cross(look, right), look])
-    view = camera.View(turn, -turn @ (np.array([0.2, 0, 0.1]) - 0.75 * look), 0.9, zeros)
+    view = camera.View(turn, -turn @ (np.array([0.2, 0, 0.1]) - 0.75 * look), 0.9, zeros, bend)
     height, width = 360, 480
     ground = cv2.GaussianBlur(random.uniform(0, 255, (height, width, 3)), (0, 0), 9)
     ground = np.clip((ground - ground.mean()) * 5 + 150, 0, 255)
@@ -41,8 +42,8 @@ class RobotCamera(unittest.TestCase):
         cls.angles, cls.pictures, cls.view = recording()
 
     def test_camera_lens_and_zeros_come_back(self):
-        near = self.view.moved(np.r_[0.03, -0.02, 0.03, 0.015, -0.01, 0.03, 0.04])._replace(zeros=np.zeros(5))
-        found = camera.fit(self.angles, camera.scene(self.pictures, 320), near)
+        near = self.view.moved(START)._replace(zeros=np.zeros(5))
+        found = camera.fit([(self.angles, camera.scene(self.pictures, 320))], [near])[0]
         far, angle = found.view.far(self.view)
         self.assertLess(far, 0.015)
         self.assertLess(angle, 1)
@@ -50,20 +51,70 @@ class RobotCamera(unittest.TestCase):
         np.testing.assert_allclose(found.view.zeros, ZEROS, atol=1.5)
         self.assertGreater(found.share, 0.9)
 
+    def test_a_hand_of_another_shape_hardly_matters(self):
+        hand = camera.LINK >= 5
+        larger = np.where(hand[:, None], camera.POINTS * 1.5, camera.POINTS)
+        with patch.object(camera, "POINTS", larger):
+            angles, pictures, view = recording()
+        found = camera.fit([(angles, camera.scene(pictures, 320))], [view.moved(START)._replace(zeros=np.zeros(5))])[0]
+        self.assertLess(found.view.far(view)[0], 0.03)
+        np.testing.assert_allclose(found.view.zeros[:3], ZEROS[:3], atol=2)
+
     def test_camera_is_found_from_nothing(self):
         odd = np.array([0, 5, -6, 13, 94.0])  # the hand is mounted a quarter turn off
         angles, pictures, view = recording(zeros=odd)
-        found = camera.solve(angles, pictures)
+        found = camera.solve(angles, pictures)[0][0]
         self.assertGreater(found.share, 0.9)
         self.assertLess(camera.drift(angles, camera.Fit(1, view), found), 0.005)
         np.testing.assert_allclose((found.view.zeros - odd + 180) % 360, 180, atol=3)
 
+    def test_a_wide_lens_comes_back(self):
+        angles, pictures, view = recording(bend=-0.3)
+        found = camera.fit([(angles, camera.scene(pictures, 320))], [view.moved(START)])[0]
+        self.assertAlmostEqual(found.view.bend, -0.3, delta=0.06)
+        self.assertLess(found.view.far(view)[0], 0.02)
+
+    def test_the_formula_of_the_lens(self):
+        wide = self.view._replace(bend=-0.3)
+        points = np.random.default_rng(1).uniform((0, -0.2, 0), (0.4, 0.2, 0.3), (99, 3))
+        straight = self.view.seen(points)
+        bent = wide.seen(points)
+        far = np.linalg.norm(straight, axis=1) > 0.2
+        self.assertTrue((np.linalg.norm(bent, axis=1) < np.linalg.norm(straight, axis=1))[far].all())
+        # The other way round: straight = bent / (1 + bend * bent**2), in units of the focal length.
+        bent /= wide.focal
+        np.testing.assert_allclose(bent / (1 - 0.3 * (bent**2).sum(1, keepdims=True)), straight / wide.focal, atol=1e-9)
+
+    def test_cameras_of_one_arm_share_its_zeros(self):
+        angles, pictures, view = recording(side=0.45)
+        shots = [(self.angles, self.pictures), (angles, pictures)]
+        starts = [v.moved(START)._replace(zeros=np.zeros(5)) for v in (self.view, view)]
+
+        def solve(angles, pictures):
+            seen = camera.scene(pictures, 320)
+            return [(camera.fit([(angles, seen)], [starts[pictures is shots[1][1]]])[0], seen)]
+
+        with patch.object(camera, "solve", solve):
+            answers = camera.locate(shots)
+            for (found, error), truth in zip(answers, (self.view, view), strict=True):
+                self.assertLess(found.view.far(truth)[0], 0.015)
+                self.assertLess(error["picture"], 0.005)
+                self.assertGreater(error["metres"], 0)
+                np.testing.assert_allclose(found.view.zeros, ZEROS, atol=1)
+            # Pictures of an arm with other zeros do not belong to the first camera.
+            shots[1] = angles - (0, 25, -25, 0, 0, 0), pictures
+            self.assertEqual([answer is None for answer in camera.locate(shots)], [False, True])
+
     def test_no_answer_without_the_arm(self):
-        views = [self.view, self.view.moved(np.r_[0.2, 0, 0, 0, 0, 0.1, 0])]
+        views = [self.view, self.view.moved(np.r_[0.2, 0, 0, 0, 0, 0.1, np.zeros(6)])]
         moving = np.array([np.roll(p, 37 * k, 1) for k, p in enumerate(self.pictures)])
         with patch.object(camera, "search", return_value=views):
-            self.assertIsNone(camera.locate(self.angles[::-1], self.pictures))
-            self.assertIsNone(camera.locate(self.angles, moving))
+            self.assertEqual(camera.locate([(self.angles[::-1], self.pictures), (self.angles, moving)]), [None, None])
+
+    def test_no_answer_from_a_few_pictures(self):
+        few = [(self.angles[:6], self.pictures[:6])]
+        with patch.object(camera, "search", return_value=[self.view]):
+            self.assertEqual(camera.locate(few), [None])
 
     def test_black_pictures(self):
         black = np.zeros((8, 90, 120, 3), np.uint8)
