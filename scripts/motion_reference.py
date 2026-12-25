@@ -1,60 +1,21 @@
 """What the scripts that compare motion/ with a reference have in common."""
-import http.client
-import io
 import json
 import os
 import re
 import subprocess
 import sys
-import urllib.request
 from pathlib import Path
 
 import numpy as np
 
 REPOSITORY = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPOSITORY / "clients/python"))
+sys.path[:0] = [str(REPOSITORY / "clients/python"), str(REPOSITORY / "ml")]
 import rgm  # noqa: E402
+from rangle_robots.remote import Remote  # noqa: E402, F401
 
 # What detectors usually see of a person, as shares of the height.
 USUAL = {part: float(share) for part, share in re.findall(r'\{"(\w+)", [\d.]+, ([\d.]+)\}', (REPOSITORY / "motion/skeleton.go").read_text())}
 JOINTS = {1: 0, 2: 5, 3: 6, 4: 7, 5: 8, 6: 9, 7: 10, 10: 11, 11: 12, 12: 13, 13: 14, 14: 15, 15: 16}  # rangle: COCO
-
-
-class Remote(io.RawIOBase):
-    """A published file, read in pieces."""
-
-    def __init__(self, url):
-        self.url, self.position = url, 0
-        self.length = int(self.piece(0, 1)[1].split("/")[1])
-
-    def piece(self, first, count):
-        request = urllib.request.Request(self.url, headers={"Range": f"bytes={first}-{first + count - 1}"})
-        for attempt in range(4):
-            try:
-                with urllib.request.urlopen(request, timeout=120) as response:
-                    return response.read(), response.headers["Content-Range"]
-            except (OSError, http.client.HTTPException):
-                if attempt == 3:
-                    raise
-
-    def seekable(self):
-        return True
-
-    readable = seekable
-
-    def tell(self):
-        return self.position
-
-    def seek(self, offset, whence=io.SEEK_SET):
-        self.position = offset + (0, self.position, self.length)[whence]
-        return self.position
-
-    def readinto(self, buffer):
-        count = max(0, min(len(buffer), self.length - self.position))
-        if count:
-            buffer[:count] = self.piece(self.position, count)[0]
-        self.position += count
-        return count
 
 
 def ours(points):

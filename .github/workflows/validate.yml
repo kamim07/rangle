@@ -17,6 +17,9 @@ jobs:
       - run: PYTHONPATH=ml /tmp/rangle-contract-env/bin/python -m unittest discover -s ml/tests -v
       - run: python3 clients/python/test_rgm.py
       - run: /tmp/rangle-contract-env/bin/python scripts/motion_reference.test.py
+      - run: |
+          /tmp/rangle-contract-env/bin/pip install --disable-pip-version-check --only-binary=:all: -r ml/rangle_robots/requirements.txt
+      - run: PYTHONPATH=ml /tmp/rangle-contract-env/bin/python -m unittest discover -s ml/rangle_robots/tests -v
   go:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
