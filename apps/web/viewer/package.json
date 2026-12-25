@@ -4,9 +4,13 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
+    "build:engine": "go -C ../../.. run ./cmd/rangle-motion-web/build.go apps/web/web/viewer/engine",
+    "build:static": "npm run build && npm run build:engine && node build-static.mjs",
+    "fetch-pose": "node fetch-pose.mjs",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "1.5.0",
     "@mkkellogg/gaussian-splats-3d": "0.4.7",
     "three": "0.160.0"
   },

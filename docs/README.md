@@ -10,6 +10,7 @@
 | 何が動き、何が未検証か | [実装状況と残る課題](backend-status.md) |
 | どのサービスが何を担うか | [クラウド構成と4図](cloud-architecture.md) |
 | ユーザー・団体・試合の関係 | [ドメインモデル](sports-domain.md) |
+| 映像を送らずに動きを共有する機能 | [動きリプレイ](motion-replay.md)・[どこでも使えるページ](motion-anywhere.md)・[精度](motion-accuracy.md)・[実機で測る手順](motion-field-test.md)・[1台と鏡](motion-mirror.md)・[通信なしの時刻合わせ](motion-free-clocks.md)・[手本との差](motion-compare.md)・[サーバーなしで動かす](motion-static.md)・[ファイル形式](motion-format.md)・[保守と更新](motion-maintenance.md) |
 
 ## 開発・画面
 
@@ -41,6 +42,7 @@
 | [学習品質](training-quality.md)・[圧縮比較](temporal-compression-comparison.md)・[保存形式](gaussian-compression.md) | 現行profile、画質・容量、可逆packing |
 | [クラウドLIVE](cloud-live.md)・[API/CDN測定](live-delivery-measurements.md) | 生成遅延と配信測定の条件・限界 |
 | [CDNブラウザ契約](cdn-browser-verification.md) | 公開originでのCORS/Range/cache-key確認 |
+| [ロボットの公開記録](robot-recordings.md) | SO-100/SO-101の記録から、関節の単位・カメラの位置・零点を割り出す |
 | [品質・圧縮の研究調査](research/gs-quality-compression-2026.md) | 一次資料・利用条件・未採用の比較案 |
 
 ## インフラ・運用

@@ -8,6 +8,7 @@ API入口の共有gateは同時8要求・queue 0。満杯ならbody解析・hand
 | --- | --- |
 | `/api/` のauth/community/generation/catalog | 同じ8枠。generated feed/detailの依存処理も内側 |
 | `/internal/generation/sync` | 同じ8枠。OIDC検証前 |
+| `/api/v1/motion/join`・`/api/v1/motion/device…`（[動きリプレイ](motion-replay.md)の撮影端末） | 別の8枠。毎秒の時刻確認と一斉送信が、feed・ログイン・担当者の操作を待たせないため |
 | `/healthz`、`/health`、UI、preview、manifest、asset | 対象外 |
 
 routerより先に判定するため、未登録API・不正methodも飽和中は503になり得る。通過後の認証・CSRF・4096B等のbody制限・429のrate/hash制限・bytes/ETag/Range/cache契約は既存handlerが維持する。HEADは同じstatus/headerでbodyなし。
@@ -44,7 +45,9 @@ community handlerの `GET` / `HEAD /api/v1/clips/{clip}/{engagement,comments,che
 
 handler終了時にdeferで返却し、panicでも解放する。既にcancel済みなら入れない。処理中のcancelはrequest contextで伝え、handlerが戻るまで枠を保持する。先に枠だけ返して依存処理数を増やさない。
 
-gateは別goroutine・timeoutを追加しない。既存contextはcommunity/generated feed各5秒、generation5〜25秒、sync10秒。HTTP header読取・shutdown drainは各5秒。全handlerの終了やslow client排除は保証しない。
+gateは別goroutine・timeoutを追加しない。既存contextはcommunity/generated feed各5秒、generation5〜25秒、sync10秒。HTTP header読取・shutdown drainは各5秒。
+
+要求の本文は、枠を取る**前**に読む（`cmd/rangle-server/body.go`）。本文を送りかけて止まった接続が枠を占め、全APIを止められたため。上限は8KB・5秒。参加済みの撮影端末が送る座標だけは、記録1本分・28秒まで待つ。間に合わなければ503・`body_timeout`・`Retry-After: 1` を返して接続を閉じる。枠を取った後の全handlerの終了と、応答の受信が遅いclientの排除は保証しない（動きリプレイの応答だけは20秒で打ち切る）。
 
 起動slogは `api_max_active_requests: 8`、`api_queue_capacity: 0`。飽和WARNはapplication初回1件だけをatomic flagで選び、他の拒否要求をログ待ちさせない。path・cookie・body・IP別状態は保持しない。
 

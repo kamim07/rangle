@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""How far is a movement from a reference measurement of the same moment?
+
+  python3 scripts/compare-motion.py movement.rgm reference.trc
+
+The reference comes from another system, such as a motion capture laboratory or
+calibrated cameras. It is a TRC file with y upwards, as Pose2Sim and OpenSim use
+it, or a table like that of "rangle-motion export -format csv": a column time_s
+and, for every joint it knows, <joint>_x_m, <joint>_y_m and <joint>_z_m with z
+upwards. Empty cells and missing joints are fine.
+
+Both systems have their own clock, place and heading, so the movement is first
+shifted in time, moved and turned about the vertical until it fits best. It is
+not scaled or tilted: those errors count. Compare the person's own size, which
+"rangle-motion solve" writes without -standard.
+
+Needs Python with numpy.
+"""
+import argparse
+import csv
+import sys
+
+import numpy as np
+
+from motion_reference import angle, at, fit, movement, read_trc, rgm
+
+ANGLES = {  # the angle at the middle joint
+    "knee": [(f"{s}_hip", f"{s}_knee", f"{s}_ankle") for s in ("left", "right")],
+    "hip": [(f"{s}_shoulder", f"{s}_hip", f"{s}_knee") for s in ("left", "right")],
+    "elbow": [(f"{s}_shoulder", f"{s}_elbow", f"{s}_wrist") for s in ("left", "right")],
+}
+
+
+# Names of joints in TRC files of Pose2Sim. Its "Head" is the top of the head and
+# not the middle between the ears, so it is left out.
+THEIRS = {"Nose": "nose"} | {f"{letter}{theirs}": f"{side}_{ours}" for letter, side in (("L", "left"), ("R", "right")) for theirs, ours in (
+    ("Shoulder", "shoulder"), ("Elbow", "elbow"), ("Wrist", "wrist"), ("Hip", "hip"), ("Knee", "knee"), ("Ankle", "ankle"), ("Heel", "heel"), ("BigToe", "toe"))}
+
+
+def trc(path):
+    times, named = read_trc(path)
+    places = np.full((len(times), len(rgm.JOINTS), 3), np.nan)
+    for name, rows in named.items():
+        if THEIRS.get(name, name) in rgm.JOINTS:
+            places[:, rgm.JOINTS.index(THEIRS.get(name, name))] = rows
+    return times, places
+
+
+def reference(path):
+    if path.lower().endswith(".trc"):
+        times, places = trc(path)
+        if np.isfinite(places).all(-1).any(0).sum() < 3:
+            raise SystemExit("the reference names fewer than three known joints")
+        return times, places
+    with open(path, newline="") as file:
+        rows = list(csv.DictReader(file))
+    if not rows or "time_s" not in rows[0]:
+        raise SystemExit("the reference needs a column time_s and rows")
+    def number(row, column):
+        value = (row.get(column) or "").strip()
+        return float(value) if value else np.nan
+    known = [j for j, name in enumerate(rgm.JOINTS) if f"{name}_x_m" in rows[0]]
+    if len(known) < 3:
+        raise SystemExit("the reference names fewer than three joints, for example left_knee_x_m")
+    places = np.full((len(rows), len(rgm.JOINTS), 3), np.nan)
+    for i, row in enumerate(rows):
+        for j in known:
+            places[i, j] = [number(row, f"{rgm.JOINTS[j]}_{axis}_m") for axis in "xyz"]
+    times = np.array([float(row["time_s"]) for row in rows])
+    if (np.diff(times) <= 0).any():
+        raise SystemExit("the times of the reference must rise")
+    return times, places
+
+
+def align(times, places, theirs, truth, least):
+    """Finds the time shift: every 50 ms first, then every 5 ms around the best."""
+    def tried(shifts):
+        best = None
+        for shift in shifts:
+            far = fit(places, at(theirs, truth, times + shift))
+            if np.isfinite(far).sum() >= least and (best is None or np.nanmean(far) < np.nanmean(best[1])):
+                best = shift, far
+        return best
+    best = tried(np.arange(theirs[0] - times[-1], theirs[-1] - times[0], 0.05))
+    if best is None:
+        raise SystemExit("the two recordings share too little: too short, or without common joints")
+    return tried(best[0] + np.arange(-0.05, 0.051, 0.005))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("movement", help="a .rgm file")
+    parser.add_argument("reference", help="a .trc or .csv file")
+    options = parser.parse_args()
+    m, places = movement(options.movement)
+    if m.standard_body:
+        print("note: this movement is on the standard body, so differences of size count as errors", file=sys.stderr)
+    times, measured = np.array(m.times), np.array(m.states) == rgm.State.MEASURED
+    theirs, truth = reference(options.reference)
+    common = np.isfinite(truth).all(-1).any(0)
+    # At least half of the movement has to overlap, or a few alike frames would win.
+    least = max(60, np.isfinite(places[:, common]).all(-1).sum() / 2)
+    shift, far = align(times, places, theirs, truth, least)
+    q = at(theirs, truth, times + shift)
+    print(f"the movement begins {shift:.3f} s after the reference's zero; {np.isfinite(far).any(1).sum()} of {len(times)} frames compared")
+    print(f"distance of the joints: mean {np.nanmean(far) * 1000:.0f} mm (claimed: {m.claimed_error_mm} mm), median {np.nanmedian(far) * 1000:.0f} mm, 95 % below {np.nanpercentile(far, 95) * 1000:.0f} mm")
+    for label, state in (("measured", measured), ("filled in", ~measured)):
+        if np.isfinite(far[state]).any():
+            print(f"  joints that were {label}: mean {np.nanmean(far[state]) * 1000:.0f} mm")
+    print("angles, difference in degrees: median, 95 % below")
+    for name, sides in ANGLES.items():
+        gap = np.concatenate([np.abs(angle(places, *s) - angle(q, *s)) for s in sides])
+        if np.isfinite(gap).any():
+            print(f"  {name:6s} {np.nanmedian(gap):5.1f} {np.nanpercentile(gap, 95):5.1f}")
+    print("joints, mean distance in mm")
+    for j, name in enumerate(rgm.JOINTS):
+        if np.isfinite(far[:, j]).any():
+            print(f"  {name:15s} {np.nanmean(far[:, j]) * 1000:4.0f}")
+
+
+if __name__ == "__main__":
+    main()

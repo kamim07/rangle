@@ -53,6 +53,7 @@ feedは20件ずつ、metadata最大100件の前進window（[paging](../../docs/f
 | `RANGLE_DEMO` | false。trueだけ内蔵sample |
 | `RANGLE_API_URL` | 未指定/空はsame-origin `/api/v1/clips` |
 | `RANGLE_PREVIEW_URL` / `RANGLE_SCENE_URL` | 明示demo専用。API modeはcatalog URL |
+| `RANGLE_MOTION` | false。trueで団体メニューに「動きを記録」を出す。serverの`-motion`と揃える |
 
 ### APIを使わないデモ
 

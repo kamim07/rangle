@@ -1,0 +1,37 @@
+[
+  {
+    "file": "throw-standard.rgm",
+    "frames": 95,
+    "standard": true,
+    "raw_sha256": "f72965be9386bf3db0f8940bc0aa2da9628b33c8bd31a7fcb7b66d2f475f1ea5",
+    "bytes": 1490
+  },
+  {
+    "file": "run-gaps.rgm",
+    "frames": 2,
+    "standard": false,
+    "raw_sha256": "e49cb0d5d77871f9cc4636e8c764a1cfe7bdd521ad2638e38aa0d4c322568930",
+    "bytes": 137
+  },
+  {
+    "file": "jump-gaps.rgm",
+    "frames": 39,
+    "standard": false,
+    "raw_sha256": "2ddf8fbb79bf788a841f0115c52f1a482830e3726e10725c806366ca9bae5078",
+    "bytes": 795
+  },
+  {
+    "file": "throw-gaps.rgm",
+    "frames": 76,
+    "standard": false,
+    "raw_sha256": "5f0e60276f13a873f61da060b5e22f49ef192309d5e82d3edfc7b55353465b36",
+    "bytes": 875
+  },
+  {
+    "file": "cartwheel-gaps.rgm",
+    "frames": 113,
+    "standard": false,
+    "raw_sha256": "e68de38c3c25344b5cf6cc07ee8f805c664b36b220aa9564da09a42290425e2e",
+    "bytes": 991
+  }
+]

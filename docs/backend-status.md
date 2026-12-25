@@ -18,6 +18,7 @@
 | LIVE | Tokyo Spot T4×1で8モデルを実CDN公開しterminal・active解放を確認。継続30秒遅延は未達。[実測](cloud-live.md) |
 | ABR | Go基準と照合したJS制御、API/manifestからsize/SHA検証・RGS1描画まで接続。独立区間の公開gateも実装。実品質ラダー・実端末/QoEの比較は未検証。[契約](streaming-contract.md) |
 | 私有model確認 | 管理者限定のローカルpreview。公開catalogには登録しない。[手順](private-preview.md) |
+| 動きリプレイ | 関節座標からの復元、記録・共有・助言・完全停止、撮影と再生の画面、標準形式への書き出し。既定は無効で未配備。[機能](motion-replay.md)・[精度](motion-accuracy.md) |
 
 公開Runのruntime設定と適用段階は[配備手順](stg-deployment.md)と[#24](https://github.com/Hosi121/rangle/issues/24)で管理する。配備・小規模疎通の成功を、10万CCUや実端末の容量根拠とはしない。素材ごとの来歴・校正・画質判断は継続する。
 
@@ -43,6 +44,7 @@ Web release buildのJS/Wasm等をgzipで配信し、公開VODの検証済みenco
 
 ## 残る検証
 
+- 動きリプレイは、実際のスマホ・大人以外・複数人・本番環境のいずれでも未検証。精度は、固定カメラで撮られた公開データ（ダンサー30人の座標と、映像1本）でしか測っていない。[条件](motion-accuracy.md)
 - 10万CCUのSLO・実端末・段階負荷・cold origin集中、実負荷下の版混在/復帰は未検証。[#20](https://github.com/Hosi121/rangle/issues/20)・[#35](https://github.com/Hosi121/rangle/issues/35)
 - LIVEは録画ZIP入力のクラウド公開まで実装済み。RTMP/RTSP入力は未実装、長時間・実カメラ・欠損なし25fpsは未検証、継続30秒遅延は未達。FP16/間引きは未採用、実品質ラダーを使うABR比較と実端末測定は残る。[#89](https://github.com/Hosi121/rangle/issues/89)・[#27](https://github.com/Hosi121/rangle/issues/27)・[#28](https://github.com/Hosi121/rangle/issues/28)
 - 分散quota・容量設定と、SLO/費用モデル・段階リリースの受入は[#24](https://github.com/Hosi121/rangle/issues/24)・[#20](https://github.com/Hosi121/rangle/issues/20)・[#34](https://github.com/Hosi121/rangle/issues/34)に残る。SLO通知・端末QoEは完了した#33の対象外。

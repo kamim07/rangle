@@ -1,4 +1,16 @@
 # syntax=docker/dockerfile:1.7
+# The movement solver for browsers. It is compiled here because the web stage has
+# no Go, and before that stage so that it is packed and compressed like the rest.
+FROM golang:1.27.3-bookworm AS motion-engine
+ARG RANGLE_MOTION=false
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY cmd/rangle-motion-web/ ./cmd/rangle-motion-web/
+COPY motion/ ./motion/
+RUN --mount=type=cache,id=rangle-go-build,target=/root/.cache/go-build \
+    mkdir -p /out/engine \
+    && if [ "${RANGLE_MOTION}" = true ]; then go run ./cmd/rangle-motion-web/build.go /out/engine; fi
+
 FROM node:24-bookworm AS web-toolchain
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl git unzip xz-utils libglu1-mesa \
@@ -23,16 +35,23 @@ ARG RANGLE_DEMO=false
 ARG RANGLE_PREVIEW_URL=
 ARG RANGLE_SCENE_URL=
 ARG RANGLE_LIVE_MEDIA_ORIGIN=
+ARG RANGLE_MOTION=false
 COPY apps/web/ ./
+COPY --from=motion-engine /out/engine/ ./web/viewer/engine/
+# Sentences of the solver, which the page shows as well.
+COPY testdata/motion/reasons.json testdata/motion/compare-reasons.json /src/testdata/motion/
 COPY scripts/precompress-web.mjs scripts/precompress-web.test.mjs /src/scripts/
 RUN node --test /src/scripts/precompress-web.test.mjs \
     && npm run build --prefix viewer \
+    && if [ "${RANGLE_MOTION}" = true ]; then npm run fetch-pose --prefix viewer; else rm -rf web/viewer/pose web/viewer/engine; fi \
     && flutter --suppress-analytics build web --release --no-pub --no-web-resources-cdn \
        --dart-define=RANGLE_API_URL="${RANGLE_API_URL}" \
        --dart-define=RANGLE_DEMO="${RANGLE_DEMO}" \
        --dart-define=RANGLE_PREVIEW_URL="${RANGLE_PREVIEW_URL}" \
        --dart-define=RANGLE_SCENE_URL="${RANGLE_SCENE_URL}" \
        --dart-define=RANGLE_LIVE_MEDIA_ORIGIN="${RANGLE_LIVE_MEDIA_ORIGIN}" \
+       --dart-define=RANGLE_MOTION="${RANGLE_MOTION}" \
+    && if [ "${RANGLE_MOTION}" = true ]; then node viewer/build-offline.mjs build/web; fi \
     && node /src/scripts/precompress-web.mjs build/web
 
 FROM golang:1.27.3-bookworm AS go-build
@@ -41,6 +60,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
+COPY motion/ ./motion/
 RUN --mount=type=cache,id=rangle-go-build,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=linux go build -mod=readonly -trimpath -o /out/rangle-server ./cmd/rangle-server
 

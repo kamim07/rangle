@@ -274,6 +274,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(item.name, ".splat") {
 		w.Header().Set("Content-Type", "application/octet-stream")
 	}
+	motionHeaders(w.Header(), r.URL.Path)
 	if item.file == nil {
 		http.ServeContent(w, r, item.name, item.modified, bytes.NewReader(item.data))
 		return

@@ -15,6 +15,8 @@ import (
 	"github.com/Hosi121/rangle/internal/publisher"
 )
 
+const deletionPattern = "/api/v1/operations/publishers/{account}/deletion"
+
 type publisherCleanupManager interface {
 	PublisherDeletionStatus(context.Context, string, publisher.ID) (generation.PublisherLifecycle, error)
 	StartPublisherDeletion(context.Context, string, publisher.ID, string) (generation.PublisherLifecycle, error)
@@ -26,7 +28,7 @@ type publisherCleanupManager interface {
 func publisherDeletionHandler(store community.Store, manager publisherCleanupManager, operator func(*http.Request) (string, error), logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	for _, method := range []string{"GET", "DELETE"} {
-		mux.HandleFunc(method+" /api/v1/operations/publishers/{account}/deletion", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(method+" "+deletionPattern, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.Header().Set("X-Content-Type-Options", "nosniff")

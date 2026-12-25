@@ -45,6 +45,7 @@ class ClipFeedScreen extends StatefulWidget {
     this.live,
     this.liveFactory,
     this.initialLiveId,
+    this.motionRecorder,
     this.shareAction = shareClip,
     super.key,
   });
@@ -61,6 +62,7 @@ class ClipFeedScreen extends StatefulWidget {
   final LiveApi? live;
   final ViewerFactory? liveFactory;
   final String? initialLiveId;
+  final Uri? motionRecorder;
   final ClipShareAction shareAction;
 
   @override
@@ -165,6 +167,7 @@ class _ClipFeedScreenState extends State<ClipFeedScreen> {
                           Uri.base.resolve('/api/v1/'),
                     ),
                 onPublicationChanged: () => publicationChanged = true,
+                motionRecorder: widget.motionRecorder,
                 onOpenResult: (uri) {
                   if (!openGeneratedViewer(uri)) Navigator.pop(context, uri);
                 },

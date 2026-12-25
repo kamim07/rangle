@@ -34,6 +34,7 @@ void main() {
     (tester) async {
       mobileSize(tester);
       final paths = <String>[];
+      final opened = <Uri>[];
       final client = MockClient((r) async {
         paths.add(r.url.path);
         return switch (r.url.path) {
@@ -64,7 +65,10 @@ void main() {
               publisherAccountId: 'club-a',
               client: client,
             ),
-            onOpenResult: (_) {},
+            motionRecorder: Uri.parse(
+              'https://app.example.test/demo/capture.html',
+            ),
+            onOpenResult: opened.add,
           ),
         ),
       );
@@ -90,6 +94,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('担当者管理'), findsNothing);
       expect(find.text('パスワード変更'), findsOneWidget);
+      await tester.tap(find.text('動きを記録'));
+      await tester.pumpAndSettle();
+      expect(opened.single.path, '/demo/capture.html');
+      await tester.tap(find.byTooltip('団体アカウント'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('ログアウト'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('publisher-login-account')), findsOneWidget);

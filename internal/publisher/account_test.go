@@ -107,3 +107,35 @@ func TestStaffCredentialsAndPrivilegesAreNotPublicClipMetadata(t *testing.T) {
 		t.Fatal("personal publishing account accepted")
 	}
 }
+
+func TestMotionPermissionsFollowTheCurrentAccount(t *testing.T) {
+	account := Account{ID: "club", Name: "Club", Kind: "organization", Status: Active}
+	staff := StaffAccount{ID: "staff-1", PublisherAccountID: account.ID, Username: "editor", Role: Editor}
+	actor := StaffPrincipal{PublisherAccountID: account.ID, StaffAccountID: staff.ID}
+	permissions := []Permission{RecordMotion, ShareMotion, DeleteMotion}
+	for name, c := range map[string]struct {
+		change func(*Account, *StaffPrincipal, *StaffAccount)
+		want   bool
+	}{
+		"editor":                 {func(*Account, *StaffPrincipal, *StaffAccount) {}, true},
+		"administrator":          {func(_ *Account, _ *StaffPrincipal, s *StaffAccount) { s.Role = Administrator }, true},
+		"unknown role":           {func(_ *Account, _ *StaffPrincipal, s *StaffAccount) { s.Role = "viewer" }, false},
+		"disabled":               {func(_ *Account, _ *StaffPrincipal, s *StaffAccount) { s.Disabled = true }, false},
+		"suspended organization": {func(a *Account, _ *StaffPrincipal, _ *StaffAccount) { a.Status = Suspended }, false},
+		"deleting organization":  {func(a *Account, _ *StaffPrincipal, _ *StaffAccount) { a.Status = Deleting }, false},
+		"foreign staff record":   {func(_ *Account, _ *StaffPrincipal, s *StaffAccount) { s.PublisherAccountID = "other" }, false},
+		"foreign principal":      {func(_ *Account, p *StaffPrincipal, _ *StaffAccount) { p.PublisherAccountID = "other" }, false},
+	} {
+		a, p, s := account, actor, staff
+		c.change(&a, &p, &s)
+		for _, permission := range permissions {
+			if got := a.Allows(p, s, permission); got != c.want {
+				t.Errorf("%s: %s = %v, want %v", name, permission, got, c.want)
+			}
+		}
+	}
+	// Recording movement is no way into generation or staff management.
+	if RecordMotion == CreateGeneration || ShareMotion == PublishClip || DeleteMotion == WithdrawClip {
+		t.Error("motion permissions reuse another feature's name")
+	}
+}

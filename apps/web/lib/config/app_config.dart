@@ -13,6 +13,7 @@ class AppConfig {
     this.previewUrl = '',
     this.sceneUrl = '',
     this.liveMediaOrigin = '',
+    this.motion = false,
   });
 
   const AppConfig.fromEnvironment()
@@ -22,13 +23,20 @@ class AppConfig {
       sceneUrl = const String.fromEnvironment('RANGLE_SCENE_URL'),
       liveMediaOrigin = const String.fromEnvironment(
         'RANGLE_LIVE_MEDIA_ORIGIN',
-      );
+      ),
+      motion = const bool.fromEnvironment('RANGLE_MOTION');
 
   final bool demo;
   final String apiUrl;
   final String previewUrl;
   final String sceneUrl;
   final String liveMediaOrigin;
+
+  /// Staff can record movements; the server must run with -motion.
+  final bool motion;
+
+  Uri? motionRecorder({Uri? baseUri}) =>
+      motion ? (baseUri ?? Uri.base).resolve('capture.html') : null;
 
   ClipRepository createClipRepository({Uri? baseUri, http.Client? client}) {
     if (demo) {

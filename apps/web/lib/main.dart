@@ -26,6 +26,7 @@ void main() {
       initialPublisher: Uri.base.queryParameters['publisher'] == '1',
       initialPublicPublisherId: Uri.base.queryParameters['organization'],
       repository: config.createClipRepository(),
+      motionRecorder: config.motionRecorder(),
     ),
   );
 }
@@ -46,6 +47,7 @@ class RangleApp extends StatelessWidget {
     this.live,
     this.liveFactory,
     this.initialLiveId,
+    this.motionRecorder,
     this.shareAction = shareClip,
   });
 
@@ -62,6 +64,7 @@ class RangleApp extends StatelessWidget {
   final LiveApi? live;
   final ViewerFactory? liveFactory;
   final String? initialLiveId;
+  final Uri? motionRecorder;
   final ClipShareAction shareAction;
 
   @override
@@ -121,6 +124,7 @@ class RangleApp extends StatelessWidget {
         live: live,
         liveFactory: liveFactory,
         initialLiveId: initialLiveId,
+        motionRecorder: motionRecorder,
         shareAction: shareAction,
         repository: repository,
         viewerFactory: viewerFactory ?? VideoPreviewAdapter.new,

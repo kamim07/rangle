@@ -10,6 +10,7 @@
 | `environments/stg/` / `main/` | 環境別backend/実行identity/設定 |
 | `modules/platform/` | 新規GCS、Run、NEG、CDN、外部LB/HTTPS、resource IAM |
 | `environments/presentation/` / `modules/presentation/` | 既存project内の期限/予算付きstg、専用state/identity/資源 |
+| `environments/motion/` / `modules/motion/` | [動きリプレイ](../../docs/motion-replay.md)だけの試行環境。Run 1台とbackupなしの専用DB。未配備 |
 
 ## 配備済みの発表用stg
 

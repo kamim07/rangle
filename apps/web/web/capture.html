@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>rangle — 動きの記録</title>
+  <style>
+    :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101010;color:#f0f2ed;line-height:1.6;overflow-wrap:anywhere;word-break:auto-phrase}
+    *{box-sizing:border-box}[hidden]{display:none!important}
+    body{margin:0;min-height:100dvh}
+    header{display:flex;gap:4px 16px;align-items:baseline;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid #2c2622}
+    header a{font-size:1.125rem;font-weight:700;text-decoration:none}h1{font-size:1.125rem;margin:0;font-weight:600}header span{color:#c7c0ba;font-size:0.875rem}
+    main{max-width:1200px;margin:0 auto;padding:16px 16px 48px;display:grid;gap:16px}
+    h2{font-size:1.0625rem;margin:0 0 10px}h3{font-size:0.9375rem;margin:16px 0 6px}p{margin:0 0 10px}.quiet{color:#c7c0ba;font-size:0.875rem}
+    .card{background:#181513;border:1px solid #2c2622;border-radius:12px;padding:16px;min-width:0}
+    .card>:last-child{margin-bottom:0}.card>.notice,#stopping{margin-bottom:14px}
+    #status{position:sticky;top:0;z-index:2;background:#101010;padding-block:8px;margin-block:-8px;box-shadow:0 0 0 4px #101010}#status:empty{border:0;padding:0;margin:0 0 -16px;box-shadow:none}
+    #status[data-tall]{position:static}
+    button,.button,select,input:not([type=radio],[type=checkbox],[type=range]){font:inherit;color:inherit;background:#25201d;border:1px solid #7a716a;border-radius:8px;padding:8px 14px;min-height:44px;max-width:100%}
+    button,.button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
+    .main{background:#ff6500;border-color:#ff6500;color:#101010;font-weight:600}button:disabled{opacity:.5;cursor:default}
+    :is(button,select,input,a,summary,dialog,h2):focus-visible{outline:2px solid #ff6500;outline-offset:2px}h2:focus{outline:none}
+    input[type=radio],input[type=checkbox]{width:22px;height:22px;margin:0;accent-color:#ff6500;flex:none}
+    input[type=range]{width:100%;height:32px;margin:0;accent-color:#ff6500}
+    a{color:inherit}form{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}label{display:grid;gap:4px;justify-items:start}label input,label select{width:100%}
+    fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:6px}
+    .choices{display:flex;gap:8px;flex-wrap:wrap}.choices label,.tick{display:flex;gap:8px;align-items:center;cursor:pointer}
+    .choices label{border:1px solid #7a716a;border-radius:8px;padding:8px 12px;min-height:44px;background:#25201d}.choices label:has(:checked){border-color:#ff6500}
+    .choices label:has(:focus-visible){outline:2px solid #ff6500;outline-offset:2px}.choices input:focus-visible{outline:none}
+    .choices input,.tick input{width:22px}.tick{align-items:start}.tick input{margin-top:2px}.tick span{min-width:0}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .notice{border-left:3px solid #ff6500;padding:2px 0 2px 12px;margin:0}
+    .unseen{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    .promise{border:1px solid #7a716a;border-radius:8px;padding:10px 14px;margin:0;font-weight:600}
+    ul,ol{margin:0 0 10px;padding-left:1.3em;display:grid;gap:6px}.plain{list-style:none;padding:0}
+    .plain li{border:1px solid #2c2622;border-radius:8px;padding:10px 12px;display:grid;gap:6px}
+    dl{display:grid;grid-template-columns:fit-content(50%) 1fr;gap:4px 14px;margin:0 0 10px;font-size:0.875rem}dt{color:#c7c0ba}dd{margin:0;font-variant-numeric:tabular-nums}
+    .two{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-items:start}.stack{display:grid;gap:16px;min-width:0}
+    @media (min-width:900px){.two{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}}
+    /* host */
+    #code{font-size:min(13cqi,2.5rem);font-weight:700;letter-spacing:.06em;font-variant-numeric:tabular-nums;margin:0;line-height:1.2;white-space:nowrap}
+    #join-code{display:grid;gap:12px;margin-bottom:14px}
+    #qr{background:#fff;border-radius:8px;width:min(13.75rem,100%);aspect-ratio:1;display:block}
+    #address{font-size:0.8125rem;color:#c7c0ba;margin:0}
+    #join-card{container-type:inline-size}@container (min-width:27rem){#join-code{grid-template-columns:11.5rem minmax(0,1fr);align-items:center;column-gap:20px}#code{font-size:min(6.6cqi,2.2rem);letter-spacing:.03em}}
+    .state{font-weight:600}.state::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:#7a716a}
+    .state[data-state=ready]::before,.state[data-state=sent]::before{background:#6cbfe6}.state[data-state=recording]::before{background:#ff6500}.state[data-state=failed]::before{background:transparent;border:2px solid #f39a4e}
+    #timer{display:grid;justify-items:center;text-align:center;gap:4px;padding:8px 0}
+    #solve-form{width:min(20rem,100%)}
+    #count{font-size:clamp(4.5rem,26vw,8rem);line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+    #player{height:min(68dvh,560px);min-height:320px;border-radius:12px;overflow:hidden;border:1px solid #2c2622;margin-bottom:12px}
+    .link{width:100%;font-size:0.875rem!important;margin-bottom:8px}
+    /* device */
+    #device{max-width:760px;width:100%;margin:0 auto}
+    #view{position:relative;background:#000;border-radius:12px;overflow:hidden;width:100%;aspect-ratio:3/4;max-height:min(62dvh,640px);container-type:size;box-shadow:0 0 0 1px #2c2622}
+    #view[data-recording]{box-shadow:0 0 0 4px #ff6500}
+    #view video,#view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+    #big{position:absolute;inset:0;display:grid;place-items:center;font-size:64cqmin;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 0 24px #000,0 0 6px #000;pointer-events:none}
+    #advice{font-size:1.25rem;font-weight:600;margin:0;min-height:1.6em}#advice[data-good]::before{content:"✓ "}
+    progress{width:100%;height:10px;accent-color:#ff6500}@media (prefers-reduced-motion:reduce){progress:indeterminate{display:none}}
+    dialog{background:#181513;color:inherit;border:1px solid #7a716a;border-radius:12px;padding:16px;width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}dialog::backdrop{background:#000a}
+    table{border-collapse:collapse;width:100%;font-size:0.875rem;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:4px 6px;border-bottom:1px solid #2c2622;font-weight:400}th:first-child{text-align:left}thead th{color:#c7c0ba}
+  </style>
+</head>
+<body>
+  <header><a href="./">rangle</a><h1 id="title">動きの記録</h1><span id="who"></span></header>
+  <main>
+    <p id="status" class="notice" role="status">確認しています</p>
+
+    <!-- Nobody is logged in -->
+    <div id="welcome" class="two" hidden>
+      <section class="card" aria-labelledby="login-title">
+        <h2 id="login-title" tabindex="-1">記録する団体の担当者</h2>
+        <p>動きを記録するには、団体の担当者としてログインしてください。</p>
+        <p><a class="button main" href="./?publisher=1">ログイン画面を開く</a></p>
+        <button id="recheck" type="button">ログインしたので、もう一度確認する</button>
+      </section>
+      <section class="card" aria-labelledby="camera-title">
+        <h2 id="camera-title">カメラとして参加する人</h2>
+        <form id="code-form">
+          <label>担当者の画面にある8文字のコード<input id="code-input" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="ABCD-EFGH" required></label>
+          <button>次へ</button>
+        </form>
+      </section>
+    </div>
+
+    <!-- The staff member who runs the recording -->
+    <div id="host" class="stack" hidden>
+      <p id="demo" class="promise" hidden>お試し用のサーバーです。ログインがないため、このコンピューターを使える人は誰でも記録し、見ることができます。サーバーを止めると、保存した記録もすべて消えます。</p>
+      <section id="start" class="card" aria-labelledby="start-title">
+        <h2 id="start-title" tabindex="-1">新しく記録する</h2>
+        <p>スマートフォンかタブレットを2〜4台置き、1人の動きを4〜10秒記録します。集まるのは、関節20点の位置と確かさ、時刻、端末の傾きと時計の誤差などの数字です。画像は保存も送信もしません。</p>
+        <button id="open" class="main" type="button">準備を始める</button>
+      </section>
+
+      <div id="session" class="two" hidden>
+        <div class="stack">
+          <section class="card" aria-labelledby="join-title"><div id="join-card">
+            <h2 id="join-title" tabindex="-1">1. 端末をつなぐ</h2>
+            <div id="join-code">
+              <svg id="qr" role="img" aria-label="参加用アドレスのQRコード" shape-rendering="crispEdges"></svg>
+              <div class="stack">
+                <p>カメラにする端末でQRコードを読み取ります。初めての端末は約45MBを読み込むので、Wi‑Fiにつないでください。</p>
+                <p id="only-here" class="notice" hidden>いまのアドレスは、このコンピューターの中だけで開けます。ほかの端末をつなぐには、httpsで始まるアドレスでこの画面を開き直してください。</p>
+                <p id="code" aria-label="参加コード"></p>
+                <p id="address"></p>
+                <button id="copy-address" type="button">アドレスをコピー</button>
+              </div>
+            </div>
+            <h3 id="devices-title">つながっている端末</h3>
+            <ol id="devices" class="plain" aria-labelledby="devices-title"></ol>
+            <p id="no-devices" class="quiet">まだありません。</p>
+            <p id="until" class="quiet"></p>
+            <button id="close-session" type="button">準備を終える</button>
+          </div></section>
+          <section class="card" aria-labelledby="place-title">
+            <h2 id="place-title">2. 端末を置く</h2>
+            <ul>
+              <li>3台を、選手のまわりに70〜120度ずつ離して置きます。</li>
+              <li>選手から4メートル以内で、動いても全身が映り、ほかの人や鏡が映らない場所にします。</li>
+              <li>三脚で固定し、選手が動く範囲の外に置きます。</li>
+            </ul>
+          </section>
+        </div>
+        <div class="stack">
+          <section id="record" class="card" aria-labelledby="record-title">
+            <h2 id="record-title" tabindex="-1">3. 記録する</h2>
+            <form id="record-form">
+              <label for="stature">身長（cm）</label>
+              <input id="stature" type="number" inputmode="numeric" min="70" max="230" step="1" required aria-describedby="stature-why">
+              <p id="stature-why" class="quiet">動きの大きさの計算に使います。保存する記録には残しません。</p>
+              <fieldset><legend>記録する長さ</legend><div class="choices" id="lengths"></div></fieldset>
+              <button id="go" class="main" disabled>記録を始める</button>
+              <p id="go-why" class="quiet"></p>
+            </form>
+            <div id="timer" hidden>
+              <p id="phase"></p>
+              <div id="count" role="timer"></div>
+              <progress id="wait" aria-label="計算の進み具合" hidden></progress>
+              <form id="solve-form" hidden>
+                <label id="height-again">身長（cm）<input id="stature-again" type="number" inputmode="numeric" min="70" max="230" step="1" required></label>
+                <button id="solve-now" class="main"></button>
+              </form>
+              <button id="give-up" type="button" hidden>やめて撮り直す</button>
+            </div>
+          </section>
+          <section id="result" class="card" aria-labelledby="result-title" hidden>
+            <h2 id="result-title" tabindex="-1">結果</h2>
+            <div id="solved">
+              <div id="player"></div>
+              <dl id="facts"></dl>
+              <ul id="warnings"></ul>
+            </div>
+            <p id="refusal" class="notice"></p>
+            <p class="row"><button id="keep" class="main" type="button">保存して共有</button><button id="wait-more" type="button" hidden>端末のデータを待つ</button><button id="again" type="button">もう一度記録する</button></p>
+          </section>
+          <section id="save" class="card" aria-labelledby="save-title" hidden>
+            <h2 id="save-title" tabindex="-1">保存して共有</h2>
+            <form id="save-form">
+              <label for="label">記録の名前</label>
+              <input id="label" maxlength="60" required autocomplete="off" placeholder="練習1" aria-describedby="label-why">
+              <p id="label-why" class="quiet">リンクを受け取った全員に表示されます。本名、生年月日、連絡先は書かないでください。</p>
+              <fieldset><legend>記録された人の年齢</legend><div class="choices">
+                <label><input type="radio" name="adult" value="yes" required>18歳以上</label>
+                <label><input type="radio" name="adult" value="no">18歳未満</label>
+              </div></fieldset>
+              <label class="tick"><input id="consent" type="checkbox" required><span id="consent-text"></span></label>
+              <label for="days">保存する日数（1〜180日）</label>
+              <input id="days" type="number" inputmode="numeric" min="1" max="180" step="1" value="30" required>
+              <p class="quiet">期限が来ると、記録もリンクも使えなくなります。</p>
+              <button class="main">保存する</button>
+            </form>
+          </section>
+        </div>
+      </div>
+
+      <section id="share" class="card" aria-labelledby="share-title" hidden>
+        <h2 id="share-title" tabindex="-1"></h2>
+        <div class="two">
+          <div>
+            <h3>見る人を増やす</h3>
+            <form id="invite">
+              <label>呼び名<input id="viewer-name" maxlength="40" required autocomplete="off" placeholder="例: 担当コーチ"></label>
+              <label>立場<select id="viewer-role"></select></label>
+              <label>リンクが使える日数<input id="viewer-days" type="number" inputmode="numeric" min="1" max="180" step="1" value="14" required></label>
+              <p class="quiet">呼び名と立場は、この記録を見る全員に表示されます。</p>
+              <p id="guardian-rule" class="notice"></p>
+              <button class="main">リンクを作る</button>
+            </form>
+            <div id="new-link" hidden>
+              <h3 id="new-link-title" tabindex="-1"></h3>
+              <input id="link" class="link" readonly aria-labelledby="new-link-title">
+              <p class="row"><button id="copy-link" class="main" type="button">リンクをコピー</button></p>
+              <p class="quiet">このリンクは今だけ表示します。本人に渡してから、次へ進んでください。リンクを持っている人は誰でも見られます。開いた端末の閲覧履歴にも残るので、ほかの人も使う端末では開かないよう伝えてください。</p>
+            </div>
+          </div>
+          <div>
+            <h3 id="viewers-title">いま見る人</h3>
+            <ul id="viewers" class="plain" aria-labelledby="viewers-title"></ul>
+            <p id="no-viewers" class="quiet">団体の担当者だけが見られます。</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="takes" class="card" aria-labelledby="takes-title">
+        <h2 id="takes-title">保存した記録</h2>
+        <div id="stopping" class="stack" hidden>
+          <p>「停止して削除」を押すと、動きの記録、助言、全員のリンクが使えなくなり、新しく開くことはできません。元には戻せません。サーバーには、記録と団体の番号、削除した日時、操作した担当者の番号が残ります。データベースのバックアップを取っている場合は、その期限が来るまで、消す前の内容もバックアップに残ります。</p>
+          <p class="notice">すでに開いている画面からは、約1分以内に消えます。通信が切れている端末では、つながるか画面を閉じるまで残ります。停止しても、相手が画面を写真や動画に撮っていた場合、その写しは消せません。</p>
+        </div>
+        <ul id="take-list" class="plain"></ul>
+        <p id="no-takes" class="quiet" hidden>まだありません。</p>
+        <button id="more" type="button" hidden>続きを表示</button>
+      </section>
+    </div>
+
+    <!-- One phone or tablet used as a camera -->
+    <div id="device" class="stack" hidden>
+      <section id="ready" class="card" aria-labelledby="ready-title">
+        <h2 id="ready-title" tabindex="-1">この端末をカメラにします</h2>
+        <form id="join-form">
+          <label>参加コード<input id="join-input" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" required></label>
+          <button class="main">カメラを使ってつなぐ</button>
+          <p class="quiet">カメラと、端末の傾きを使います。確認が出たら許可してください。マイクは使いません。</p>
+          <p id="size" class="quiet"></p>
+        </form>
+      </section>
+      <div id="live" class="stack" hidden>
+        <h2 id="live-title" class="unseen" tabindex="-1">カメラの映像と状態</h2>
+        <div id="view"><video id="video" playsinline muted></video><canvas id="joints" aria-hidden="true"></canvas><div id="big" role="timer"></div></div>
+        <p id="advice" role="status"></p>
+        <progress id="work" aria-label="計算の進み具合" hidden></progress>
+        <dl id="numbers"></dl>
+        <p class="row"><button id="resend" class="main" type="button" hidden>もう一度送る</button><button id="show-sent" type="button" disabled>送った内容を見る</button><button id="leave" type="button">カメラを止めて抜ける</button></p>
+      </div>
+      <p class="promise">画像はこの端末のメモリの中だけで処理し、保存も送信もしません。</p>
+      <p class="quiet">送るのは、1コマごとの関節20点の位置と確かさ、時刻、端末の傾き、それに準備の状態（見えている関節の数、時計の誤差など）の数字です。</p>
+    </div>
+  </main>
+
+  <dialog id="sent" aria-labelledby="sent-title">
+    <h2 id="sent-title">この端末が最後に送った内容</h2>
+    <p id="sent-size"></p>
+    <dl id="sent-facts"></dl>
+    <label><span id="sent-time"></span><input id="sent-frame" type="range" min="0" value="0" step="1"></label>
+    <table><thead><tr><th scope="col">関節</th><th scope="col">横</th><th scope="col">縦</th><th scope="col">確かさ</th></tr></thead><tbody id="sent-rows"></tbody></table>
+    <p class="row"><button id="sent-close" class="main" type="button">閉じる</button></p>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirm-text">
+    <p id="confirm-text"></p>
+    <p class="row"><button id="confirm-yes" class="main" type="button"></button><button id="confirm-no" type="button">やめる</button></p>
+  </dialog>
+  <noscript><p style="padding:16px">記録にはJavaScriptが必要です。</p></noscript>
+  <script type="module" src="./viewer/capture.js"></script>
+</body>
+</html>
